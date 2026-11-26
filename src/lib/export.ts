@@ -1,4 +1,5 @@
-import { File, Paths } from 'expo-file-system';
+import { Alert, Platform } from 'react-native';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { format } from 'date-fns';
@@ -58,38 +59,98 @@ export function buildTransactionsCSV(): string {
   return `﻿${[header.join(','), ...rows].join('\r\n')}`;
 }
 
-// ───────────────────────── Share ─────────────────────────
+// ───────────────────────── Export (save / share) ─────────────────────────
 
-async function writeAndShare(filename: string, content: string, mimeType: string, UTI: string): Promise<void> {
-  const file = new File(Paths.cache, filename);
-  if (file.exists) file.delete();
-  file.create();
-  await file.write(content);
-  if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
-  const ui = useUIStore.getState();
-  ui.setLockSuppressed(true);
+/** 'save' writes into a folder the user picks (Android); 'share' opens the share sheet (Drive, email…). */
+export type ExportDestination = 'save' | 'share';
+export type ExportResult = 'done' | 'cancelled';
+
+interface ExportFile {
+  filename: string;
+  content: string;
+  mimeType: string;
+  UTI: string;
+}
+
+/** Leaving the app for a system picker/sheet must not trigger App Lock on return. */
+async function withLockSuppressed<T>(fn: () => Promise<T>): Promise<T> {
+  useUIStore.getState().setLockSuppressed(true);
   try {
-    await Sharing.shareAsync(file.uri, { mimeType, UTI, dialogTitle: filename });
+    return await fn();
   } finally {
     // Give the app a moment to come back to the foreground before re-enabling lock.
     setTimeout(() => useUIStore.getState().setLockSuppressed(false), 1500);
   }
 }
 
-export async function shareJSONBackup(): Promise<void> {
-  const stamp = format(new Date(), 'yyyy-MM-dd-HHmm');
-  await writeAndShare(
-    `tally-backup-${stamp}.json`,
-    JSON.stringify(buildBackup(), null, 2),
-    'application/json',
-    'public.json',
-  );
-  useBackupStore.getState().markExported();
+async function shareFile(f: ExportFile): Promise<ExportResult> {
+  const file = new File(Paths.cache, f.filename);
+  if (file.exists) file.delete();
+  file.create();
+  await file.write(f.content);
+  if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
+  await withLockSuppressed(() => Sharing.shareAsync(file.uri, { mimeType: f.mimeType, UTI: f.UTI, dialogTitle: f.filename }));
+  return 'done';
 }
 
-export async function shareTransactionsCSV(): Promise<void> {
+/** Android: the system folder picker (e.g. Downloads, Documents), then writes the file there. */
+async function saveToDevice(f: ExportFile): Promise<ExportResult> {
+  let dir: Directory;
+  try {
+    dir = await withLockSuppressed(() => Directory.pickDirectoryAsync());
+  } catch {
+    return 'cancelled'; // picker dismissed
+  }
+  const file = dir.createFile(f.filename, f.mimeType);
+  await file.write(f.content);
+  return 'done';
+}
+
+function exportTo(destination: ExportDestination, f: ExportFile): Promise<ExportResult> {
+  return destination === 'save' ? saveToDevice(f) : shareFile(f);
+}
+
+/**
+ * Asks where to export. Android's share sheet has no "save to device" option, so Android
+ * offers both; iOS's share sheet already has "Save to Files", so it goes straight to sharing.
+ * Returns null if the user cancels.
+ */
+export function askExportDestination(title: string): Promise<ExportDestination | null> {
+  if (Platform.OS !== 'android') return Promise.resolve('share');
+  return new Promise((resolve) => {
+    Alert.alert(
+      title,
+      'Save the file to a folder on this phone, or share it to Drive, email or another app.',
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
+        { text: 'Share…', onPress: () => resolve('share') },
+        { text: 'Save to device', onPress: () => resolve('save') },
+      ],
+      { cancelable: true, onDismiss: () => resolve(null) },
+    );
+  });
+}
+
+export async function exportJSONBackup(destination: ExportDestination): Promise<ExportResult> {
+  const stamp = format(new Date(), 'yyyy-MM-dd-HHmm');
+  const result = await exportTo(destination, {
+    filename: `tally-backup-${stamp}.json`,
+    content: JSON.stringify(buildBackup(), null, 2),
+    mimeType: 'application/json',
+    UTI: 'public.json',
+  });
+  if (result === 'done') useBackupStore.getState().markExported();
+  return result;
+}
+
+export async function exportTransactionsCSV(destination: ExportDestination): Promise<ExportResult> {
   const stamp = format(new Date(), 'yyyy-MM-dd');
-  await writeAndShare(`tally-transactions-${stamp}.csv`, buildTransactionsCSV(), 'text/csv', 'public.comma-separated-values-text');
+  return exportTo(destination, {
+    filename: `tally-transactions-${stamp}.csv`,
+    content: buildTransactionsCSV(),
+    mimeType: 'text/csv',
+    UTI: 'public.comma-separated-values-text',
+  });
 }
 
 // ───────────────────────── Validate ─────────────────────────

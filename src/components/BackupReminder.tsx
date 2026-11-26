@@ -5,7 +5,7 @@ import Animated from 'react-native-reanimated';
 import { FADE_IN, FADE_OUT } from '../constants/motion';
 import { radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
-import { shareJSONBackup } from '../lib/export';
+import { askExportDestination, exportJSONBackup } from '../lib/export';
 import { haptic } from '../lib/haptics';
 import { useBackupStore } from '../store/backupStore';
 import { useTransactionsStore } from '../store/transactionsStore';
@@ -35,11 +35,13 @@ export function BackupReminder() {
   if (!due) return null;
 
   const backUp = async () => {
+    const destination = await askExportDestination('Back up your data');
+    if (!destination) return;
     setBusy(true);
     try {
-      await shareJSONBackup();
+      if ((await exportJSONBackup(destination)) === 'cancelled') return;
       haptic.success();
-      useUIStore.getState().showToast({ message: 'Backup exported', tone: 'success' });
+      useUIStore.getState().showToast({ message: destination === 'save' ? 'Backup saved' : 'Backup exported', tone: 'success' });
     } catch (e) {
       Alert.alert('Backup failed', e instanceof Error ? e.message : 'Something went wrong.');
     } finally {

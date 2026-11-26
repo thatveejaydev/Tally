@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { radius, shadow, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
@@ -21,6 +21,9 @@ interface Props<T extends string | number> {
   /** 'solid' fills the active pill with the segment color. */
   appearance?: 'solid' | 'subtle';
   accessibilityLabel?: string;
+  /** 'sm' is a compact control that fits on the right of a list row. */
+  size?: 'md' | 'sm';
+  style?: StyleProp<ViewStyle>;
 }
 
 export function SegmentedControl<T extends string | number>({
@@ -29,11 +32,15 @@ export function SegmentedControl<T extends string | number>({
   onChange,
   appearance = 'subtle',
   accessibilityLabel,
+  size = 'md',
+  style,
 }: Props<T>) {
+  const sm = size === 'sm';
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const index = Math.max(0, segments.findIndex((s) => s.value === value));
-  const segWidth = segments.length > 0 ? (width - 8) / segments.length : 0;
+  const inset = sm ? 3 : 4; // track padding
+  const segWidth = segments.length > 0 ? (width - inset * 2) / segments.length : 0;
   const active = segments[index];
   const activeColor = active?.color ?? colors.accent;
 
@@ -46,12 +53,13 @@ export function SegmentedControl<T extends string | number>({
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
       onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
-      style={[styles.track, { backgroundColor: colors.surfaceAlt }]}
+      style={[styles.track, sm && styles.trackSm, { backgroundColor: colors.surfaceAlt }, style]}
     >
       {width > 0 ? (
         <Animated.View
           style={[
             styles.pill,
+            sm && styles.pillSm,
             shadow(colors, 1),
             {
               width: segWidth,
@@ -81,9 +89,9 @@ export function SegmentedControl<T extends string | number>({
                 onChange(s.value);
               }
             }}
-            style={styles.segment}
+            style={[styles.segment, sm && styles.segmentSm]}
           >
-            <AppText variant="bodyStrong" color={fg}>
+            <AppText variant={sm ? 'caption' : 'bodyStrong'} weight={sm ? '600' : undefined} color={fg} numberOfLines={1}>
               {s.label}
             </AppText>
           </Pressable>
@@ -114,4 +122,7 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: spacing.sm,
   },
+  trackSm: { minHeight: 34, padding: 3, borderRadius: radius.md },
+  pillSm: { top: 3, bottom: 3, left: 3, borderRadius: radius.sm },
+  segmentSm: { minHeight: 28, paddingHorizontal: spacing.xs },
 });

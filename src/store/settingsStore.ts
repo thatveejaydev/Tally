@@ -2,12 +2,10 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Settings } from '../types/models';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
-import { DEFAULT_ACCENT } from '../constants/theme';
 import { DEFAULT_CURRENCY } from '../lib/money';
 
 export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'system',
-  accent: DEFAULT_ACCENT,
   currency: DEFAULT_CURRENCY,
   defaultAccountId: null,
   lastUsedAccountId: null,
@@ -26,7 +24,6 @@ interface SettingsState extends Settings {
 function pickSettings(s: Settings): Settings {
   return {
     themeMode: s.themeMode,
-    accent: s.accent,
     currency: s.currency,
     defaultAccountId: s.defaultAccountId,
     lastUsedAccountId: s.lastUsedAccountId,

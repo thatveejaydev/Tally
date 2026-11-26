@@ -8,15 +8,22 @@ import { AppText } from '../../components/ui/AppText';
 import { Icon } from '../../components/ui/Icon';
 import { ListGroup, ListRow } from '../../components/ui/ListGroup';
 import { OptionSheet } from '../../components/ui/OptionSheet';
-import { PressableScale } from '../../components/ui/PressableScale';
 import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
-import { ACCENT_PRESETS, radius, spacing } from '../../constants/theme';
+import { spacing } from '../../constants/theme';
 import { getVersionInfo, useAppUpdates, type UpdateStatus } from '../../hooks/useAppUpdates';
 import { useSortedAccounts } from '../../hooks/useBalances';
 import { useTheme } from '../../hooks/useTheme';
 import { listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../../lib/autoBackup';
-import { applyBackup, pickBackup, resetAllData, shareJSONBackup, shareTransactionsCSV, type BackupSummary } from '../../lib/export';
+import {
+  applyBackup,
+  askExportDestination,
+  exportJSONBackup,
+  exportTransactionsCSV,
+  pickBackup,
+  resetAllData,
+  type BackupSummary,
+} from '../../lib/export';
 import { useBackupStore } from '../../store/backupStore';
 import { haptic } from '../../lib/haptics';
 import { CURRENCIES } from '../../lib/money';
@@ -28,7 +35,7 @@ import type { ThemeMode, WeekStart } from '../../types/models';
 type Sheet = 'currency' | 'defaultAccount' | 'restore' | null;
 
 export default function SettingsScreen() {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const s = useSettingsStore();
   const { active } = useSortedAccounts();
   const txCount = useTransactionsStore((st) => st.transactions.length);
@@ -60,10 +67,15 @@ export default function SettingsScreen() {
   };
 
   const runExport = async (kind: 'json' | 'csv') => {
+    const destination = await askExportDestination(kind === 'json' ? 'Export backup' : 'Export transactions');
+    if (!destination) return;
     setBusy(kind);
     try {
-      if (kind === 'json') await shareJSONBackup();
-      else await shareTransactionsCSV();
+      const result = kind === 'json' ? await exportJSONBackup(destination) : await exportTransactionsCSV(destination);
+      if (result === 'done' && destination === 'save') {
+        haptic.success();
+        toast({ message: kind === 'json' ? 'Backup saved' : 'CSV saved', tone: 'success' });
+      }
     } catch (e) {
       Alert.alert('Export failed', e instanceof Error ? e.message : 'Something went wrong.');
     } finally {
@@ -178,34 +190,6 @@ export default function SettingsScreen() {
               ]}
             />
           </View>
-          <View style={styles.block}>
-            <AppText variant="body">Accent color</AppText>
-            <View style={styles.swatches} accessibilityRole="radiogroup">
-              {ACCENT_PRESETS.map((p) => {
-                const selected = p.key === s.accent;
-                const c = isDark ? p.dark : p.light;
-                return (
-                  <PressableScale
-                    key={p.key}
-                    onPress={() => {
-                      haptic.selection();
-                      s.update({ accent: p.key });
-                    }}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={p.label}
-                    scaleTo={0.92}
-                    hitSlop={5}
-                    style={[styles.swatch, { borderColor: selected ? c : colors.transparent }]}
-                  >
-                    <View style={[styles.swatchDot, { backgroundColor: c }]}>
-                      {selected ? <Icon name="checkmark" size={14} color={colors.accentContrast} /> : null}
-                    </View>
-                  </PressableScale>
-                );
-              })}
-            </View>
-          </View>
         </ListGroup>
 
         <ListGroup title="Preferences">
@@ -216,22 +200,27 @@ export default function SettingsScreen() {
             value={defaultAccount?.name ?? 'Last used'}
             onPress={() => setSheet('defaultAccount')}
           />
-          <View style={styles.block}>
-            <AppText variant="body">Start of week</AppText>
-            <SegmentedControl<WeekStart>
-              accessibilityLabel="Start of week"
-              value={s.weekStartsOn}
-              onChange={(v) => s.update({ weekStartsOn: v })}
-              segments={[
-                { value: 0, label: 'Sunday' },
-                { value: 1, label: 'Monday' },
-              ]}
-            />
-          </View>
+          <ListRow
+            icon="calendar-outline"
+            label="Start of week"
+            right={
+              <SegmentedControl<WeekStart>
+                size="sm"
+                style={styles.weekToggle}
+                accessibilityLabel="Start of week"
+                value={s.weekStartsOn}
+                onChange={(v) => s.update({ weekStartsOn: v })}
+                segments={[
+                  { value: 0, label: 'Sun' },
+                  { value: 1, label: 'Mon' },
+                ]}
+              />
+            }
+          />
           <ListRow icon="phone-portrait-outline" label="Haptic feedback" switchValue={s.hapticsEnabled} onSwitchChange={(v) => s.update({ hapticsEnabled: v })} />
         </ListGroup>
 
-        <ListGroup title="Privacy & Security" footer="Face ID doesn't work inside Expo Go on iOS. Use a development build, or unlock with your device passcode.">
+        <ListGroup title="Privacy & Security">
           <ListRow
             icon="eye-off-outline"
             label="Hide balances by default"
@@ -293,7 +282,7 @@ export default function SettingsScreen() {
         </ListGroup>
 
         <AppText variant="caption" tone="subtle" align="center" style={styles.footer}>
-          Made with ♥ in the Philippines
+          Made with ♥ for effortless personal finance
         </AppText>
       </ScrollView>
 
@@ -361,8 +350,6 @@ const UPDATE_ICON: Record<UpdateStatus, 'refresh-outline' | 'cloud-download-outl
 
 const styles = StyleSheet.create({
   block: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.sm },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  swatch: { width: 34, height: 34, borderRadius: radius.pill, borderWidth: 2, padding: 2.5 },
-  swatchDot: { flex: 1, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  weekToggle: { width: 116 },
   footer: { marginTop: spacing.sm, marginBottom: spacing.xl },
 });

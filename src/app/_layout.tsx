@@ -14,6 +14,9 @@ import { startAutoBackup } from '../lib/autoBackup';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
+/** Deep links (widget, app shortcuts) open modals on top of the tabs, so closing them lands on Overview. */
+export const unstable_settings = { initialRouteName: '(tabs)' };
+
 export default function RootLayout() {
   const { colors, isDark } = useTheme();
   const hydrated = useHydration();

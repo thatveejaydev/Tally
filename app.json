@@ -39,7 +39,8 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-sharing",
-      "expo-font"
+      "expo-font",
+      "./plugins/withQuickAddWidget"
     ],
     "scheme": "tally",
     "runtimeVersion": {

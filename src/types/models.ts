@@ -64,7 +64,6 @@ export type WeekStart = 0 | 1; // 0 = Sunday, 1 = Monday
 
 export interface Settings {
   themeMode: ThemeMode;
-  accent: string;
   currency: string;
   defaultAccountId: string | null;
   lastUsedAccountId: string | null;

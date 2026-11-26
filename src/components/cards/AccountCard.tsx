@@ -68,7 +68,7 @@ export const AccountCard = memo(function AccountCard({
   const look = resolveLook(account);
   const isCash = look.provider.id === CASH_PROVIDER_ID;
   const mini = size === 'mini';
-  const radius = (mini ? 14 : 20) * Math.max(0.6, s);
+  const radius = cardCornerRadius(size, width);
   const balanceText = money(value, { reveal: revealBalance, compact: mini });
   const a11y = `${account.name}, ${look.wordmark ?? look.provider.displayName} ${KIND_LABELS[account.kind]}${
     showBalance ? `, balance ${balanceText}` : ''
@@ -222,6 +222,11 @@ function hexA(hex: string, alpha: number): string {
 }
 
 export const MINI_CARD_WIDTH = 148;
+
+/** Corner radius a card is drawn with, so selection rings can sit concentric around it. */
+export function cardCornerRadius(size: 'full' | 'mini', width: number): number {
+  return (size === 'mini' ? 14 : 20) * Math.max(0.6, width / CARD_W);
+}
 export { CARD_H, CARD_W, CARD_RATIO };
 
 const styles = StyleSheet.create({

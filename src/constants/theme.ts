@@ -3,25 +3,6 @@
  * (bank card brand colors in providers.ts are the only exception).
  */
 
-export interface AccentPreset {
-  key: string;
-  label: string;
-  light: string;
-  dark: string;
-}
-
-export const ACCENT_PRESETS: AccentPreset[] = [
-  { key: 'indigo', label: 'Indigo', light: '#4F46E5', dark: '#818CF8' },
-  { key: 'blue', label: 'Blue', light: '#2563EB', dark: '#60A5FA' },
-  { key: 'emerald', label: 'Emerald', light: '#059669', dark: '#34D399' },
-  { key: 'violet', label: 'Violet', light: '#7C3AED', dark: '#A78BFA' },
-  { key: 'rose', label: 'Rose', light: '#E11D48', dark: '#FB7185' },
-  { key: 'amber', label: 'Amber', light: '#D97706', dark: '#FBBF24' },
-  { key: 'teal', label: 'Teal', light: '#0D9488', dark: '#2DD4BF' },
-];
-
-export const DEFAULT_ACCENT = 'indigo';
-
 export interface ThemeColors {
   background: string;
   surface: string;
@@ -114,15 +95,19 @@ const DARK_BASE = {
   toastText: '#0E1116',
 } as const;
 
-export function buildColors(isDark: boolean, accentKey: string): ThemeColors {
+/**
+ * Neutral UI: the "accent" (primary buttons, selection, switches, the + button) is the
+ * text ink: near-black in light mode, near-white in dark mode. The only hues in the UI
+ * are the money colors: expense red, income green, transfer blue.
+ */
+export function buildColors(isDark: boolean): ThemeColors {
   const base = isDark ? DARK_BASE : LIGHT_BASE;
-  const preset = ACCENT_PRESETS.find((p) => p.key === accentKey) ?? ACCENT_PRESETS[0]!;
-  const accent = isDark ? preset.dark : preset.light;
+  const accent = base.text;
   return {
     ...base,
     accent,
     accentContrast: isDark ? '#0A0B0F' : '#FFFFFF',
-    accentSoft: withAlpha(accent, isDark ? 0.18 : 0.12),
+    accentSoft: withAlpha(accent, isDark ? 0.12 : 0.07),
     incomeSoft: withAlpha(base.income, isDark ? 0.16 : 0.12),
     expenseSoft: withAlpha(base.expense, isDark ? 0.16 : 0.12),
     transferSoft: withAlpha(base.transfer, isDark ? 0.16 : 0.12),

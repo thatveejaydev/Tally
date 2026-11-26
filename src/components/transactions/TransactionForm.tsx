@@ -38,6 +38,8 @@ interface Props {
   existing?: Transaction;
   /** Preselect an account (e.g. "Add" from a card's detail screen). */
   initialAccountId?: string;
+  /** Preselect a type (e.g. from the home-screen widget). */
+  initialType?: TransactionType;
 }
 
 function pickDefaultAccount(active: Account[], preferred: (string | null | undefined)[]): string | undefined {
@@ -45,7 +47,7 @@ function pickDefaultAccount(active: Account[], preferred: (string | null | undef
   return active[0]?.id;
 }
 
-export function TransactionForm({ existing, initialAccountId }: Props) {
+export function TransactionForm({ existing, initialAccountId, initialType }: Props) {
   const { colors } = useTheme();
   /** Pickers and the category grid mount one frame after the modal opens. */
   const ready = useDeferredMount();
@@ -57,14 +59,18 @@ export function TransactionForm({ existing, initialAccountId }: Props) {
   const updateTransaction = useTransactionsStore((s) => s.updateTransaction);
   const isEdit = existing !== undefined;
 
-  const [type, setType] = useState<TransactionType>(existing?.type ?? 'expense');
+  const [type, setType] = useState<TransactionType>(existing?.type ?? initialType ?? 'expense');
   const [amount, setAmount] = useState(existing ? centavosToInput(existing.amount) : '');
   const [accountId, setAccountId] = useState<string | undefined>(() => {
     if (existing) return existing.accountId;
     const s = useSettingsStore.getState();
     return pickDefaultAccount(active, [initialAccountId, s.defaultAccountId, s.lastUsedAccountId]);
   });
-  const [toAccountId, setToAccountId] = useState<string | undefined>(existing?.toAccountId);
+  const [toAccountId, setToAccountId] = useState<string | undefined>(() => {
+    if (existing) return existing.toAccountId;
+    // Opened straight into Transfer (widget/shortcut): preselect a different "To" account.
+    return initialType === 'transfer' ? active.find((a) => a.id !== accountId)?.id : undefined;
+  });
   const [fee, setFee] = useState(existing?.transferFee ? centavosToInput(existing.transferFee) : '');
   const [categoryId, setCategoryId] = useState<string | undefined>(existing?.type !== 'transfer' ? existing?.categoryId : undefined);
   const [date, setDate] = useState<Date>(() => (existing ? parseISO(existing.date) : new Date()));

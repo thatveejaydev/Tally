@@ -6,7 +6,7 @@ import { useMoney } from '../hooks/useMoney';
 import { useBalances } from '../hooks/useBalances';
 import { useTheme } from '../hooks/useTheme';
 import type { Account } from '../types/models';
-import { AccountCard, MINI_CARD_WIDTH } from './cards/AccountCard';
+import { AccountCard, cardCornerRadius, MINI_CARD_WIDTH } from './cards/AccountCard';
 import { AppText } from './ui/AppText';
 import { Button } from './ui/Button';
 import { Icon } from './ui/Icon';
@@ -22,6 +22,12 @@ interface Props {
 }
 
 const ITEM_GAP = spacing.md;
+const RING_WIDTH = 2.5;
+const RING_GAP = 2;
+/** Concentric with the card: card radius + gap + ring width. */
+const RING_RADIUS = cardCornerRadius('mini', MINI_CARD_WIDTH) + RING_GAP + RING_WIDTH;
+/** Room above the cards so the check badge (which overhangs the corner) isn't clipped. */
+const BADGE_OVERHANG = 8;
 
 /** Horizontal scroll of mini cards. */
 export function AccountPicker({ accounts, selectedId, onSelect, color, label }: Props) {
@@ -101,14 +107,14 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
 }
 
 const styles = StyleSheet.create({
-  row: { paddingHorizontal: spacing.xl - 4, gap: ITEM_GAP - 8 },
+  row: { paddingHorizontal: spacing.xl - 4, paddingTop: BADGE_OVERHANG, paddingRight: spacing.xl, gap: ITEM_GAP - 8 },
   item: { gap: spacing.xs, alignItems: 'flex-start' },
-  ring: { borderWidth: 2.5, borderRadius: radius.lg, padding: 2 },
+  ring: { borderWidth: RING_WIDTH, borderRadius: RING_RADIUS, padding: RING_GAP },
   dim: { opacity: 0.75 },
   check: {
     position: 'absolute',
-    top: -6,
-    right: -6,
+    top: -(BADGE_OVERHANG - 2),
+    right: -(BADGE_OVERHANG - 2),
     width: 24,
     height: 24,
     borderRadius: 12,
