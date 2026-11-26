@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { AccountCard } from '../../components/cards/AccountCard';
 import { CardDetailsForm, draftErrors, type CardDraft } from '../../components/cards/CardDetailsForm';
 import { StickyFooter } from '../../components/StickyFooter';
@@ -26,6 +26,7 @@ import { inRange, monthRange } from '../../lib/selectors';
 import { useAccountsStore } from '../../store/accountsStore';
 import { useUIStore } from '../../store/uiStore';
 import type { Account } from '../../types/models';
+import { FADE_IN } from '../../constants/motion';
 
 export default function CardDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -129,7 +130,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
         right={<IconButton icon="create-outline" onPress={onEdit} accessibilityLabel="Edit card" />}
       />
       <ScrollView contentContainerStyle={styles.content}>
-        <Animated.View entering={FadeIn} style={[styles.cardWrap, shadow(colors, 3), { borderRadius: 20 }]}>
+        <Animated.View entering={FADE_IN} style={[styles.cardWrap, shadow(colors, 3), { borderRadius: 20 }]}>
           <AccountCard account={account} width={cardWidth} />
         </Animated.View>
 

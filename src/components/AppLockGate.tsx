@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Modal, StyleSheet, View, type AppStateStatus } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
 import { haptic } from '../lib/haptics';
@@ -10,11 +10,12 @@ import { useUIStore } from '../store/uiStore';
 import { AppText } from './ui/AppText';
 import { Button } from './ui/Button';
 import { Icon } from './ui/Icon';
+import { FADE_IN } from '../constants/motion';
 
 /** Ignore very short trips to the background (e.g. notification shade). */
 const BACKGROUND_GRACE_MS = 3000;
 
-export async function authenticate(promptMessage = 'Unlock Peso Tracker'): Promise<boolean> {
+export async function authenticate(promptMessage = 'Unlock Tally'): Promise<boolean> {
   try {
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage,
@@ -105,7 +106,7 @@ function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const { colors } = useTheme();
   return (
     <Animated.View
-      entering={FadeIn.duration(150)}
+      entering={FADE_IN}
       style={[styles.flex, styles.lock, { backgroundColor: colors.background }]}
       accessibilityViewIsModal
     >
@@ -113,7 +114,7 @@ function LockScreen({ onUnlock }: { onUnlock: () => void }) {
         <Icon name="lock-closed" size={36} color={colors.accent} />
       </View>
       <AppText variant="title" align="center">
-        Peso Tracker is locked
+        Tally is locked
       </AppText>
       <AppText variant="body" tone="muted" align="center">
         Unlock with Face ID, fingerprint or your device PIN.

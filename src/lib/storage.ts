@@ -7,8 +7,8 @@ export function asyncJSONStorage<T>(): PersistStorage<T> | undefined {
 }
 
 export const STORAGE_KEYS = {
-  accounts: 'peso.accounts.v1',
-  transactions: 'peso.transactions.v1',
-  categories: 'peso.categories.v1',
-  settings: 'peso.settings.v1',
+  accounts: 'tally.accounts.v1',
+  transactions: 'tally.transactions.v1',
+  categories: 'tally.categories.v1',
+  settings: 'tally.settings.v1',
 } as const;

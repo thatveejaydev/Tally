@@ -1,4 +1,4 @@
-# Peso Tracker
+# Tally
 
 An offline personal finance tracker built with Expo SDK 58, Expo Router, TypeScript, and Zustand. Everything is stored on the device.
 

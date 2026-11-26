@@ -1,10 +1,11 @@
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { AppText } from './AppText';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
+import { FADE_IN } from '../../constants/motion';
 
 interface Props {
   icon: IconName;
@@ -20,7 +21,7 @@ interface Props {
 export function EmptyState({ icon, title, message, actionLabel, onAction, compact, style }: Props) {
   const { colors } = useTheme();
   return (
-    <Animated.View entering={FadeIn.duration(300)} style={[styles.wrap, compact && styles.compact, style]}>
+    <Animated.View entering={FADE_IN} style={[styles.wrap, compact && styles.compact, style]}>
       <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]}>
         <Icon name={icon} size={compact ? 26 : 34} color={colors.accent} />
       </View>

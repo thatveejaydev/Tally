@@ -16,11 +16,11 @@ import { haptic } from '../../lib/haptics';
 import type { Account } from '../../types/models';
 import { PressableScale } from '../ui/PressableScale';
 import { AccountCard, CARD_RATIO } from './AccountCard';
+import { SNAP_SPRING } from '../../constants/motion';
 
 const PEEK = 12; // visible strip of each card behind the front one
 const SCALE_STEP = 0.06;
 const MAX_BEHIND = 2;
-const SPRING = { damping: 18, stiffness: 170, mass: 0.9 };
 
 interface Props {
   accounts: Account[];
@@ -49,7 +49,7 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard }
       settledByGesture.current = null;
       return;
     }
-    position.set(withSpring(current, SPRING));
+    position.set(withSpring(current, SNAP_SPRING));
   }, [current, position]);
 
   const settle = useCallback(
@@ -86,7 +86,7 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard }
       let target = Math.round(projected);
       target = Math.max(base - 1, Math.min(base + 1, target));
       target = Math.max(0, Math.min(n - 1, target));
-      position.set(withSpring(target, SPRING));
+      position.set(withSpring(target, SNAP_SPRING));
       scheduleOnRN(settle, target);
     },
   });

@@ -73,7 +73,8 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
             haptic.medium();
             router.push('/transaction/new');
           }}
-          scaleTo={0.9}
+          pressOnTouch
+          scaleTo={0.93}
           accessibilityRole="button"
           accessibilityLabel="Add transaction"
           style={[

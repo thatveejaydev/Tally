@@ -27,15 +27,43 @@ function seeded(seed: number) {
   };
 }
 
+/** SVG path data for a circle, so many dots can share one native path node. */
+function dot(cx: number, cy: number, r: number): string {
+  return `M${(cx - r).toFixed(1)} ${cy.toFixed(1)}a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)} 0a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)} 0`;
+}
+
+/**
+ * Film-grain noise, pre-merged into 4 paths (light/dark × faint/strong) instead of
+ * 90 separate circles. Each SVG element is a native view, so this keeps cards cheap.
+ */
 const NOISE = (() => {
   const rnd = seeded(42);
-  return Array.from({ length: 90 }, () => ({
-    x: rnd() * CARD_W,
-    y: rnd() * CARD_H,
-    r: 0.4 + rnd() * 0.9,
-    o: 0.04 + rnd() * 0.08,
-    light: rnd() > 0.5,
-  }));
+  const buckets = [
+    { light: true, opacity: 0.06, d: '' },
+    { light: true, opacity: 0.1, d: '' },
+    { light: false, opacity: 0.06, d: '' },
+    { light: false, opacity: 0.1, d: '' },
+  ];
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * CARD_W;
+    const y = rnd() * CARD_H;
+    const r = 0.4 + rnd() * 0.9;
+    const strong = 0.04 + rnd() * 0.08 > 0.08;
+    const light = rnd() > 0.5;
+    buckets[(light ? 0 : 2) + (strong ? 1 : 0)]!.d += dot(x, y, r);
+  }
+  return buckets;
+})();
+
+/** Dot-grid pattern: one path per column (opacity fades in from the left). */
+const GRID_COLUMNS = (() => {
+  const cols: { opacity: number; d: string }[] = [];
+  for (let x = 170; x <= 316; x += 12) {
+    let d = '';
+    for (let y = 10; y <= 196; y += 12) d += dot(x, y, 1.1);
+    cols.push({ opacity: 0.12 * ((x - 160) / 160), d });
+  }
+  return cols;
 })();
 
 interface PatternProps {
@@ -84,15 +112,14 @@ function PatternShapes({ pattern, accent, ink }: PatternProps) {
           <Circle cx={300} cy={30} r={28} fill={accent} stroke="none" opacity={0.25} />
         </G>
       );
-    case 'grid': {
-      const dots = [];
-      for (let x = 170; x <= 316; x += 12) {
-        for (let y = 10; y <= 196; y += 12) {
-          dots.push(<Circle key={`${x}-${y}`} cx={x} cy={y} r={1.1} fill={hi} opacity={0.12 * ((x - 160) / 160)} />);
-        }
-      }
-      return <G>{dots}</G>;
-    }
+    case 'grid':
+      return (
+        <G>
+          {GRID_COLUMNS.map((c, i) => (
+            <Path key={i} d={c.d} fill={hi} opacity={c.opacity} />
+          ))}
+        </G>
+      );
     case 'arcs':
       return (
         <G fill="none">
@@ -107,8 +134,11 @@ function PatternShapes({ pattern, accent, ink }: PatternProps) {
   }
 }
 
-/** Pattern + film noise + glossy sheen, absolutely filling the card. */
-export const CardArt = memo(function CardArt({ pattern, accent, ink }: PatternProps) {
+/**
+ * Pattern + film noise + glossy sheen, absolutely filling the card.
+ * `lite` (small previews) draws the pattern only; grain and sheen are invisible at that size.
+ */
+export const CardArt = memo(function CardArt({ pattern, accent, ink, lite = false }: PatternProps & { lite?: boolean }) {
   return (
     <Svg
       style={StyleSheet.absoluteFill}
@@ -116,18 +146,20 @@ export const CardArt = memo(function CardArt({ pattern, accent, ink }: PatternPr
       preserveAspectRatio="xMidYMid slice"
       pointerEvents="none"
     >
-      <Defs>
-        <LinearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
-          <Stop offset="0" stopColor={WHITE} stopOpacity={0.22} />
-          <Stop offset="0.45" stopColor={WHITE} stopOpacity={0.04} />
-          <Stop offset="1" stopColor={BLACK} stopOpacity={0.12} />
-        </LinearGradient>
-      </Defs>
+      {lite ? null : (
+        <Defs>
+          <LinearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor={WHITE} stopOpacity={0.22} />
+            <Stop offset="0.45" stopColor={WHITE} stopOpacity={0.04} />
+            <Stop offset="1" stopColor={BLACK} stopOpacity={0.12} />
+          </LinearGradient>
+        </Defs>
+      )}
       <PatternShapes pattern={pattern} accent={accent} ink={ink} />
-      {NOISE.map((n, i) => (
-        <Circle key={i} cx={n.x} cy={n.y} r={n.r} fill={n.light ? WHITE : BLACK} opacity={n.o} />
-      ))}
-      <Rect x={0} y={0} width={CARD_W} height={CARD_H} fill="url(#sheen)" />
+      {lite
+        ? null
+        : NOISE.map((n, i) => <Path key={i} d={n.d} fill={n.light ? WHITE : BLACK} opacity={n.opacity} />)}
+      {lite ? null : <Rect x={0} y={0} width={CARD_W} height={CARD_H} fill="url(#sheen)" />}
     </Svg>
   );
 });

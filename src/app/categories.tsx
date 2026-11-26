@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { StickyFooter } from '../components/StickyFooter';
 import { AppText } from '../components/ui/AppText';
@@ -21,6 +21,7 @@ import { useCategoriesStore } from '../store/categoriesStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
 import type { Category, CategoryType } from '../types/models';
+import { FADE_IN, LAYOUT } from '../constants/motion';
 
 type Editing = { mode: 'new'; type: CategoryType } | { mode: 'edit'; category: Category } | null;
 
@@ -90,7 +91,7 @@ export default function CategoriesScreen() {
         ) : (
           <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {list.map((c, i) => (
-              <Animated.View key={c.id} entering={FadeIn} layout={LinearTransition}>
+              <Animated.View key={c.id} entering={FADE_IN} layout={LAYOUT}>
                 {i > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
                 <Pressable
                   onPress={() => setEditing({ mode: 'edit', category: c })}

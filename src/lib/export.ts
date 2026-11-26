@@ -15,7 +15,7 @@ import { centavosToInput } from './money';
 
 export function buildBackup(): BackupFile {
   return {
-    app: 'peso-tracker',
+    app: 'tally',
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
     accounts: useAccountsStore.getState().accounts,
@@ -78,7 +78,7 @@ async function writeAndShare(filename: string, content: string, mimeType: string
 export async function shareJSONBackup(): Promise<void> {
   const stamp = format(new Date(), 'yyyy-MM-dd-HHmm');
   await writeAndShare(
-    `peso-tracker-backup-${stamp}.json`,
+    `tally-backup-${stamp}.json`,
     JSON.stringify(buildBackup(), null, 2),
     'application/json',
     'public.json',
@@ -87,7 +87,7 @@ export async function shareJSONBackup(): Promise<void> {
 
 export async function shareTransactionsCSV(): Promise<void> {
   const stamp = format(new Date(), 'yyyy-MM-dd');
-  await writeAndShare(`peso-tracker-transactions-${stamp}.csv`, buildTransactionsCSV(), 'text/csv', 'public.comma-separated-values-text');
+  await writeAndShare(`tally-transactions-${stamp}.csv`, buildTransactionsCSV(), 'text/csv', 'public.comma-separated-values-text');
 }
 
 // ───────────────────────── Validate ─────────────────────────
@@ -159,8 +159,8 @@ export interface BackupSummary {
 
 /** Validates parsed JSON. Returns the backup or a human-readable error. */
 export function validateBackup(data: unknown): BackupSummary | { error: string } {
-  if (!isObj(data)) return { error: 'This file is not a Peso Tracker backup.' };
-  if (data.app !== 'peso-tracker') return { error: 'This file is not a Peso Tracker backup.' };
+  if (!isObj(data)) return { error: 'This file is not a Tally backup.' };
+  if (data.app !== 'tally') return { error: 'This file is not a Tally backup.' };
   if (data.schemaVersion !== 1) return { error: `Unsupported backup version (${String(data.schemaVersion)}).` };
   const { accounts, transactions, categories, settings } = data;
   if (!Array.isArray(accounts) || !Array.isArray(transactions) || !Array.isArray(categories)) {
@@ -184,7 +184,7 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
 
   return {
     backup: {
-      app: 'peso-tracker',
+      app: 'tally',
       schemaVersion: 1,
       exportedAt: isStr(data.exportedAt) ? data.exportedAt : new Date().toISOString(),
       accounts: accounts as Account[],

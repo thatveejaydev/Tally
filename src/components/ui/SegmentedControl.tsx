@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { radius, shadow, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { AppText } from './AppText';
+import { DURATION, EASE_OUT } from '../../constants/motion';
 
 export interface Segment<T extends string | number> {
   value: T;
@@ -37,7 +38,7 @@ export function SegmentedControl<T extends string | number>({
   const activeColor = active?.color ?? colors.accent;
 
   const pillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: withSpring(index * segWidth, { damping: 22, stiffness: 260 }) }],
+    transform: [{ translateX: withTiming(index * segWidth, { duration: DURATION.fast, easing: EASE_OUT }) }],
   }));
 
   return (

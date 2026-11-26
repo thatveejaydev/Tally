@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import Animated, { FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, shadow, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
@@ -8,6 +8,7 @@ import { haptic } from '../../lib/haptics';
 import { useUIStore } from '../../store/uiStore';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
+import { DURATION, enterUp } from '../../constants/motion';
 
 const DURATION_MS = 4500;
 
@@ -31,8 +32,8 @@ export function ToastHost() {
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.host, { paddingBottom: insets.bottom + 96 }]}>
       <Animated.View
         key={toast.id}
-        entering={FadeInDown.springify().damping(18)}
-        exiting={FadeOutDown.duration(180)}
+        entering={enterUp()}
+        exiting={FadeOutDown.duration(DURATION.fast)}
         accessibilityLiveRegion="polite"
         accessibilityRole="alert"
         style={[styles.toast, shadow(colors, 3), { backgroundColor: colors.toastBackground }]}

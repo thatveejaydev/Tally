@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
-import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { AccountCard, MINI_CARD_WIDTH } from '../../components/cards/AccountCard';
 import { AppText } from '../../components/ui/AppText';
 import { Button } from '../../components/ui/Button';
@@ -17,6 +17,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { useAccountsStore } from '../../store/accountsStore';
 import type { Account } from '../../types/models';
+import { FADE_IN, LAYOUT, enterUp } from '../../constants/motion';
 
 function openCard(a: Account) {
   router.push({ pathname: '/card/[id]', params: { id: a.id } });
@@ -50,7 +51,7 @@ export default function CardsScreen() {
                 color={reorder ? colors.accentContrast : undefined}
               />
             ) : null}
-            <IconButton icon="add" onPress={addCard} accessibilityLabel="Add card" background={colors.accentSoft} color={colors.accent} />
+            <IconButton icon="add" onPress={addCard} pressOnTouch accessibilityLabel="Add card" background={colors.accentSoft} color={colors.accent} />
           </>
         }
       />
@@ -84,7 +85,7 @@ export default function CardsScreen() {
         ) : (
           <View style={styles.list}>
             {active.map((a, i) => (
-              <Animated.View key={a.id} entering={FadeInDown.delay(Math.min(i, 6) * 50).springify().damping(18)} layout={LinearTransition}>
+              <Animated.View key={a.id} entering={enterUp(Math.min(i, 6) * 30)} layout={LAYOUT}>
                 <PressableScale
                   onPress={() => openCard(a)}
                   onLongPress={() => {
@@ -125,7 +126,7 @@ export default function CardsScreen() {
               <Icon name={showArchived ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSubtle} />
             </PressableScale>
             {showArchived ? (
-              <Animated.View entering={FadeIn} style={styles.archivedGrid}>
+              <Animated.View entering={FADE_IN} style={styles.archivedGrid}>
                 {archived.map((a) => (
                   <PressableScale key={a.id} onPress={() => openCard(a)} style={styles.archivedItem}>
                     <AccountCard account={a} size="mini" width={MINI_CARD_WIDTH} />
@@ -148,7 +149,7 @@ function ReorderRow({ account, isFirst, isLast }: { account: Account; isFirst: b
   const move = useAccountsStore((s) => s.moveAccount);
   return (
     <Animated.View
-      layout={LinearTransition.springify().damping(20)}
+      layout={LAYOUT}
       style={[styles.reorderRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
     >
       <AccountCard account={account} size="mini" width={96} showBalance={false} />

@@ -81,7 +81,7 @@ export const AccountCard = memo(function AccountCard({
         accessible
         accessibilityLabel={a11y}
       >
-        <WalletArt />
+        <WalletArt lite={mini} />
         <View
           style={[
             StyleSheet.absoluteFill,
@@ -123,7 +123,7 @@ export const AccountCard = memo(function AccountCard({
         end={{ x: 1, y: 1 }}
         style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
       />
-      <CardArt pattern={look.provider.pattern} accent={look.accent} ink={look.ink} />
+      <CardArt pattern={look.provider.pattern} accent={look.accent} ink={look.ink} lite={mini} />
       <View style={[StyleSheet.absoluteFill, { padding: (mini ? 16 : 20) * s, justifyContent: 'space-between' }]}>
         <View style={styles.row}>
           <ProviderLogo

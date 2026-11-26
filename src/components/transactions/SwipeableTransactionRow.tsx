@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
@@ -10,6 +10,7 @@ import type { Transaction } from '../../types/models';
 import { AppText } from '../ui/AppText';
 import { Icon } from '../ui/Icon';
 import { TransactionRow } from './TransactionRow';
+import { FADE_IN, FADE_OUT, LAYOUT } from '../../constants/motion';
 
 interface Props {
   tx: Transaction;
@@ -28,7 +29,7 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: P
   };
 
   return (
-    <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} layout={LinearTransition.springify().damping(20)}>
+    <Animated.View entering={FADE_IN} exiting={FADE_OUT} layout={LAYOUT}>
       <ReanimatedSwipeable
         ref={ref}
         friction={1.6}

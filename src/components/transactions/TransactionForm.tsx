@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { parseISO } from 'date-fns';
 import { AccountPicker } from '../AccountPicker';
 import { AmountInput } from '../AmountInput';
@@ -28,6 +28,8 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
 import type { Account, Transaction, TransactionType } from '../../types/models';
+import { FADE_IN, FADE_OUT, LAYOUT } from '../../constants/motion';
+import { useDeferredMount } from '../../hooks/useDeferredMount';
 
 export const NOTE_MAX = 200;
 
@@ -45,6 +47,8 @@ function pickDefaultAccount(active: Account[], preferred: (string | null | undef
 
 export function TransactionForm({ existing, initialAccountId }: Props) {
   const { colors } = useTheme();
+  /** Pickers and the category grid mount one frame after the modal opens. */
+  const ready = useDeferredMount();
   const money = useMoney();
   const { active, all } = useSortedAccounts();
   const balances = useBalances();
@@ -218,90 +222,94 @@ export function TransactionForm({ existing, initialAccountId }: Props) {
           />
         </View>
 
-        {type === 'transfer' ? (
-          <Animated.View entering={FadeIn} exiting={FadeOut} layout={LinearTransition} style={styles.section}>
-            <SectionLabel text="From" />
-            <AccountPicker label="From" accounts={selectable} selectedId={accountId} onSelect={changeFrom} color={colors.transfer} />
-            <View style={styles.swapRow}>
-              <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
-              <IconButton
-                icon="swap-vertical"
-                onPress={swap}
-                accessibilityLabel="Swap From and To accounts"
-                background={colors.transferSoft}
-                color={colors.transfer}
-                disabled={!accountId || !toAccountId}
-              />
-              <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
-            </View>
-            <SectionLabel text="To" />
-            <AccountPicker label="To" accounts={toOptions} selectedId={toAccountId} onSelect={setToAccountId} color={colors.transfer} />
-            {toError ? (
-              <AppText variant="caption" tone="danger" style={styles.padded}>
-                {toError}
-              </AppText>
-            ) : null}
+        {ready ? (
+          <LayoutAnimationConfig skipEntering>
+            {type === 'transfer' ? (
+              <Animated.View entering={FADE_IN} exiting={FADE_OUT} layout={LAYOUT} style={styles.section}>
+                <SectionLabel text="From" />
+                <AccountPicker label="From" accounts={selectable} selectedId={accountId} onSelect={changeFrom} color={colors.transfer} />
+                <View style={styles.swapRow}>
+                  <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
+                  <IconButton
+                    icon="swap-vertical"
+                    onPress={swap}
+                    accessibilityLabel="Swap From and To accounts"
+                    background={colors.transferSoft}
+                    color={colors.transfer}
+                    disabled={!accountId || !toAccountId}
+                  />
+                  <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
+                </View>
+                <SectionLabel text="To" />
+                <AccountPicker label="To" accounts={toOptions} selectedId={toAccountId} onSelect={setToAccountId} color={colors.transfer} />
+                {toError ? (
+                  <AppText variant="caption" tone="danger" style={styles.padded}>
+                    {toError}
+                  </AppText>
+                ) : null}
 
-            <View style={[styles.padded, styles.feeBlock]}>
-              <AmountInput label="Transfer fee" value={fee} onChangeText={setFee} error={feeError} placeholder="0.00" accessibilityLabel="Transfer fee" />
-              <View style={[styles.helper, { backgroundColor: colors.transferSoft }]}>
-                <Icon name="information-circle" size={16} color={colors.transfer} />
-                <AppText variant="caption" color={colors.transfer} style={styles.flex}>
-                  {money(totalOut, { reveal: true })} will be deducted from {fromName}
-                  {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0, { reveal: true })} + ${money(feeCentavos ?? 0, { reveal: true })} fee)` : ''}.
+                <View style={[styles.padded, styles.feeBlock]}>
+                  <AmountInput label="Transfer fee" value={fee} onChangeText={setFee} error={feeError} placeholder="0.00" accessibilityLabel="Transfer fee" />
+                  <View style={[styles.helper, { backgroundColor: colors.transferSoft }]}>
+                    <Icon name="information-circle" size={16} color={colors.transfer} />
+                    <AppText variant="caption" color={colors.transfer} style={styles.flex}>
+                      {money(totalOut, { reveal: true })} will be deducted from {fromName}
+                      {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0, { reveal: true })} + ${money(feeCentavos ?? 0, { reveal: true })} fee)` : ''}.
+                    </AppText>
+                  </View>
+                </View>
+              </Animated.View>
+            ) : (
+              <Animated.View entering={FADE_IN} exiting={FADE_OUT} layout={LAYOUT} style={styles.section}>
+                <SectionLabel text="Account" />
+                <AccountPicker label="Account" accounts={selectable} selectedId={accountId} onSelect={setAccountId} color={typeColor} />
+              </Animated.View>
+            )}
+
+            {negativeWarning ? (
+              <View style={[styles.padded, styles.helper, styles.warnBox, { backgroundColor: colors.warningSoft }]}>
+                <Icon name="warning" size={16} color={colors.warning} />
+                <AppText variant="caption" tone="warning" style={styles.flex}>
+                  {negativeWarning}
                 </AppText>
               </View>
-            </View>
-          </Animated.View>
-        ) : (
-          <Animated.View entering={FadeIn} exiting={FadeOut} layout={LinearTransition} style={styles.section}>
-            <SectionLabel text="Account" />
-            <AccountPicker label="Account" accounts={selectable} selectedId={accountId} onSelect={setAccountId} color={typeColor} />
-          </Animated.View>
-        )}
-
-        {negativeWarning ? (
-          <View style={[styles.padded, styles.helper, styles.warnBox, { backgroundColor: colors.warningSoft }]}>
-            <Icon name="warning" size={16} color={colors.warning} />
-            <AppText variant="caption" tone="warning" style={styles.flex}>
-              {negativeWarning}
-            </AppText>
-          </View>
-        ) : null}
-
-        {type !== 'transfer' ? (
-          <Animated.View entering={FadeIn} layout={LinearTransition} style={[styles.section, styles.padded]}>
-            <SectionLabel text="Category" inset={false} />
-            <CategoryGrid
-              categories={typeCategories}
-              selectedId={categoryId}
-              onSelect={setCategoryId}
-              onManage={() => router.push('/categories')}
-            />
-            {submitted && !categoryId ? (
-              <AppText variant="caption" tone="danger">
-                Pick a category
-              </AppText>
             ) : null}
-          </Animated.View>
+
+            {type !== 'transfer' ? (
+              <Animated.View entering={FADE_IN} layout={LAYOUT} style={[styles.section, styles.padded]}>
+                <SectionLabel text="Category" inset={false} />
+                <CategoryGrid
+                  categories={typeCategories}
+                  selectedId={categoryId}
+                  onSelect={setCategoryId}
+                  onManage={() => router.push('/categories')}
+                />
+                {submitted && !categoryId ? (
+                  <AppText variant="caption" tone="danger">
+                    Pick a category
+                  </AppText>
+                ) : null}
+              </Animated.View>
+            ) : null}
+
+            <Animated.View layout={LAYOUT} style={[styles.section, styles.padded]}>
+              <SectionLabel text="Date" inset={false} />
+              <DateField value={date} onChange={setDate} />
+            </Animated.View>
+
+            <Animated.View layout={LAYOUT} style={[styles.section, styles.padded]}>
+              <TextField
+                label="Note (optional)"
+                value={note}
+                onChangeText={setNote}
+                placeholder={type === 'transfer' ? 'e.g. Savings top-up' : 'e.g. Jollibee with friends'}
+                multiline
+                maxLength={NOTE_MAX}
+                counter
+              />
+            </Animated.View>
+          </LayoutAnimationConfig>
         ) : null}
-
-        <Animated.View layout={LinearTransition} style={[styles.section, styles.padded]}>
-          <SectionLabel text="Date" inset={false} />
-          <DateField value={date} onChange={setDate} />
-        </Animated.View>
-
-        <Animated.View layout={LinearTransition} style={[styles.section, styles.padded]}>
-          <TextField
-            label="Note (optional)"
-            value={note}
-            onChangeText={setNote}
-            placeholder={type === 'transfer' ? 'e.g. Savings top-up' : 'e.g. Jollibee with friends'}
-            multiline
-            maxLength={NOTE_MAX}
-            counter
-          />
-        </Animated.View>
       </ScrollView>
 
       <StickyFooter>

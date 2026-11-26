@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
-import Animated, { FadeIn, FadeInRight, FadeOutLeft } from 'react-native-reanimated';
+import Animated, { FadeInRight, FadeOutLeft, LayoutAnimationConfig } from 'react-native-reanimated';
 import { AccountCard } from '../../components/cards/AccountCard';
 import { CardDetailsForm, draftErrors, type CardDraft } from '../../components/cards/CardDetailsForm';
 import { StickyFooter } from '../../components/StickyFooter';
@@ -19,6 +19,8 @@ import { haptic } from '../../lib/haptics';
 import { parseToCentavos } from '../../lib/money';
 import { useAccountsStore } from '../../store/accountsStore';
 import { useUIStore } from '../../store/uiStore';
+import { DURATION, EASE_OUT, FADE_IN } from '../../constants/motion';
+import { useDeferredMount } from '../../hooks/useDeferredMount';
 
 function draftFor(p: Provider): CardDraft {
   return {
@@ -77,7 +79,7 @@ export default function NewCardScreen() {
   return (
     <KeyboardAvoidingView style={styles.flex} behavior="padding">
       <ModalHeader title="Card details" leading="back" onClose={() => setDraft(null)} />
-      <Animated.View key={draft.providerId} entering={FadeInRight.duration(250)} exiting={FadeOutLeft} style={styles.flex}>
+      <Animated.View key={draft.providerId} entering={FadeInRight.duration(DURATION.base).easing(EASE_OUT)} exiting={FadeOutLeft.duration(DURATION.fast)} style={styles.flex}>
         <CardDetailsForm draft={draft} onChange={(patch) => setDraft((d) => (d ? { ...d, ...patch } : d))} showErrors={showErrors} />
       </Animated.View>
       <StickyFooter>
@@ -91,6 +93,8 @@ function ProviderPicker({ onPick }: { onPick: (p: Provider) => void }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const [query, setQuery] = useState('');
+  /** The provider card grid mounts one frame after the modal opens. */
+  const ready = useDeferredMount();
   const cols = width > 600 ? 3 : 2;
   const gap = spacing.md;
   const tileWidth = Math.floor((Math.min(width, 720) - spacing.xl * 2 - gap * (cols - 1)) / cols);
@@ -131,34 +135,38 @@ function ProviderPicker({ onPick }: { onPick: (p: Provider) => void }) {
           onAction={() => onPick(PROVIDERS.find((p) => p.group === 'custom')!)}
         />
       ) : null}
-      {groups.map((g) => (
-        <Animated.View key={g.key} entering={FadeIn} style={styles.group}>
-          <AppText variant="micro" tone="subtle" style={styles.groupTitle} accessibilityRole="header">
-            {g.title.toUpperCase()}
-          </AppText>
-          <View style={[styles.grid, { gap }]}>
-            {g.items.map((p) => (
-              <PressableScale
-                key={p.id}
-                onPress={() => onPick(p)}
-                accessibilityRole="button"
-                accessibilityLabel={`Add ${p.displayName}`}
-                style={[styles.tile, { width: tileWidth }]}
-              >
-                <AccountCard
-                  account={{ providerId: p.id, name: p.displayName, kind: p.kind, customProviderName: 'Custom' }}
-                  size="mini"
-                  width={tileWidth}
-                  showBalance={false}
-                />
-                <AppText variant="caption" weight="600" numberOfLines={1}>
-                  {p.group === 'custom' ? 'Custom bank…' : p.displayName}
-                </AppText>
-              </PressableScale>
-            ))}
-          </View>
-        </Animated.View>
-      ))}
+      {ready ? (
+        <LayoutAnimationConfig skipEntering>
+          {groups.map((g) => (
+            <Animated.View key={g.key} entering={FADE_IN} style={styles.group}>
+              <AppText variant="micro" tone="subtle" style={styles.groupTitle} accessibilityRole="header">
+                {g.title.toUpperCase()}
+              </AppText>
+              <View style={[styles.grid, { gap }]}>
+                {g.items.map((p) => (
+                  <PressableScale
+                    key={p.id}
+                    onPress={() => onPick(p)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add ${p.displayName}`}
+                    style={[styles.tile, { width: tileWidth }]}
+                  >
+                    <AccountCard
+                      account={{ providerId: p.id, name: p.displayName, kind: p.kind, customProviderName: 'Custom' }}
+                      size="mini"
+                      width={tileWidth}
+                      showBalance={false}
+                    />
+                    <AppText variant="caption" weight="600" numberOfLines={1}>
+                      {p.group === 'custom' ? 'Custom bank…' : p.displayName}
+                    </AppText>
+                  </PressableScale>
+                ))}
+              </View>
+            </Animated.View>
+          ))}
+        </LayoutAnimationConfig>
+      ) : null}
     </ScrollView>
   );
 }

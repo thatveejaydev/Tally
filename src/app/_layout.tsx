@@ -51,7 +51,9 @@ export default function RootLayout() {
 
   const modal = {
     presentation: 'modal' as const,
-    animation: Platform.OS === 'android' ? ('slide_from_bottom' as const) : ('default' as const),
+    // Android: fade_from_bottom is the quick native open (decelerating, ~210 ms to visible);
+    // slide_from_bottom uses the slower 400 ms system default.
+    animation: Platform.OS === 'android' ? ('fade_from_bottom' as const) : ('default' as const),
     contentStyle: { backgroundColor: colors.background },
   };
 

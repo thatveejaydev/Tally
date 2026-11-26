@@ -13,17 +13,20 @@ interface Props {
   size?: number;
   style?: StyleProp<ViewStyle>;
   disabled?: boolean;
+  /** Fire on touch-down (see PressableScale). */
+  pressOnTouch?: boolean;
 }
 
 /** Round icon-only button with a 44pt minimum touch target. */
-export function IconButton({ icon, onPress, accessibilityLabel, color, background, size = 22, style, disabled }: Props) {
+export function IconButton({ icon, onPress, accessibilityLabel, color, background, size = 22, style, disabled, pressOnTouch }: Props) {
   const { colors } = useTheme();
   return (
     <PressableScale
       onPress={onPress}
+      pressOnTouch={pressOnTouch}
       disabled={disabled}
       hapticFeedback="selection"
-      scaleTo={0.9}
+      scaleTo={0.93}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       hitSlop={4}

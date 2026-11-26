@@ -38,7 +38,7 @@ export default function AllTransactionsScreen() {
       <ModalHeader
         title="All transactions"
         leading="back"
-        right={<IconButton icon="add" onPress={() => router.push('/transaction/new')} accessibilityLabel="Add transaction" background={colors.accentSoft} color={colors.accent} />}
+        right={<IconButton icon="add" onPress={() => router.push('/transaction/new')} pressOnTouch accessibilityLabel="Add transaction" background={colors.accentSoft} color={colors.accent} />}
       />
       <View style={styles.filters}>
         <TextField

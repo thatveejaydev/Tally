@@ -1,25 +1,27 @@
 {
   "expo": {
-    "name": "Peso Tracker",
-    "slug": "peso-tracker",
+    "name": "Tally",
+    "slug": "tally",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.pesotracker.app"
+      "bundleIdentifier": "com.tally.app"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#5B4BE8",
+        "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.pesotracker.app",
+      "package": "com.tally.app",
       "permissions": [
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT"
       ]
@@ -39,7 +41,7 @@
       "expo-sharing",
       "expo-font"
     ],
-    "scheme": "pesotracker",
+    "scheme": "tally",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -50,12 +52,12 @@
         }
       },
       "eas": {
-        "projectId": "71fcffd0-e601-4f00-b6e1-495d3223091f"
+        "projectId": "f2bfa297-d014-4c78-aa13-066d380d55a5"
       }
     },
     "owner": "vee_jay",
     "updates": {
-      "url": "https://u.expo.dev/71fcffd0-e601-4f00-b6e1-495d3223091f"
+      "url": "https://u.expo.dev/f2bfa297-d014-4c78-aa13-066d380d55a5"
     }
   }
 }

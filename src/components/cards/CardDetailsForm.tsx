@@ -1,5 +1,5 @@
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID, getProvider, KIND_OPTIONS } from '../../constants/providers';
 import { radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
@@ -13,6 +13,7 @@ import { PressableScale } from '../ui/PressableScale';
 import { TextField } from '../ui/TextField';
 import { AccountCard } from './AccountCard';
 import { Icon } from '../ui/Icon';
+import { FADE_IN } from '../../constants/motion';
 
 export interface CardDraft {
   providerId: string;
@@ -59,7 +60,7 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
       keyboardDismissMode="interactive"
       automaticallyAdjustKeyboardInsets
     >
-      <Animated.View entering={FadeIn.duration(250)} style={styles.preview}>
+      <Animated.View entering={FADE_IN} style={styles.preview}>
         <AccountCard
           account={{
             providerId: draft.providerId,

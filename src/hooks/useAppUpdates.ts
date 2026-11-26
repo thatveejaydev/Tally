@@ -29,7 +29,7 @@ function restart(): void {
 }
 
 function promptRestart(): void {
-  Alert.alert('Update ready', 'Restart Peso Tracker now to apply it? Your data is safe.', [
+  Alert.alert('Update ready', 'Restart Tally now to apply it? Your data is safe.', [
     { text: 'Later', style: 'cancel' },
     { text: 'Restart now', onPress: restart },
   ]);

@@ -77,7 +77,7 @@ export interface Settings {
 
 /** Shape of a JSON backup file. */
 export interface BackupFile {
-  app: 'peso-tracker';
+  app: 'tally';
   schemaVersion: 1;
   exportedAt: string;
   accounts: Account[];

@@ -34,12 +34,21 @@ const GRAIN = (() => {
     s = (s * 16807) % 2147483647;
     return (s - 1) / 2147483646;
   };
-  return Array.from({ length: 140 }, () => ({
-    x: 6 + rnd() * (CARD_W - 12),
-    y: WALLET_BODY_TOP + 4 + rnd() * (CARD_H - WALLET_BODY_TOP - 8),
-    r: 0.5 + rnd() * 1.2,
-    o: 0.05 + rnd() * 0.12,
-  }));
+  // Pre-merged into 3 paths by opacity instead of 140 circles (each SVG element is a native view).
+  const buckets = [
+    { opacity: 0.07, d: '' },
+    { opacity: 0.11, d: '' },
+    { opacity: 0.15, d: '' },
+  ];
+  for (let i = 0; i < 140; i++) {
+    const x = 6 + rnd() * (CARD_W - 12);
+    const y = WALLET_BODY_TOP + 4 + rnd() * (CARD_H - WALLET_BODY_TOP - 8);
+    const r = 0.5 + rnd() * 1.2;
+    const o = 0.05 + rnd() * 0.12;
+    const b = buckets[o < 0.09 ? 0 : o < 0.13 ? 1 : 2]!;
+    b.d += `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)} 0a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)} 0`;
+  }
+  return buckets;
 })();
 
 function Bill({ x, y, rotate, colors }: { x: number; y: number; rotate: number; colors: typeof BILL_BLUE }) {
@@ -57,7 +66,8 @@ function Bill({ x, y, rotate, colors }: { x: number; y: number; rotate: number; 
   );
 }
 
-export const WalletArt = memo(function WalletArt() {
+/** `lite` (small previews) skips the leather grain and sheen, which are invisible at that size. */
+export const WalletArt = memo(function WalletArt({ lite = false }: { lite?: boolean }) {
   const bodyH = CARD_H - WALLET_BODY_TOP;
   return (
     <Svg style={StyleSheet.absoluteFill} viewBox={`0 0 ${CARD_W} ${CARD_H}`} preserveAspectRatio="xMidYMid slice" pointerEvents="none">
@@ -92,10 +102,8 @@ export const WalletArt = memo(function WalletArt() {
 
       {/* Leather body */}
       <Rect x={0} y={WALLET_BODY_TOP} width={CARD_W} height={bodyH} rx={20} fill="url(#leather)" />
-      {GRAIN.map((g, i) => (
-        <Circle key={i} cx={g.x} cy={g.y} r={g.r} fill={LEATHER.grain} opacity={g.o} />
-      ))}
-      <Rect x={0} y={WALLET_BODY_TOP} width={CARD_W} height={bodyH} rx={20} fill="url(#wSheen)" />
+      {lite ? null : GRAIN.map((g, i) => <Path key={i} d={g.d} fill={LEATHER.grain} opacity={g.opacity} />)}
+      {lite ? null : <Rect x={0} y={WALLET_BODY_TOP} width={CARD_W} height={bodyH} rx={20} fill="url(#wSheen)" />}
 
       {/* Body stitching */}
       <Rect

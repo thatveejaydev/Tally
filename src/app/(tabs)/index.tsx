@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
-import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { CardStack } from '../../components/cards/CardStack';
 import { GroupedTransactions } from '../../components/transactions/GroupedTransactions';
 import { AppText } from '../../components/ui/AppText';
@@ -21,6 +21,7 @@ import { monthRange, summarize } from '../../lib/selectors';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
 import type { Account } from '../../types/models';
+import { FADE_IN, enterUp } from '../../constants/motion';
 
 const RECENT_LIMIT = 20;
 
@@ -59,7 +60,7 @@ export default function OverviewScreen() {
             <AppText variant="caption" tone="subtle" style={styles.totalLabel}>
               Total balance
             </AppText>
-            <Animated.View key={hidden ? 'h' : 'v'} entering={FadeIn.duration(200)}>
+            <Animated.View key={hidden ? 'h' : 'v'} entering={FADE_IN}>
               <AppText variant="hero" tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} accessibilityLabel={`Total balance ${money(total)}`}>
                 {money(total)}
               </AppText>
@@ -97,7 +98,7 @@ export default function OverviewScreen() {
         </View>
 
         {/* This month */}
-        <Animated.View entering={FadeInDown.delay(80).springify().damping(18)} style={styles.summaryRow}>
+        <Animated.View entering={enterUp(40)} style={styles.summaryRow}>
           <SummaryPill label="Income" icon="arrow-down" value={money(month.income)} color={colors.income} soft={colors.incomeSoft} />
           <SummaryPill label="Expenses" icon="arrow-up" value={money(month.expenses)} color={colors.expense} soft={colors.expenseSoft} />
           <SummaryPill

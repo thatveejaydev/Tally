@@ -158,7 +158,7 @@ export default function SettingsScreen() {
                     accessibilityRole="radio"
                     accessibilityState={{ selected }}
                     accessibilityLabel={p.label}
-                    scaleTo={0.88}
+                    scaleTo={0.92}
                     style={[styles.swatch, { borderColor: selected ? c : colors.transparent }]}
                   >
                     <View style={[styles.swatchDot, { backgroundColor: c }]}>
