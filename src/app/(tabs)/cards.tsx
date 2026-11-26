@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { AccountCard, MINI_CARD_WIDTH } from '../../components/cards/AccountCard';
@@ -56,60 +56,69 @@ export default function CardsScreen() {
         }
       />
 
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]}>
-        {active.length === 0 && archived.length === 0 ? (
-          <EmptyState
-            icon="card"
-            title="No cards yet"
-            message="Add your bank accounts, e-wallets and cash to start tracking your balances."
-            actionLabel="Add your first card"
-            onAction={addCard}
-          />
-        ) : null}
-
-        {active.length > 0 ? (
-          <AppText variant="caption" tone="muted" style={styles.summary}>
-            {active.length} {active.length === 1 ? 'card' : 'cards'} · {money(total)} total
-          </AppText>
-        ) : null}
-
-        {reorder ? (
-          <View style={styles.reorderList}>
-            <AppText variant="caption" tone="subtle" style={styles.hint}>
-              Use the arrows to set the order of your card stack.
-            </AppText>
-            {active.map((a, i) => (
-              <ReorderRow key={a.id} account={a} isFirst={i === 0} isLast={i === active.length - 1} />
-            ))}
-          </View>
-        ) : (
-          <View style={styles.list}>
-            {active.map((a, i) => (
-              <Animated.View key={a.id} entering={enterUp(Math.min(i, 6) * 30)} layout={LAYOUT}>
-                <PressableScale
-                  onPress={() => openCard(a)}
-                  onLongPress={() => {
-                    if (active.length > 1) {
-                      haptic.medium();
-                      setReorder(true);
-                    }
-                  }}
-                  delayLongPress={350}
-                  accessibilityHint="Opens card details. Long-press to reorder."
-                  style={[styles.cardShadow, shadow(colors, 2), { borderRadius: 20 }]}
-                >
-                  <AccountCard account={a} width={cardWidth} />
-                </PressableScale>
-              </Animated.View>
-            ))}
-          </View>
-        )}
-
-        {active.length > 0 && !reorder ? (
-          <Button label="Add card" icon="add" variant="secondary" onPress={addCard} style={styles.addBtn} />
-        ) : null}
-
-        {archived.length > 0 ? (
+      {/* Virtualized: only cards near the viewport are mounted, so 20+ cards stay light. */}
+      <Animated.FlatList
+        data={active}
+        keyExtractor={(a) => a.id}
+        extraData={reorder}
+        contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]}
+        ItemSeparatorComponent={reorder ? ReorderSeparator : CardSeparator}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={5}
+        removeClippedSubviews
+        itemLayoutAnimation={LAYOUT}
+        ListHeaderComponent={
+          <>
+            {active.length === 0 && archived.length === 0 ? (
+              <EmptyState
+                icon="card"
+                title="No cards yet"
+                message="Add your bank accounts, e-wallets and cash to start tracking your balances."
+                actionLabel="Add your first card"
+                onAction={addCard}
+              />
+            ) : null}
+            {active.length > 0 ? (
+              <AppText variant="caption" tone="muted" style={styles.summary}>
+                {active.length} {active.length === 1 ? 'card' : 'cards'} · {money(total)} total
+              </AppText>
+            ) : null}
+            {reorder ? (
+              <AppText variant="caption" tone="subtle" style={styles.hint}>
+                Use the arrows to set the order of your card stack.
+              </AppText>
+            ) : null}
+          </>
+        }
+        renderItem={({ item: a, index: i }) =>
+          reorder ? (
+            <ReorderRow account={a} isFirst={i === 0} isLast={i === active.length - 1} />
+          ) : (
+            <Animated.View entering={enterUp(Math.min(i, 6) * 30)} style={styles.cardItem}>
+              <PressableScale
+                onPress={() => openCard(a)}
+                onLongPress={() => {
+                  if (active.length > 1) {
+                    haptic.medium();
+                    setReorder(true);
+                  }
+                }}
+                delayLongPress={350}
+                accessibilityHint="Opens card details. Long-press to reorder."
+                style={[shadow(colors, 2), { borderRadius: 20 }]}
+              >
+                <AccountCard account={a} width={cardWidth} />
+              </PressableScale>
+            </Animated.View>
+          )
+        }
+        ListFooterComponent={
+          <>
+            {active.length > 0 && !reorder ? (
+              <Button label="Add card" icon="add" variant="secondary" onPress={addCard} style={styles.addBtn} />
+            ) : null}
+            {archived.length > 0 ? (
           <View style={styles.archived}>
             <PressableScale
               onPress={() => setShowArchived((v) => !v)}
@@ -138,18 +147,27 @@ export default function CardsScreen() {
               </Animated.View>
             ) : null}
           </View>
-        ) : null}
-      </ScrollView>
+            ) : null}
+          </>
+        }
+      />
     </Screen>
   );
+}
+
+function CardSeparator() {
+  return <View style={styles.cardGap} />;
+}
+
+function ReorderSeparator() {
+  return <View style={styles.reorderGap} />;
 }
 
 function ReorderRow({ account, isFirst, isLast }: { account: Account; isFirst: boolean; isLast: boolean }) {
   const { colors } = useTheme();
   const move = useAccountsStore((s) => s.moveAccount);
   return (
-    <Animated.View
-      layout={LAYOUT}
+    <View
       style={[styles.reorderRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
     >
       <AccountCard account={account} size="mini" width={96} showBalance={false} />
@@ -168,18 +186,18 @@ function ReorderRow({ account, isFirst, isLast }: { account: Account; isFirst: b
         onPress={() => move(account.id, 1)}
         accessibilityLabel={`Move ${account.name} down`}
       />
-    </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: spacing.xl },
   summary: { marginBottom: spacing.md, marginLeft: spacing.xs },
-  list: { gap: spacing.lg, alignItems: 'center' },
-  cardShadow: {},
+  cardItem: { alignItems: 'center' },
+  cardGap: { height: spacing.lg },
+  reorderGap: { height: spacing.sm },
   addBtn: { marginTop: spacing.xl },
   hint: { marginBottom: spacing.sm, marginLeft: spacing.xs },
-  reorderList: { gap: spacing.sm },
   reorderRow: {
     flexDirection: 'row',
     alignItems: 'center',

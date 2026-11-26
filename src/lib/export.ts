@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { DEFAULT_CATEGORIES } from '../constants/categories';
 import { useAccountsStore } from '../store/accountsStore';
 import { useCategoriesStore } from '../store/categoriesStore';
+import { useBackupStore } from '../store/backupStore';
 import { DEFAULT_SETTINGS, getSettingsSnapshot, useSettingsStore } from '../store/settingsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
@@ -83,6 +84,7 @@ export async function shareJSONBackup(): Promise<void> {
     'application/json',
     'public.json',
   );
+  useBackupStore.getState().markExported();
 }
 
 export async function shareTransactionsCSV(): Promise<void> {

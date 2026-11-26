@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { StickyFooter } from '../components/StickyFooter';
@@ -156,6 +156,10 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
   const [color, setColor] = useState<string>(initial?.color ?? CATEGORY_COLORS[0]);
   const [showError, setShowError] = useState(false);
   const type = editing.mode === 'edit' ? editing.category.type : editing.type;
+  /** Picker width → how many swatches/icons fit per row (each cell then gets an equal share). */
+  const [gridWidth, setGridWidth] = useState(0);
+  const colorCols = columnsFor(gridWidth, HIT_TARGET, spacing.sm);
+  const iconCols = columnsFor(gridWidth, ICON_CELL_MIN, spacing.sm);
 
   const save = () => {
     if (name.trim() === '') {
@@ -188,8 +192,11 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
           <AppText variant="caption" tone="muted" style={styles.label}>
             Color
           </AppText>
-          <View style={styles.wrapRow}>
-            {CATEGORY_COLORS.map((c) => (
+          <EvenGrid
+            items={CATEGORY_COLORS}
+            columns={colorCols}
+            onWidth={setGridWidth}
+            renderItem={(c) => (
               <PressableScale
                 key={c}
                 onPress={() => {
@@ -203,13 +210,15 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
               >
                 <View style={[styles.colorDot, { backgroundColor: c }]} />
               </PressableScale>
-            ))}
-          </View>
+            )}
+          />
           <AppText variant="caption" tone="muted" style={styles.label}>
             Icon
           </AppText>
-          <View style={styles.wrapRow}>
-            {CATEGORY_ICONS.map((ic) => {
+          <EvenGrid
+            items={CATEGORY_ICONS}
+            columns={iconCols}
+            renderItem={(ic) => {
               const sel = ic === icon;
               return (
                 <PressableScale
@@ -226,14 +235,58 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
                   <Icon name={ic} size={22} color={sel ? colors.white : colors.textMuted} />
                 </PressableScale>
               );
-            })}
-          </View>
+            }}
+          />
         </ScrollView>
         <StickyFooter>
           <Button label={initial ? 'Save changes' : 'Add category'} icon="checkmark" size="lg" onPress={save} />
         </StickyFooter>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+const ICON_CELL_MIN = 48;
+
+/** How many cells of at least `min` width fit in `width` with `gap` between them. */
+function columnsFor(width: number, min: number, gap: number): number {
+  if (width <= 0) return 1;
+  return Math.max(1, Math.floor((width + gap) / (min + gap)));
+}
+
+/**
+ * Grid whose rows always span the full width: every cell is an equal flex share of
+ * its row, and the last row is padded with empty cells so it lines up with the rest.
+ */
+function EvenGrid<T extends string>({
+  items,
+  columns,
+  renderItem,
+  onWidth,
+}: {
+  items: readonly T[];
+  columns: number;
+  renderItem: (item: T) => ReactNode;
+  onWidth?: (width: number) => void;
+}) {
+  const rows: (T | null)[][] = [];
+  for (let i = 0; i < items.length; i += columns) {
+    const row: (T | null)[] = items.slice(i, i + columns);
+    while (row.length < columns) row.push(null);
+    rows.push(row);
+  }
+  return (
+    <View style={styles.grid} onLayout={onWidth ? (e: LayoutChangeEvent) => onWidth(e.nativeEvent.layout.width) : undefined}>
+      {rows.map((row, r) => (
+        <View key={r} style={styles.gridRow}>
+          {row.map((item, c) => (
+            <View key={item ?? `empty-${c}`} style={styles.gridCell}>
+              {item !== null ? renderItem(item) : null}
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -248,8 +301,10 @@ const styles = StyleSheet.create({
   editor: { padding: spacing.xl, gap: spacing.md, paddingBottom: 40 },
   previewRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginBottom: spacing.sm },
   label: { marginLeft: spacing.xs, marginTop: spacing.sm },
-  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  grid: { gap: spacing.sm },
+  gridRow: { flexDirection: 'row', gap: spacing.sm },
+  gridCell: { flex: 1, alignItems: 'center' },
   colorRing: { width: HIT_TARGET, height: HIT_TARGET, borderRadius: radius.pill, borderWidth: 2.5, padding: 3 },
   colorDot: { flex: 1, borderRadius: radius.pill },
-  iconCell: { width: 48, height: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  iconCell: { alignSelf: 'stretch', aspectRatio: 1, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
 });

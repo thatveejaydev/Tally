@@ -97,9 +97,12 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard }
     <View>
       <GestureDetector gesture={pan}>
         <Animated.View style={{ height: containerHeight, width }} accessibilityRole="adjustable" accessibilityLabel="Card stack">
-          {/* Render last → first so lower indexes paint on top. */}
+          {/* Render last → first so lower indexes paint on top. Only cards that can be on
+              screen are mounted: the one swiped away behind, the front, and the peeking ones
+              (+1 so the next card is ready while dragging). */}
           {accounts
             .map((a, i) => ({ a, i }))
+            .filter(({ i }) => i >= current - 1 && i <= current + MAX_BEHIND + 1)
             .reverse()
             .map(({ a, i }) => (
               <StackCard

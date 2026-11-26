@@ -22,6 +22,7 @@ import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
 import type { Account } from '../../types/models';
 import { FADE_IN, enterUp } from '../../constants/motion';
+import { BackupReminder } from '../../components/BackupReminder';
 
 const RECENT_LIMIT = 20;
 
@@ -112,6 +113,8 @@ export default function OverviewScreen() {
         <AppText variant="caption" tone="subtle" style={styles.monthNote}>
           This month · transfer fees count as expenses
         </AppText>
+
+        <BackupReminder />
 
         {/* Recent transactions */}
         <View style={styles.recentHeader}>

@@ -10,6 +10,7 @@ import { useSettingsStore } from '../store/settingsStore';
 import { useUIStore } from '../store/uiStore';
 import { ToastHost } from '../components/ui/Toast';
 import { AppLockGate } from '../components/AppLockGate';
+import { startAutoBackup } from '../lib/autoBackup';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -22,6 +23,12 @@ export default function RootLayout() {
     if (!hydrated) return;
     useUIStore.getState().setBalancesHidden(useSettingsStore.getState().hideBalancesByDefault);
     SplashScreen.hideAsync().catch(() => undefined);
+  }, [hydrated]);
+
+  // Daily on-device snapshots, only once real data is loaded (never snapshot an empty pre-load state).
+  useEffect(() => {
+    if (!hydrated) return;
+    return startAutoBackup();
   }, [hydrated]);
 
   // Keep the native root background in sync with the theme (avoids white flashes).

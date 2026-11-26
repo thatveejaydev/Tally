@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import { useAccountsStore } from '../store/accountsStore';
+import { useBackupStore } from '../store/backupStore';
 import { useCategoriesStore } from '../store/categoriesStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 
-const stores = [useAccountsStore, useTransactionsStore, useCategoriesStore, useSettingsStore] as const;
+const stores = [useAccountsStore, useTransactionsStore, useCategoriesStore, useSettingsStore, useBackupStore] as const;
 
 function allHydrated(): boolean {
   return stores.every((s) => s.persist.hasHydrated());

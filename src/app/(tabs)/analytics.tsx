@@ -1,24 +1,185 @@
-import { StyleSheet, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { addMonths, differenceInCalendarMonths, format, startOfMonth } from 'date-fns';
+import { CategoryBreakdown, type BreakdownRow } from '../../components/analytics/CategoryBreakdown';
+import { MonthlyBars, type BarDatum } from '../../components/analytics/MonthlyBars';
+import { AppText } from '../../components/ui/AppText';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Screen, ScreenTitle } from '../../components/ui/Screen';
+import { Icon } from '../../components/ui/Icon';
+import { IconButton } from '../../components/ui/IconButton';
+import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { radius, spacing } from '../../constants/theme';
+import { useMoney } from '../../hooks/useMoney';
+import { useTheme } from '../../hooks/useTheme';
+import { monthRange, summarize, totalsByCategory, totalsByMonth } from '../../lib/selectors';
+import { useCategoriesStore } from '../../store/categoriesStore';
+import { useTransactionsStore } from '../../store/transactionsStore';
 
-/**
- * Placeholder. The data layer is ready for charts:
- * see `src/lib/selectors.ts` → summarize(), totalsByCategory(), totalsByMonth().
- */
+type Kind = 'expense' | 'income';
+
+const TREND_MONTHS = 6;
+
 export default function AnalyticsScreen() {
+  const { colors } = useTheme();
+  const money = useMoney();
+  const transactions = useTransactionsStore((s) => s.transactions);
+  const categories = useCategoriesStore((s) => s.categories);
+  const [kind, setKind] = useState<Kind>('expense');
+  const [month, setMonth] = useState(() => startOfMonth(new Date()));
+
+  const thisMonth = startOfMonth(new Date());
+  const isCurrentMonth = month.getTime() === thisMonth.getTime();
+  const seriesColor = kind === 'expense' ? colors.expense : colors.income;
+  const pick = (s: { income: number; expenses: number }) => (kind === 'expense' ? s.expenses : s.income);
+
+  // Trend window: the last 6 months, sliding back if the selected month is older than that.
+  const windowEndMs = (differenceInCalendarMonths(thisMonth, month) >= TREND_MONTHS ? month : thisMonth).getTime();
+  const trend = useMemo(() => totalsByMonth(transactions, TREND_MONTHS, new Date(windowEndMs)), [transactions, windowEndMs]);
+  const bars: BarDatum[] = trend.map((m) => ({
+    key: m.month,
+    label: m.label,
+    a11yLabel: format(new Date(`${m.month}-01T00:00:00`), 'MMMM yyyy'),
+    value: pick(m),
+  }));
+  const selectedIndex = trend.findIndex((m) => m.month === format(month, 'yyyy-MM'));
+
+  const summary = useMemo(() => summarize(transactions, monthRange(month)), [transactions, month]);
+  const previous = useMemo(() => summarize(transactions, monthRange(addMonths(month, -1))), [transactions, month]);
+  const total = pick(summary);
+  const prevTotal = pick(previous);
+
+  const rows: BreakdownRow[] = useMemo(() => {
+    const byId = new Map(categories.map((c) => [c.id, c]));
+    return totalsByCategory(transactions, kind, monthRange(month)).map((t) => ({ ...t, category: byId.get(t.categoryId) }));
+  }, [transactions, categories, kind, month]);
+  // Category totals exclude transfer fees, so percentages use the categorized sum.
+  const categorizedTotal = rows.reduce((sum, r) => sum + r.total, 0);
+
+  if (transactions.length === 0) {
+    return (
+      <Screen>
+        <ScreenTitle title="Analytics" />
+        <View style={styles.center}>
+          <EmptyState icon="pie-chart" title="Nothing to analyze yet" message="Add a few transactions and your spending by category and monthly trends will show up here." />
+        </View>
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
       <ScreenTitle title="Analytics" />
-      <View style={styles.center}>
-        <EmptyState
-          icon="pie-chart"
-          title="Analytics coming soon"
-          message="Spending by category, monthly trends and insights will live here."
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]} showsVerticalScrollIndicator={false}>
+        {/* Month switcher */}
+        <View style={styles.monthRow}>
+          <IconButton icon="chevron-back" onPress={() => setMonth((m) => addMonths(m, -1))} accessibilityLabel="Previous month" />
+          <AppText variant="subheading" align="center" style={styles.flex} accessibilityRole="header">
+            {format(month, 'MMMM yyyy')}
+          </AppText>
+          <IconButton
+            icon="chevron-forward"
+            onPress={() => setMonth((m) => addMonths(m, 1))}
+            disabled={isCurrentMonth}
+            accessibilityLabel="Next month"
+          />
+        </View>
+
+        <SegmentedControl<Kind>
+          accessibilityLabel="Show expenses or income"
+          appearance="solid"
+          value={kind}
+          onChange={setKind}
+          segments={[
+            { value: 'expense', label: 'Expenses', color: colors.expense },
+            { value: 'income', label: 'Income', color: colors.income },
+          ]}
         />
-      </View>
+
+        {/* Headline */}
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <AppText variant="caption" tone="muted">
+            {kind === 'expense' ? 'Spent' : 'Earned'} in {format(month, 'MMMM')}
+          </AppText>
+          <AppText variant="title" tabular numberOfLines={1} adjustsFontSizeToFit>
+            {money(total)}
+          </AppText>
+          <Comparison current={total} previous={prevTotal} previousLabel={format(addMonths(month, -1), 'MMM')} />
+          <AppText variant="caption" tone="subtle" tabular>
+            Net {money(summary.net, { signed: true })} · Income {money(summary.income)} · Expenses {money(summary.expenses)}
+          </AppText>
+        </View>
+
+        {/* Trend */}
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <AppText variant="bodyStrong">{kind === 'expense' ? 'Spending' : 'Income'} by month</AppText>
+          <AppText variant="caption" tone="subtle" style={styles.cardSub}>
+            Tap a month to see its breakdown
+          </AppText>
+          <MonthlyBars
+            data={bars}
+            selectedIndex={selectedIndex}
+            color={seriesColor}
+            formatValue={(v) => money(v, { compact: true })}
+            onSelect={(i) => {
+              const m = trend[i];
+              if (m) setMonth(new Date(`${m.month}-01T00:00:00`));
+            }}
+          />
+        </View>
+
+        {/* Categories */}
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <AppText variant="bodyStrong" style={styles.cardSub}>
+            {kind === 'expense' ? 'Spending' : 'Income'} by category
+          </AppText>
+          {rows.length === 0 ? (
+            <AppText variant="body" tone="muted">
+              No {kind === 'expense' ? 'expenses' : 'income'} in {format(month, 'MMMM')}.
+            </AppText>
+          ) : (
+            <CategoryBreakdown rows={rows} total={categorizedTotal} color={seriesColor} formatValue={(v) => money(v)} />
+          )}
+          {kind === 'expense' && summary.expenses > categorizedTotal ? (
+            <AppText variant="caption" tone="subtle" style={styles.note}>
+              Plus {money(summary.expenses - categorizedTotal)} in transfer fees.
+            </AppText>
+          ) : null}
+        </View>
+      </ScrollView>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({ center: { flex: 1, justifyContent: 'center', paddingBottom: 80 } });
+/** "▲ 12% vs Oct": the arrow and words carry the meaning, not color. */
+function Comparison({ current, previous, previousLabel }: { current: number; previous: number; previousLabel: string }) {
+  const { colors } = useTheme();
+  if (previous === 0) {
+    return (
+      <AppText variant="caption" tone="muted">
+        No data for {previousLabel} to compare
+      </AppText>
+    );
+  }
+  const change = Math.round(((current - previous) / previous) * 100);
+  const icon = change > 0 ? 'arrow-up' : change < 0 ? 'arrow-down' : 'remove';
+  return (
+    <View style={styles.compare}>
+      <Icon name={icon} size={14} color={colors.textMuted} />
+      <AppText variant="caption" tone="muted" tabular>
+        {change === 0 ? 'Same as' : `${Math.abs(change)}% ${change > 0 ? 'more than' : 'less than'}`} {previousLabel}
+      </AppText>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: spacing.xl, gap: spacing.lg },
+  center: { flex: 1, justifyContent: 'center', paddingBottom: 80 },
+  flex: { flex: 1 },
+  monthRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  card: { padding: spacing.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, gap: spacing.xs },
+  cardSub: { marginBottom: spacing.md },
+  compare: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  note: { marginTop: spacing.md },
+});
