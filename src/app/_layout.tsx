@@ -1,0 +1,84 @@
+import { useEffect, useMemo } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
+import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
+import { useTheme } from '../hooks/useTheme';
+import { useHydration } from '../hooks/useHydration';
+import { useSettingsStore } from '../store/settingsStore';
+import { useUIStore } from '../store/uiStore';
+import { ToastHost } from '../components/ui/Toast';
+import { AppLockGate } from '../components/AppLockGate';
+
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+export default function RootLayout() {
+  const { colors, isDark } = useTheme();
+  const hydrated = useHydration();
+
+  // Once persisted state is loaded: apply "hide balances by default" and hide the splash.
+  useEffect(() => {
+    if (!hydrated) return;
+    useUIStore.getState().setBalancesHidden(useSettingsStore.getState().hideBalancesByDefault);
+    SplashScreen.hideAsync().catch(() => undefined);
+  }, [hydrated]);
+
+  // Keep the native root background in sync with the theme (avoids white flashes).
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(colors.background).catch(() => undefined);
+  }, [colors.background]);
+
+  const navTheme = useMemo(() => {
+    const base = isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.accent,
+        background: colors.background,
+        card: colors.surface,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.expense,
+      },
+    };
+  }, [isDark, colors]);
+
+  if (!hydrated) {
+    return <View style={[styles.flex, { backgroundColor: colors.background }]} />;
+  }
+
+  const modal = {
+    presentation: 'modal' as const,
+    animation: Platform.OS === 'android' ? ('slide_from_bottom' as const) : ('default' as const),
+    contentStyle: { backgroundColor: colors.background },
+  };
+
+  return (
+    <GestureHandlerRootView style={[styles.flex, { backgroundColor: colors.background }]}>
+      <ThemeProvider value={navTheme}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <AppLockGate>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.background },
+            }}
+          >
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="transaction/new" options={modal} />
+            <Stack.Screen name="transaction/[id]" options={modal} />
+            <Stack.Screen name="card/new" options={modal} />
+            <Stack.Screen name="card/[id]" />
+            <Stack.Screen name="categories" />
+            <Stack.Screen name="transactions" />
+          </Stack>
+        </AppLockGate>
+        <ToastHost />
+      </ThemeProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({ flex: { flex: 1 } });

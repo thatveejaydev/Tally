@@ -1,0 +1,61 @@
+import {
+  endOfMonth,
+  format,
+  isSameDay,
+  isToday,
+  isYesterday,
+  parseISO,
+  startOfDay,
+  startOfMonth,
+  subDays,
+} from 'date-fns';
+
+export function greeting(now: Date = new Date()): string {
+  const h = now.getHours();
+  if (h < 5) return 'Good evening';
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/** "Today", "Yesterday", or "Nov 24, 2026". */
+export function dayLabel(iso: string): string {
+  const d = parseISO(iso);
+  if (isToday(d)) return 'Today';
+  if (isYesterday(d)) return 'Yesterday';
+  return format(d, 'MMM d, yyyy');
+}
+
+/** Stable local-day key used for grouping: "2026-11-24". */
+export function dayKey(iso: string): string {
+  return format(parseISO(iso), 'yyyy-MM-dd');
+}
+
+export function formatTime(iso: string): string {
+  return format(parseISO(iso), 'h:mm a');
+}
+
+export function formatLongDate(iso: string): string {
+  return format(parseISO(iso), 'EEE, MMM d, yyyy');
+}
+
+/** Keeps the time-of-day of `timeSource` but moves it to the calendar day of `day`. */
+export function withTimeOf(day: Date, timeSource: Date): Date {
+  const d = new Date(day);
+  d.setHours(timeSource.getHours(), timeSource.getMinutes(), timeSource.getSeconds(), 0);
+  return d;
+}
+
+export function todayAtNow(): Date {
+  return new Date();
+}
+
+export function yesterdayAtNow(): Date {
+  return subDays(new Date(), 1);
+}
+
+export function isFutureDay(d: Date): boolean {
+  return startOfDay(d).getTime() > startOfDay(new Date()).getTime();
+}
+
+export { isSameDay, isToday, isYesterday, parseISO, startOfMonth, endOfMonth, format };

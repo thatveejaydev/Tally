@@ -1,0 +1,119 @@
+import { Pressable, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import type { BottomTabBarProps } from 'expo-router/js-tabs';
+import { HIT_TARGET, radius, shadow, spacing } from '../constants/theme';
+import { useTheme } from '../hooks/useTheme';
+import { haptic } from '../lib/haptics';
+import { AppText } from './ui/AppText';
+import { Icon, type IconName } from './ui/Icon';
+import { PressableScale } from './ui/PressableScale';
+
+const TAB_META: Record<string, { label: string; icon: IconName; iconActive: IconName }> = {
+  index: { label: 'Overview', icon: 'home-outline', iconActive: 'home' },
+  analytics: { label: 'Analytics', icon: 'pie-chart-outline', iconActive: 'pie-chart' },
+  cards: { label: 'Cards', icon: 'card-outline', iconActive: 'card' },
+  settings: { label: 'Settings', icon: 'settings-outline', iconActive: 'settings' },
+};
+
+const ADD_SIZE = 62;
+
+/** Custom bottom tab bar: 4 tabs with a raised center "+" that opens the Add Transaction modal. */
+export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+  const { colors } = useTheme();
+
+  const renderTab = (index: number) => {
+    const route = state.routes[index];
+    if (!route) return null;
+    const meta = TAB_META[route.name] ?? { label: route.name, icon: 'ellipse-outline', iconActive: 'ellipse' };
+    const focused = state.index === index;
+    const color = focused ? colors.accent : colors.textSubtle;
+
+    const onPress = () => {
+      haptic.selection();
+      const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+      if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+    };
+
+    return (
+      <Pressable
+        key={route.key}
+        onPress={onPress}
+        onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: focused }}
+        accessibilityLabel={`${meta.label}, tab ${index + 1} of ${state.routes.length}`}
+        style={styles.tab}
+      >
+        <Icon name={focused ? meta.iconActive : meta.icon} size={24} color={color} />
+        <AppText variant="micro" color={color} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+          {meta.label}
+        </AppText>
+      </Pressable>
+    );
+  };
+
+  const half = Math.ceil(state.routes.length / 2);
+
+  return (
+    <View
+      style={[
+        styles.bar,
+        shadow(colors, 2),
+        {
+          backgroundColor: colors.tabBar,
+          borderTopColor: colors.border,
+          paddingBottom: Math.max(insets.bottom, spacing.sm),
+        },
+      ]}
+    >
+      {state.routes.slice(0, half).map((_, i) => renderTab(i))}
+      <View style={styles.addSlot}>
+        <PressableScale
+          onPress={() => {
+            haptic.medium();
+            router.push('/transaction/new');
+          }}
+          scaleTo={0.9}
+          accessibilityRole="button"
+          accessibilityLabel="Add transaction"
+          style={[
+            styles.add,
+            shadow(colors, 3),
+            { backgroundColor: colors.accent, borderColor: colors.tabBar, shadowColor: colors.accent },
+          ]}
+        >
+          <Icon name="add" size={34} color={colors.accentContrast} />
+        </PressableScale>
+      </View>
+      {state.routes.slice(half).map((_, i) => renderTab(i + half))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopLeftRadius: radius.xxl,
+    borderTopRightRadius: radius.xxl,
+  },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    minHeight: HIT_TARGET + 6,
+  },
+  addSlot: { width: ADD_SIZE + spacing.lg, alignItems: 'center' },
+  add: {
+    width: ADD_SIZE,
+    height: ADD_SIZE,
+    borderRadius: ADD_SIZE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -ADD_SIZE / 2 - 2,
+    borderWidth: 4,
+  },
+});

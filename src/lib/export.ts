@@ -1,0 +1,250 @@
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import * as DocumentPicker from 'expo-document-picker';
+import { format } from 'date-fns';
+import { DEFAULT_CATEGORIES } from '../constants/categories';
+import { useAccountsStore } from '../store/accountsStore';
+import { useCategoriesStore } from '../store/categoriesStore';
+import { DEFAULT_SETTINGS, getSettingsSnapshot, useSettingsStore } from '../store/settingsStore';
+import { useTransactionsStore } from '../store/transactionsStore';
+import { useUIStore } from '../store/uiStore';
+import type { Account, AccountKind, BackupFile, Category, Settings, Transaction } from '../types/models';
+import { centavosToInput } from './money';
+
+// ───────────────────────── Build ─────────────────────────
+
+export function buildBackup(): BackupFile {
+  return {
+    app: 'peso-tracker',
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    accounts: useAccountsStore.getState().accounts,
+    transactions: useTransactionsStore.getState().transactions,
+    categories: useCategoriesStore.getState().categories,
+    settings: getSettingsSnapshot(),
+  };
+}
+
+function csvCell(v: string): string {
+  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+export function buildTransactionsCSV(): string {
+  const accounts = new Map(useAccountsStore.getState().accounts.map((a) => [a.id, a.name]));
+  const categories = new Map(useCategoriesStore.getState().categories.map((c) => [c.id, c.name]));
+  const currency = useSettingsStore.getState().currency;
+  const header = ['Date', 'Time', 'Type', 'Amount', 'Currency', 'Account', 'To Account', 'Transfer Fee', 'Category', 'Note'];
+  const rows = [...useTransactionsStore.getState().transactions]
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .map((t) => {
+      const d = new Date(t.date);
+      return [
+        format(d, 'yyyy-MM-dd'),
+        format(d, 'HH:mm'),
+        t.type,
+        centavosToInput(t.amount),
+        currency,
+        accounts.get(t.accountId) ?? '',
+        t.toAccountId ? (accounts.get(t.toAccountId) ?? '') : '',
+        t.type === 'transfer' ? centavosToInput(t.transferFee ?? 0) : '',
+        t.categoryId ? (categories.get(t.categoryId) ?? '') : t.type === 'transfer' ? 'Transfer' : '',
+        t.note ?? '',
+      ]
+        .map(csvCell)
+        .join(',');
+    });
+  // BOM so Excel opens UTF-8 (₱) correctly.
+  return `﻿${[header.join(','), ...rows].join('\r\n')}`;
+}
+
+// ───────────────────────── Share ─────────────────────────
+
+async function writeAndShare(filename: string, content: string, mimeType: string, UTI: string): Promise<void> {
+  const file = new File(Paths.cache, filename);
+  if (file.exists) file.delete();
+  file.create();
+  await file.write(content);
+  if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
+  const ui = useUIStore.getState();
+  ui.setLockSuppressed(true);
+  try {
+    await Sharing.shareAsync(file.uri, { mimeType, UTI, dialogTitle: filename });
+  } finally {
+    // Give the app a moment to come back to the foreground before re-enabling lock.
+    setTimeout(() => useUIStore.getState().setLockSuppressed(false), 1500);
+  }
+}
+
+export async function shareJSONBackup(): Promise<void> {
+  const stamp = format(new Date(), 'yyyy-MM-dd-HHmm');
+  await writeAndShare(
+    `peso-tracker-backup-${stamp}.json`,
+    JSON.stringify(buildBackup(), null, 2),
+    'application/json',
+    'public.json',
+  );
+}
+
+export async function shareTransactionsCSV(): Promise<void> {
+  const stamp = format(new Date(), 'yyyy-MM-dd');
+  await writeAndShare(`peso-tracker-transactions-${stamp}.csv`, buildTransactionsCSV(), 'text/csv', 'public.comma-separated-values-text');
+}
+
+// ───────────────────────── Validate ─────────────────────────
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+const optStr = (v: unknown) => v === undefined || isStr(v);
+const KINDS: AccountKind[] = ['bank', 'ewallet', 'cash', 'credit', 'savings'];
+
+function validAccount(v: unknown): v is Account {
+  return (
+    isObj(v) &&
+    isStr(v.id) &&
+    isStr(v.providerId) &&
+    isStr(v.name) &&
+    isStr(v.kind) &&
+    KINDS.includes(v.kind as AccountKind) &&
+    isInt(v.startingBalance) &&
+    optStr(v.last4) &&
+    isStr(v.currency) &&
+    typeof v.order === 'number' &&
+    typeof v.archived === 'boolean' &&
+    isStr(v.createdAt) &&
+    optStr(v.customProviderName) &&
+    (v.customGradient === undefined ||
+      (Array.isArray(v.customGradient) && v.customGradient.length === 2 && v.customGradient.every(isStr)))
+  );
+}
+
+function validTransaction(v: unknown): v is Transaction {
+  if (!isObj(v)) return false;
+  const typeOk = v.type === 'expense' || v.type === 'income' || v.type === 'transfer';
+  return (
+    typeOk &&
+    isStr(v.id) &&
+    isInt(v.amount) &&
+    v.amount > 0 &&
+    isStr(v.accountId) &&
+    optStr(v.toAccountId) &&
+    (v.transferFee === undefined || (isInt(v.transferFee) && v.transferFee >= 0)) &&
+    optStr(v.categoryId) &&
+    isStr(v.date) &&
+    !Number.isNaN(Date.parse(v.date)) &&
+    optStr(v.note) &&
+    isStr(v.createdAt) &&
+    isStr(v.updatedAt) &&
+    (v.type !== 'transfer' || (isStr(v.toAccountId) && v.toAccountId !== v.accountId))
+  );
+}
+
+function validCategory(v: unknown): v is Category {
+  return (
+    isObj(v) &&
+    isStr(v.id) &&
+    isStr(v.name) &&
+    (v.type === 'expense' || v.type === 'income') &&
+    isStr(v.icon) &&
+    isStr(v.color) &&
+    typeof v.isDefault === 'boolean'
+  );
+}
+
+export interface BackupSummary {
+  backup: BackupFile;
+  counts: { accounts: number; transactions: number; categories: number };
+}
+
+/** Validates parsed JSON. Returns the backup or a human-readable error. */
+export function validateBackup(data: unknown): BackupSummary | { error: string } {
+  if (!isObj(data)) return { error: 'This file is not a Peso Tracker backup.' };
+  if (data.app !== 'peso-tracker') return { error: 'This file is not a Peso Tracker backup.' };
+  if (data.schemaVersion !== 1) return { error: `Unsupported backup version (${String(data.schemaVersion)}).` };
+  const { accounts, transactions, categories, settings } = data;
+  if (!Array.isArray(accounts) || !Array.isArray(transactions) || !Array.isArray(categories)) {
+    return { error: 'The backup is missing data.' };
+  }
+  const badAccount = accounts.findIndex((a) => !validAccount(a));
+  if (badAccount !== -1) return { error: `Card #${badAccount + 1} in the backup is invalid.` };
+  const badTx = transactions.findIndex((t) => !validTransaction(t));
+  if (badTx !== -1) return { error: `Transaction #${badTx + 1} in the backup is invalid.` };
+  const badCat = categories.findIndex((c) => !validCategory(c));
+  if (badCat !== -1) return { error: `Category #${badCat + 1} in the backup is invalid.` };
+
+  const accountIds = new Set((accounts as Account[]).map((a) => a.id));
+  const orphan = (transactions as Transaction[]).find(
+    (t) => !accountIds.has(t.accountId) || (t.toAccountId !== undefined && !accountIds.has(t.toAccountId)),
+  );
+  if (orphan) return { error: 'The backup has transactions that point to missing cards.' };
+
+  const mergedSettings: Settings = { ...DEFAULT_SETTINGS, ...(isObj(settings) ? (settings as Partial<Settings>) : {}) };
+  const cats = (categories as Category[]).length > 0 ? (categories as Category[]) : DEFAULT_CATEGORIES;
+
+  return {
+    backup: {
+      app: 'peso-tracker',
+      schemaVersion: 1,
+      exportedAt: isStr(data.exportedAt) ? data.exportedAt : new Date().toISOString(),
+      accounts: accounts as Account[],
+      transactions: transactions as Transaction[],
+      categories: cats,
+      settings: mergedSettings,
+    },
+    counts: { accounts: accounts.length, transactions: transactions.length, categories: cats.length },
+  };
+}
+
+/** Opens the document picker and validates the chosen JSON. `null` = user cancelled. */
+export async function pickBackup(): Promise<BackupSummary | { error: string } | null> {
+  const ui = useUIStore.getState();
+  ui.setLockSuppressed(true);
+  try {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: ['application/json', 'text/plain', '*/*'],
+      copyToCacheDirectory: true,
+      multiple: false,
+    });
+    if (result.canceled) return null;
+    const asset = result.assets[0];
+    if (!asset) return null;
+    const text = await new File(asset.uri).text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text.replace(/^﻿/, ''));
+    } catch {
+      return { error: 'The file is not valid JSON.' };
+    }
+    return validateBackup(parsed);
+  } finally {
+    setTimeout(() => useUIStore.getState().setLockSuppressed(false), 1500);
+  }
+}
+
+// ───────────────────────── Apply / reset ─────────────────────────
+
+/** Overwrites ALL local data with the backup. */
+export function applyBackup(backup: BackupFile): void {
+  // Keep this device's security choices; a backup shouldn't silently disable App Lock.
+  const current = getSettingsSnapshot();
+  useAccountsStore.getState().replaceAll(backup.accounts);
+  useTransactionsStore.getState().replaceAll(backup.transactions);
+  useCategoriesStore.getState().replaceAll(backup.categories);
+  useSettingsStore.getState().replaceAll({
+    ...backup.settings,
+    appLockEnabled: current.appLockEnabled,
+    lockOnBackground: current.lockOnBackground,
+  });
+  useUIStore.getState().setFocusedAccountId(null);
+}
+
+export function resetAllData(): void {
+  useAccountsStore.getState().replaceAll([]);
+  useTransactionsStore.getState().replaceAll([]);
+  useCategoriesStore.getState().replaceAll(DEFAULT_CATEGORIES);
+  useSettingsStore.getState().replaceAll(DEFAULT_SETTINGS);
+  const ui = useUIStore.getState();
+  ui.setFocusedAccountId(null);
+  ui.setBalancesHidden(false);
+}

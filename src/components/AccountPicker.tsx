@@ -1,0 +1,129 @@
+import { useEffect, useRef, type ComponentRef } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { radius, spacing } from '../constants/theme';
+import { useMoney } from '../hooks/useMoney';
+import { useBalances } from '../hooks/useBalances';
+import { useTheme } from '../hooks/useTheme';
+import type { Account } from '../types/models';
+import { AccountCard, MINI_CARD_WIDTH } from './cards/AccountCard';
+import { AppText } from './ui/AppText';
+import { Button } from './ui/Button';
+import { Icon } from './ui/Icon';
+import { PressableScale } from './ui/PressableScale';
+
+interface Props {
+  accounts: Account[];
+  selectedId: string | undefined;
+  onSelect: (id: string) => void;
+  /** Accent for the selection ring (matches the transaction type color). */
+  color?: string;
+  label: string;
+}
+
+const ITEM_GAP = spacing.md;
+
+/** Horizontal scroll of mini cards. */
+export function AccountPicker({ accounts, selectedId, onSelect, color, label }: Props) {
+  const { colors } = useTheme();
+  const money = useMoney();
+  const balances = useBalances();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const ring = color ?? colors.accent;
+  const selectedIndex = accounts.findIndex((a) => a.id === selectedId);
+
+  // Bring the selected card into view on mount.
+  useEffect(() => {
+    if (selectedIndex > 0) {
+      const x = Math.max(0, selectedIndex * (MINI_CARD_WIDTH + ITEM_GAP + 8) - spacing.xl);
+      const t = setTimeout(() => scrollRef.current?.scrollTo({ x, animated: false }), 50);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (accounts.length === 0) {
+    return (
+      <View style={[styles.empty, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <AppText variant="body" tone="muted" style={styles.flex}>
+          {label === 'To' ? 'You need another card to transfer to.' : 'Add a card to record transactions.'}
+        </AppText>
+        <Button label="Add card" size="sm" onPress={() => router.push('/card/new')} />
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.row}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      keyboardShouldPersistTaps="handled"
+    >
+      {accounts.map((a) => {
+        const selected = a.id === selectedId;
+        return (
+          <PressableScale
+            key={a.id}
+            onPress={() => onSelect(a.id)}
+            hapticFeedback="selection"
+            accessibilityRole="radio"
+            accessibilityState={{ selected }}
+            accessibilityLabel={`${a.name}, ${money(balances[a.id] ?? 0)}`}
+            style={styles.item}
+          >
+            <View style={[styles.ring, { borderColor: selected ? ring : colors.transparent }]}>
+              <AccountCard account={a} size="mini" width={MINI_CARD_WIDTH} style={!selected ? styles.dim : undefined} />
+              {selected ? (
+                <View style={[styles.check, { backgroundColor: ring, borderColor: colors.background }]}>
+                  <Icon name="checkmark" size={14} color={colors.white} />
+                </View>
+              ) : null}
+            </View>
+            <AppText
+              variant="caption"
+              weight={selected ? '700' : '500'}
+              color={selected ? colors.text : colors.textMuted}
+              numberOfLines={1}
+              style={{ width: MINI_CARD_WIDTH, paddingHorizontal: 4 }}
+            >
+              {a.name}
+            </AppText>
+          </PressableScale>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { paddingHorizontal: spacing.xl - 4, gap: ITEM_GAP - 8 },
+  item: { gap: spacing.xs, alignItems: 'flex-start' },
+  ring: { borderWidth: 2.5, borderRadius: radius.lg, padding: 2 },
+  dim: { opacity: 0.75 },
+  check: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  empty: {
+    marginHorizontal: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  flex: { flex: 1 },
+});

@@ -1,0 +1,91 @@
+import { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { radius, spacing } from '../../constants/theme';
+import { useMoney } from '../../hooks/useMoney';
+import { useTheme } from '../../hooks/useTheme';
+import { transactionEffectOnAccount } from '../../lib/balance';
+import { dayLabel } from '../../lib/dates';
+import { groupByDay, type TransactionSection } from '../../lib/selectors';
+import type { Transaction } from '../../types/models';
+import { AppText } from '../ui/AppText';
+import { SwipeableTransactionRow } from './SwipeableTransactionRow';
+
+export function openTransaction(tx: Transaction): void {
+  router.push({ pathname: '/transaction/[id]', params: { id: tx.id } });
+}
+
+/** Net total for a day section (expenses/fees negative, income positive, transfers neutral). */
+export function sectionNet(section: TransactionSection, perspectiveAccountId?: string): number {
+  let net = 0;
+  for (const tx of section.data) {
+    if (perspectiveAccountId) net += transactionEffectOnAccount(tx, perspectiveAccountId);
+    else if (tx.type === 'income') net += tx.amount;
+    else if (tx.type === 'expense') net -= tx.amount;
+    else net -= tx.transferFee ?? 0;
+  }
+  return net;
+}
+
+export function SectionHeader({ section, perspectiveAccountId }: { section: TransactionSection; perspectiveAccountId?: string }) {
+  const money = useMoney();
+  const net = sectionNet(section, perspectiveAccountId);
+  return (
+    <View style={styles.header}>
+      <AppText variant="caption" weight="700" tone="muted" accessibilityRole="header">
+        {section.title}
+      </AppText>
+      {net !== 0 ? (
+        <AppText variant="caption" tone="subtle" tabular>
+          {money(net, { signed: true })}
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
+
+interface Props {
+  transactions: Transaction[];
+  perspectiveAccountId?: string;
+}
+
+/** Date-grouped transaction cards for use inside a ScrollView (short lists). */
+export function GroupedTransactions({ transactions, perspectiveAccountId }: Props) {
+  const { colors } = useTheme();
+  const sections = useMemo(() => groupByDay(transactions, dayLabel), [transactions]);
+  return (
+    <View style={styles.wrap}>
+      {sections.map((section) => (
+        <View key={section.key}>
+          <SectionHeader section={section} perspectiveAccountId={perspectiveAccountId} />
+          <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            {section.data.map((tx, i) => (
+              <View key={tx.id}>
+                {i > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
+                <SwipeableTransactionRow tx={tx} onPress={openTransaction} perspectiveAccountId={perspectiveAccountId} />
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export const groupedStyles = StyleSheet.create({
+  group: { borderRadius: radius.lg, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  sep: { height: StyleSheet.hairlineWidth, marginLeft: 70 },
+});
+
+const styles = StyleSheet.create({
+  wrap: { gap: spacing.xs },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.xs,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  ...groupedStyles,
+});
