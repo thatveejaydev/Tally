@@ -5,6 +5,7 @@ import { DEFAULT_CATEGORIES } from '../constants/categories';
 import { newId } from '../lib/id';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { useTransactionsStore } from './transactionsStore';
+import { useSubscriptionsStore } from './subscriptionsStore';
 
 export interface CategoryInput {
   name: string;
@@ -19,7 +20,7 @@ interface CategoriesState {
   addCategory: (input: CategoryInput) => Category;
   updateCategory: (id: string, patch: Partial<Omit<CategoryInput, 'type'>>) => void;
   /**
-   * Deletes a custom category. If `reassignTo` is given, transactions using it are moved there first.
+   * Deletes a custom category. If `reassignTo` is given, transactions and subscriptions using it are moved there first.
    * Default categories cannot be deleted.
    */
   deleteCategory: (id: string, reassignTo?: string) => void;
@@ -56,7 +57,10 @@ export const useCategoriesStore = create<CategoriesState>()(
       deleteCategory: (id, reassignTo) => {
         const cat = get().categories.find((c) => c.id === id);
         if (!cat || cat.isDefault) return;
-        if (reassignTo) useTransactionsStore.getState().reassignCategory(id, reassignTo);
+        if (reassignTo) {
+          useTransactionsStore.getState().reassignCategory(id, reassignTo);
+          useSubscriptionsStore.getState().reassignCategory(id, reassignTo);
+        }
         set((s) => ({ categories: s.categories.filter((c) => c.id !== id) }));
       },
 

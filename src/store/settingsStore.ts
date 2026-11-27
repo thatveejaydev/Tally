@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hideBalancesByDefault: false,
   appLockEnabled: false,
   lockOnBackground: true,
+  showSubscriptionTotalPaid: false,
 };
 
 interface SettingsState extends Settings {
@@ -32,6 +33,7 @@ function pickSettings(s: Settings): Settings {
     hideBalancesByDefault: s.hideBalancesByDefault,
     appLockEnabled: s.appLockEnabled,
     lockOnBackground: s.lockOnBackground,
+    showSubscriptionTotalPaid: s.showSubscriptionTotalPaid,
   };
 }
 

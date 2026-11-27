@@ -25,6 +25,11 @@ interface Props {
   style?: StyleProp<ViewStyle>;
   /** Hide the balance entirely (e.g. provider picker tiles). */
   showBalance?: boolean;
+  /**
+   * Stacked deck (Cards tab): show the balance in the top row, which is the only part of the
+   * card visible when another card sits on top of it.
+   */
+  headerBalance?: boolean;
 }
 
 interface ResolvedLook {
@@ -59,6 +64,7 @@ export const AccountCard = memo(function AccountCard({
   revealBalance,
   style,
   showBalance = true,
+  headerBalance = false,
 }: Props) {
   const derived = useAccountBalance(account.id);
   const money = useMoney();
@@ -73,6 +79,21 @@ export const AccountCard = memo(function AccountCard({
   const a11y = `${account.name}, ${look.wordmark ?? look.provider.displayName} ${KIND_LABELS[account.kind]}${
     showBalance ? `, balance ${balanceText}` : ''
   }${account.archived ? ', archived' : ''}`;
+
+  if (isCash && headerBalance && !mini) {
+    // Only the wallet's top edge shows in a stack: put the name and balance right there.
+    return (
+      <View style={[{ width, height }, style]} accessible accessibilityLabel={a11y}>
+        <WalletArt />
+        <View style={[styles.row, styles.walletHeader, { top: (WALLET_BODY_TOP + 10) * s, paddingHorizontal: 20 * s }]}>
+          <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[styles.embossed, styles.flex, { color: look.ink, fontSize: 18 * s, fontWeight: '800' }]}>
+            {account.name}
+          </Text>
+          {showBalance ? <HeaderBalance text={balanceText} ink={look.ink} s={s} /> : null}
+        </View>
+      </View>
+    );
+  }
 
   if (isCash) {
     return (
@@ -133,7 +154,9 @@ export const AccountCard = memo(function AccountCard({
             height={(mini ? 34 : 26) * s}
             maxWidth={width * (mini ? 0.8 : 0.55)}
           />
-          {!mini ? (
+          {!mini && headerBalance && showBalance ? (
+            <HeaderBalance text={balanceText} ink={look.ink} s={s} />
+          ) : !mini ? (
             <View style={[styles.kindPill, { borderColor: hexA(look.ink, 0.35), paddingHorizontal: 9 * s, height: 22 * s }]}>
               <Text maxFontSizeMultiplier={1} style={[styles.kindText, { color: look.ink, fontSize: 10.5 * s }]}>
                 {KIND_LABELS[account.kind].toUpperCase()}
@@ -162,6 +185,18 @@ export const AccountCard = memo(function AccountCard({
     </View>
   );
 });
+
+function HeaderBalance({ text, ink, s }: { text: string; ink: string; s: number }) {
+  return (
+    <Text
+      numberOfLines={1}
+      maxFontSizeMultiplier={1.1}
+      style={[styles.embossed, { color: ink, fontSize: 17 * s, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.2 * s }]}
+    >
+      {text}
+    </Text>
+  );
+}
 
 function CardFooter({
   mini,
@@ -242,4 +277,5 @@ const styles = StyleSheet.create({
     textShadowRadius: 1,
   },
   archivedVeil: { backgroundColor: 'rgba(0,0,0,0.35)' },
+  walletHeader: { position: 'absolute', left: 0, right: 0, gap: 8 },
 });

@@ -9,6 +9,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { format, parse } from 'date-fns';
 import { useAccountsStore } from '../store/accountsStore';
 import { useCategoriesStore } from '../store/categoriesStore';
+import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { buildBackup, validateBackup, type BackupSummary } from './export';
 
@@ -47,7 +48,7 @@ export function listAutoBackups(): AutoBackupEntry[] {
 export async function writeAutoBackup(): Promise<void> {
   const backup = buildBackup();
   // Never replace a good snapshot with an empty store (after a reset or a failed load).
-  if (backup.accounts.length === 0 && backup.transactions.length === 0) return;
+  if (backup.accounts.length === 0 && backup.transactions.length === 0 && backup.subscriptions.length === 0) return;
   try {
     const dir = backupDir();
     dir.create({ idempotent: true, intermediates: true });
@@ -89,6 +90,7 @@ export function startAutoBackup(): () => void {
     useAccountsStore.subscribe(schedule),
     useTransactionsStore.subscribe(schedule),
     useCategoriesStore.subscribe(schedule),
+    useSubscriptionsStore.subscribe(schedule),
   ];
   const appState = AppState.addEventListener('change', (state) => {
     if (state !== 'active' && timer) flush();

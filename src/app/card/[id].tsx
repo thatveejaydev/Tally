@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { AccountCard } from '../../components/cards/AccountCard';
 import { CardDetailsForm, draftErrors, type CardDraft } from '../../components/cards/CardDetailsForm';
 import { StickyFooter } from '../../components/StickyFooter';
+import { SubscriptionRow } from '../../components/subscriptions/SubscriptionRow';
 import { GroupedTransactions } from '../../components/transactions/GroupedTransactions';
 import { AppText } from '../../components/ui/AppText';
 import { Button } from '../../components/ui/Button';
@@ -24,14 +25,16 @@ import { haptic } from '../../lib/haptics';
 import { centavosToInput, parseToCentavos } from '../../lib/money';
 import { inRange, monthRange } from '../../lib/selectors';
 import { useAccountsStore } from '../../store/accountsStore';
+import { subscriptionsUsingAccount, useSubscriptionsStore } from '../../store/subscriptionsStore';
 import { useUIStore } from '../../store/uiStore';
 import type { Account } from '../../types/models';
 import { FADE_IN } from '../../constants/motion';
 
 export default function CardDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const account = useAccount(id);
-  const [editing, setEditing] = useState(false);
+  // "Edit" on the Cards tab opens straight into the edit form.
+  const [editing, setEditing] = useState(edit === '1');
 
   if (!account) {
     return (
@@ -43,7 +46,7 @@ export default function CardDetailScreen() {
   }
 
   return editing ? (
-    <EditCard account={account} onDone={() => setEditing(false)} />
+    <EditCard account={account} onDone={() => (edit === '1' ? router.back() : setEditing(false))} />
   ) : (
     <CardOverview account={account} onEdit={() => setEditing(true)} />
   );
@@ -59,6 +62,16 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
   const deleteAccount = useAccountsStore((s) => s.deleteAccount);
   const cardWidth = Math.min(width - spacing.xl * 2, 440);
   const provider = getProvider(account.providerId);
+  const allSubs = useSubscriptionsStore((s) => s.subscriptions);
+  const subscriptions = useMemo(
+    () => subscriptionsUsingAccount(allSubs, account.id).sort((a, b) => a.name.localeCompare(b.name)),
+    [allSubs, account.id],
+  );
+  const activeSubs = subscriptions.filter((s) => s.status === 'active').length;
+  const subsNote =
+    activeSubs > 0
+      ? `\n\n${activeSubs} subscription${activeSubs === 1 ? '' : 's'} charged to this card will be paused until you pick another card.`
+      : '';
 
   const month = useMemo(() => {
     const range = monthRange();
@@ -95,7 +108,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
     haptic.warning();
     const n = transactions.length;
     if (n === 0) {
-      Alert.alert('Delete card?', `"${account.name}" will be removed. This can't be undone.`, [
+      Alert.alert('Delete card?', `"${account.name}" will be removed. This can't be undone.${subsNote}`, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: doDelete },
       ]);
@@ -105,7 +118,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
       'Delete card and its transactions?',
       `"${account.name}" has ${n} transaction${n === 1 ? '' : 's'}. Deleting it will permanently delete ${
         n === 1 ? 'it' : 'all of them'
-      } too, including transfers to or from other cards, which changes those cards' balances.\n\nTip: Archive instead to hide the card but keep its history.`,
+      } too, including transfers to or from other cards, which changes those cards' balances.${subsNote}\n\nTip: Archive instead to hide the card but keep its history.`,
       [
         { text: 'Cancel', style: 'cancel' },
         ...(account.archived ? [] : [{ text: 'Archive instead', onPress: toggleArchive }]),
@@ -168,6 +181,22 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
           <Action icon={account.archived ? 'arrow-undo' : 'archive'} label={account.archived ? 'Unarchive' : 'Archive'} onPress={toggleArchive} />
           <Action icon="trash" label="Delete" onPress={confirmDelete} destructive />
         </View>
+
+        {subscriptions.length > 0 ? (
+          <>
+            <AppText variant="heading" style={styles.sectionTitle}>
+              Subscriptions
+            </AppText>
+            <View style={[styles.subGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              {subscriptions.map((s, i) => (
+                <Fragment key={s.id}>
+                  {i > 0 ? <View style={[styles.subSep, { backgroundColor: colors.separator }]} /> : null}
+                  <SubscriptionRow sub={s} onPress={(x) => router.push({ pathname: '/subscription/[id]', params: { id: x.id } })} />
+                </Fragment>
+              ))}
+            </View>
+          </>
+        ) : null}
 
         <AppText variant="heading" style={styles.sectionTitle}>
           History
@@ -278,4 +307,6 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
   action: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xs, minHeight: 68, borderRadius: radius.lg },
   sectionTitle: { marginTop: spacing.xxl, marginBottom: spacing.xs },
+  subGroup: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', marginTop: spacing.sm },
+  subSep: { height: StyleSheet.hairlineWidth, marginLeft: 70 },
 });

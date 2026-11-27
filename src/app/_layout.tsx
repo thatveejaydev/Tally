@@ -11,6 +11,8 @@ import { useUIStore } from '../store/uiStore';
 import { ToastHost } from '../components/ui/Toast';
 import { AppLockGate } from '../components/AppLockGate';
 import { startAutoBackup } from '../lib/autoBackup';
+import { startReminders } from '../lib/reminders';
+import { startFxSync } from '../lib/fxSync';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -32,6 +34,18 @@ export default function RootLayout() {
   useEffect(() => {
     if (!hydrated) return;
     return startAutoBackup();
+  }, [hydrated]);
+
+  // Subscription reminders (local notifications) + routing notification taps.
+  useEffect(() => {
+    if (!hydrated) return;
+    return startReminders();
+  }, [hydrated]);
+
+  // Daily market exchange rates for foreign-currency subscriptions (estimates only).
+  useEffect(() => {
+    if (!hydrated) return;
+    return startFxSync();
   }, [hydrated]);
 
   // Keep the native root background in sync with the theme (avoids white flashes).
@@ -85,6 +99,11 @@ export default function RootLayout() {
             <Stack.Screen name="card/[id]" />
             <Stack.Screen name="categories" />
             <Stack.Screen name="transactions" />
+            <Stack.Screen name="settings" />
+            <Stack.Screen name="subscription/new" options={modal} />
+            <Stack.Screen name="subscription/edit" options={modal} />
+            <Stack.Screen name="subscription/pay" options={modal} />
+            <Stack.Screen name="subscription/[id]" />
           </Stack>
         </AppLockGate>
         <ToastHost />

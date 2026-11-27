@@ -6,6 +6,7 @@ import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { DEFAULT_CURRENCY } from '../lib/money';
 import { useTransactionsStore } from './transactionsStore';
 import { useSettingsStore } from './settingsStore';
+import { useSubscriptionsStore } from './subscriptionsStore';
 
 export interface AccountInput {
   providerId: string;
@@ -22,7 +23,7 @@ interface AccountsState {
   addAccount: (input: AccountInput) => Account;
   updateAccount: (id: string, patch: Partial<AccountInput>) => void;
   setArchived: (id: string, archived: boolean) => void;
-  /** Deletes the account AND every transaction that references it. */
+  /** Deletes the account AND every transaction that references it. Its subscriptions are paused. */
   deleteAccount: (id: string) => void;
   /** Moves an account one slot up (-1) or down (+1) among accounts with the same archived state. */
   moveAccount: (id: string, direction: -1 | 1) => void;
@@ -88,6 +89,7 @@ export const useAccountsStore = create<AccountsState>()(
 
       deleteAccount: (id) => {
         useTransactionsStore.getState().removeByAccount(id);
+        useSubscriptionsStore.getState().pauseByAccount(id);
         set((s) => ({ accounts: s.accounts.filter((a) => a.id !== id) }));
         clearAccountReferences(id);
       },

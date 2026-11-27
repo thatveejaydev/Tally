@@ -1,0 +1,233 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { isSameDay, setHours, startOfDay } from 'date-fns';
+import type { BillingCycle, ReminderLead, Subscription, SubscriptionStatus, Transaction } from '../types/models';
+import { newId, nowISO } from '../lib/id';
+import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
+import { formatMoney } from '../lib/money';
+import { firstIndexOnOrAfter, isForeign, nextChargeDate, subscriptionCurrency } from '../lib/subscriptions';
+import { useFxStore } from './fxStore';
+import { useSettingsStore } from './settingsStore';
+import { useTransactionsStore } from './transactionsStore';
+
+export interface SubscriptionInput {
+  name: string;
+  /** Minor units of `currency`. */
+  amount: number;
+  currency: string;
+  accountId: string;
+  categoryId: string;
+  cycle: BillingCycle;
+  interval: number;
+  /** The next billing date (any time of day; only the calendar day matters). */
+  nextChargeDate: Date;
+  remindersEnabled: boolean;
+  remindDaysBefore: ReminderLead;
+  /** The next billing date is when a free trial ends. */
+  isTrial: boolean;
+  /** Optional account email; empty = none. */
+  email?: string;
+  note?: string;
+}
+
+export interface PaymentInput {
+  /** What the card was charged, in the app currency. Recorded as the expense. */
+  amount: number;
+  /**
+   * The price of this charge in the subscription's currency. Only needed for foreign-currency
+   * subscriptions (defaults to `amount`); it teaches Tally the exchange rate for estimates.
+   */
+  price?: number;
+  accountId: string;
+  /** ISO date-time of the payment. */
+  date: string;
+  /** Also make this charge's price the price for future charges. */
+  updatePrice?: boolean;
+  /**
+   * Whether this pays the oldest unresolved charge (default). False records a payment for the
+   * period before the schedule starts (e.g. "already paid" when adding a subscription).
+   */
+  advance?: boolean;
+}
+
+interface SubscriptionsState {
+  subscriptions: Subscription[];
+  addSubscription: (input: SubscriptionInput) => Subscription;
+  updateSubscription: (id: string, input: SubscriptionInput) => void;
+  /** Resuming skips charges that fell in the paused/cancelled period. */
+  setStatus: (id: string, status: SubscriptionStatus) => void;
+  /** Records the oldest unresolved charge as an expense and moves to the next one. */
+  markPaid: (id: string, payment: PaymentInput) => Transaction | undefined;
+  /** Moves past the oldest unresolved charge without recording anything. */
+  skipCharge: (id: string) => void;
+  /** Payments already recorded stay in the transaction history. */
+  deleteSubscription: (id: string) => void;
+  /** Pauses subscriptions charged to a deleted card. Returns how many were affected. */
+  pauseByAccount: (accountId: string) => number;
+  reassignCategory: (fromCategoryId: string, toCategoryId: string) => void;
+  replaceAll: (subscriptions: Subscription[]) => void;
+}
+
+/** Stores a calendar day at local noon so time zones / DST never move it to another day. */
+function dayISO(d: Date): string {
+  return setHours(startOfDay(d), 12).toISOString();
+}
+
+function clean(input: SubscriptionInput) {
+  const note = input.note?.trim();
+  const email = input.email?.trim().toLowerCase();
+  return {
+    name: input.name.trim() || 'Untitled',
+    amount: Math.abs(Math.round(input.amount)),
+    currency: input.currency,
+    accountId: input.accountId,
+    categoryId: input.categoryId,
+    cycle: input.cycle,
+    interval: Math.min(12, Math.max(1, Math.round(input.interval))),
+    remindersEnabled: input.remindersEnabled,
+    remindDaysBefore: input.remindDaysBefore,
+    ...(email ? { email } : null),
+    ...(note ? { note } : null),
+  };
+}
+
+export function subscriptionsUsingAccount(subs: readonly Subscription[], accountId: string): Subscription[] {
+  return subs.filter((s) => s.accountId === accountId && s.status !== 'cancelled');
+}
+
+export const useSubscriptionsStore = create<SubscriptionsState>()(
+  persist(
+    (set, get) => ({
+      subscriptions: [],
+
+      addSubscription: (input) => {
+        const ts = nowISO();
+        const anchorDate = dayISO(input.nextChargeDate);
+        const sub: Subscription = {
+          ...clean(input),
+          id: newId(),
+          anchorDate,
+          nextIndex: 0,
+          status: 'active',
+          ...(input.isTrial ? { trialEndsAt: anchorDate } : null),
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        set((s) => ({ subscriptions: [...s.subscriptions, sub] }));
+        return sub;
+      },
+
+      updateSubscription: (id, input) =>
+        set((s) => ({
+          subscriptions: s.subscriptions.map((sub) => {
+            if (sub.id !== id) return sub;
+            const base = clean(input);
+            const scheduleChanged =
+              base.cycle !== sub.cycle || base.interval !== sub.interval || !isSameDay(input.nextChargeDate, nextChargeDate(sub));
+            // A new schedule starts over from the chosen next billing date.
+            const schedule = scheduleChanged
+              ? { anchorDate: dayISO(input.nextChargeDate), nextIndex: 0 }
+              : { anchorDate: sub.anchorDate, nextIndex: sub.nextIndex };
+            const trialEndsAt = input.isTrial
+              ? scheduleChanged || !sub.trialEndsAt
+                ? dayISO(input.nextChargeDate)
+                : sub.trialEndsAt
+              : undefined;
+            // A rate learned for another currency no longer applies.
+            const homeRate = base.currency === subscriptionCurrency(sub, base.currency) ? sub.homeRate : undefined;
+            const next: Subscription = {
+              ...base,
+              ...schedule,
+              ...(homeRate !== undefined ? { homeRate } : null),
+              id: sub.id,
+              status: sub.status,
+              createdAt: sub.createdAt,
+              updatedAt: nowISO(),
+              ...(trialEndsAt ? { trialEndsAt } : null),
+            };
+            return next;
+          }),
+        })),
+
+      setStatus: (id, status) =>
+        set((s) => ({
+          subscriptions: s.subscriptions.map((sub) => {
+            if (sub.id !== id || sub.status === status) return sub;
+            const nextIndex = status === 'active' ? Math.max(sub.nextIndex, firstIndexOnOrAfter(sub, new Date())) : sub.nextIndex;
+            return { ...sub, status, nextIndex, updatedAt: nowISO() };
+          }),
+        })),
+
+      markPaid: (id, payment) => {
+        const sub = get().subscriptions.find((s) => s.id === id);
+        if (!sub) return undefined;
+        const home = useSettingsStore.getState().currency;
+        const foreign = isForeign(sub, home);
+        const amount = Math.abs(Math.round(payment.amount));
+        const price = foreign ? Math.abs(Math.round(payment.price ?? sub.amount)) : amount;
+        const tx = useTransactionsStore.getState().addTransaction({
+          type: 'expense',
+          amount,
+          accountId: payment.accountId,
+          categoryId: sub.categoryId,
+          date: payment.date,
+          // Keep the original price in the history, e.g. "Netflix · $15.49".
+          note: foreign ? `${sub.name} · ${formatMoney(price, { currency: subscriptionCurrency(sub, home) })}` : sub.name,
+          subscriptionId: sub.id,
+          subscriptionPrice: price,
+        });
+        // Teach Tally how much this card adds over the market rate.
+        if (foreign) useFxStore.getState().learnMarkup(payment.accountId, subscriptionCurrency(sub, home), home, amount, price);
+        set((s) => ({
+          subscriptions: s.subscriptions.map((x) =>
+            x.id === id
+              ? {
+                  ...x,
+                  nextIndex: payment.advance === false ? x.nextIndex : x.nextIndex + 1,
+                  // Remember the card used; it's usually where the next charge lands too.
+                  accountId: payment.accountId,
+                  ...(payment.updatePrice ? { amount: price } : null),
+                  ...(foreign && price > 0 ? { homeRate: amount / price } : null),
+                  updatedAt: nowISO(),
+                }
+              : x,
+          ),
+        }));
+        return tx;
+      },
+
+      skipCharge: (id) =>
+        set((s) => ({
+          subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, nextIndex: x.nextIndex + 1, updatedAt: nowISO() } : x)),
+        })),
+
+      deleteSubscription: (id) => set((s) => ({ subscriptions: s.subscriptions.filter((x) => x.id !== id) })),
+
+      pauseByAccount: (accountId) => {
+        const affected = subscriptionsUsingAccount(get().subscriptions, accountId).filter((x) => x.status === 'active');
+        if (affected.length === 0) return 0;
+        const ids = new Set(affected.map((x) => x.id));
+        set((s) => ({
+          subscriptions: s.subscriptions.map((x) => (ids.has(x.id) ? { ...x, status: 'paused', updatedAt: nowISO() } : x)),
+        }));
+        return affected.length;
+      },
+
+      reassignCategory: (fromCategoryId, toCategoryId) =>
+        set((s) => ({
+          subscriptions: s.subscriptions.map((x) =>
+            x.categoryId === fromCategoryId ? { ...x, categoryId: toCategoryId, updatedAt: nowISO() } : x,
+          ),
+        })),
+
+      replaceAll: (subscriptions) => set({ subscriptions }),
+    }),
+    {
+      name: STORAGE_KEYS.subscriptions,
+      version: 1,
+      storage: asyncJSONStorage<Pick<SubscriptionsState, 'subscriptions'>>(),
+      partialize: (s) => ({ subscriptions: s.subscriptions }),
+    },
+  ),
+);
+

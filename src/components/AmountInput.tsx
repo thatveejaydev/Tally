@@ -2,9 +2,10 @@ import { useRef, type ComponentRef, type Ref } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
-import { currencySymbol, prettifyAmountInput, sanitizeAmountInput } from '../lib/money';
+import { CURRENCIES, currencySymbol, prettifyAmountInput, sanitizeAmountInput } from '../lib/money';
 import { useSettingsStore } from '../store/settingsStore';
 import { AppText } from './ui/AppText';
+import { Icon } from './ui/Icon';
 
 interface Props {
   /** Sanitised raw string, e.g. "1250.5". Parse with parseToCentavos(). */
@@ -19,6 +20,10 @@ interface Props {
   placeholder?: string;
   accessibilityLabel?: string;
   ref?: Ref<ComponentRef<typeof TextInput>>;
+  /** Currency of the amount (defaults to the app currency). */
+  currency?: string;
+  /** Makes the currency prefix a button (field variant), e.g. to open a currency picker. */
+  onPressCurrency?: () => void;
 }
 
 /** Currency amount input: currency prefix, decimal keyboard, max 2 decimals, thousands separators. */
@@ -34,9 +39,12 @@ export function AmountInput({
   placeholder = '0',
   accessibilityLabel,
   ref,
+  currency: currencyProp,
+  onPressCurrency,
 }: Props) {
   const { colors, isDark } = useTheme();
-  const currency = useSettingsStore((s) => s.currency);
+  const appCurrency = useSettingsStore((s) => s.currency);
+  const currency = currencyProp ?? appCurrency;
   const localRef = useRef<ComponentRef<typeof TextInput>>(null);
   const symbol = currencySymbol(currency);
   const hero = variant === 'hero';
@@ -88,6 +96,21 @@ export function AmountInput({
             { color: tint, fontVariant: ['tabular-nums'] },
           ]}
         />
+        {onPressCurrency && !hero ? (
+          <Pressable
+            onPress={onPressCurrency}
+            accessibilityRole="button"
+            accessibilityLabel={`Currency, ${CURRENCIES.find((c) => c.code === currency)?.name ?? currency}`}
+            accessibilityHint="Changes the currency"
+            hitSlop={6}
+            style={[styles.currencyButton, { borderLeftColor: colors.border }]}
+          >
+            <AppText variant="bodyStrong" color={colors.text} maxFontSizeMultiplier={1.2}>
+              {currency}
+            </AppText>
+            <Icon name="chevron-down" size={16} color={colors.textMuted} />
+          </Pressable>
+        ) : null}
       </Pressable>
       {error ? (
         <AppText variant="caption" tone="danger" align={hero ? 'center' : 'left'} style={styles.meta}>
@@ -123,6 +146,15 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   fieldSymbol: { fontSize: 17, fontWeight: '600', marginRight: spacing.xs },
+  currencyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    alignSelf: 'stretch',
+    paddingLeft: spacing.md,
+    marginLeft: spacing.sm,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+  },
   fieldInput: { flex: 1, fontSize: 17, fontWeight: '600', paddingVertical: spacing.md },
   meta: { paddingHorizontal: spacing.xs },
 });

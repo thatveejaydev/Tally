@@ -18,6 +18,7 @@ import { HIT_TARGET, radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
 import { haptic } from '../lib/haptics';
 import { useCategoriesStore } from '../store/categoriesStore';
+import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
 import type { Category, CategoryType } from '../types/models';
@@ -39,11 +40,18 @@ export default function CategoriesScreen() {
     for (const t of transactions) if (t.categoryId) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
     return m;
   }, [transactions]);
+  /** Subscriptions also need a new home before their category can be deleted. */
+  const subscriptions = useSubscriptionsStore((s) => s.subscriptions);
+  const subUsage = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of subscriptions) m.set(s.categoryId, (m.get(s.categoryId) ?? 0) + 1);
+    return m;
+  }, [subscriptions]);
 
   const list = categories.filter((c) => c.type === type);
 
   const requestDelete = (c: Category) => {
-    const count = usage.get(c.id) ?? 0;
+    const count = (usage.get(c.id) ?? 0) + (subUsage.get(c.id) ?? 0);
     haptic.warning();
     if (count === 0) {
       Alert.alert('Delete category?', `"${c.name}" will be removed.`, [
@@ -129,8 +137,12 @@ export default function CategoriesScreen() {
 
       <OptionSheet
         visible={moving !== null}
-        title={`Move ${usage.get(moving?.id ?? '') ?? 0} transactions`}
-        message={moving ? `"${moving.name}" is in use. Choose where its transactions should go, then it will be deleted.` : undefined}
+        title={
+          (subUsage.get(moving?.id ?? '') ?? 0) > 0
+            ? `Move ${usage.get(moving?.id ?? '') ?? 0} transactions and ${subUsage.get(moving?.id ?? '') ?? 0} subscriptions`
+            : `Move ${usage.get(moving?.id ?? '') ?? 0} transactions`
+        }
+        message={moving ? `"${moving.name}" is in use. Choose where its transactions and subscriptions should go, then it will be deleted.` : undefined}
         options={moveTargets.map((c) => ({ value: c.id, label: c.name, left: <CategoryIcon icon={c.icon} color={c.color} size={34} /> }))}
         onSelect={(targetId) => {
           if (!moving) return;

@@ -1,20 +1,23 @@
-import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, AppState, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { format, formatDistanceToNow, isToday, isYesterday } from 'date-fns';
-import { authenticate, canUseDeviceAuth } from '../../components/AppLockGate';
-import { AccountCard } from '../../components/cards/AccountCard';
-import { AppText } from '../../components/ui/AppText';
-import { Icon } from '../../components/ui/Icon';
-import { ListGroup, ListRow } from '../../components/ui/ListGroup';
-import { OptionSheet } from '../../components/ui/OptionSheet';
-import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
-import { SegmentedControl } from '../../components/ui/SegmentedControl';
-import { spacing } from '../../constants/theme';
-import { getVersionInfo, useAppUpdates, type UpdateStatus } from '../../hooks/useAppUpdates';
-import { useSortedAccounts } from '../../hooks/useBalances';
-import { useTheme } from '../../hooks/useTheme';
-import { listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../../lib/autoBackup';
+import { authenticate, canUseDeviceAuth } from '../components/AppLockGate';
+import { AccountCard } from '../components/cards/AccountCard';
+import { AppText } from '../components/ui/AppText';
+import { Icon } from '../components/ui/Icon';
+import { ListGroup, ListRow } from '../components/ui/ListGroup';
+import { OptionSheet } from '../components/ui/OptionSheet';
+import { ModalHeader } from '../components/ui/ModalHeader';
+import { formatRate, RateSheet } from '../components/subscriptions/RateSheet';
+import { useFxStore } from '../store/fxStore';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { spacing } from '../constants/theme';
+import { getVersionInfo, useAppUpdates, type UpdateStatus } from '../hooks/useAppUpdates';
+import { useSortedAccounts } from '../hooks/useBalances';
+import { useTheme } from '../hooks/useTheme';
+import { listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../lib/autoBackup';
 import {
   applyBackup,
   askExportDestination,
@@ -23,16 +26,17 @@ import {
   pickBackup,
   resetAllData,
   type BackupSummary,
-} from '../../lib/export';
-import { useBackupStore } from '../../store/backupStore';
-import { haptic } from '../../lib/haptics';
-import { CURRENCIES } from '../../lib/money';
-import { useSettingsStore } from '../../store/settingsStore';
-import { useTransactionsStore } from '../../store/transactionsStore';
-import { useUIStore } from '../../store/uiStore';
-import type { ThemeMode, WeekStart } from '../../types/models';
+} from '../lib/export';
+import { useBackupStore } from '../store/backupStore';
+import { haptic } from '../lib/haptics';
+import { ensureReminderPermission, getReminderPermission, openNotificationSettings, type ReminderPermission } from '../lib/reminders';
+import { CURRENCIES } from '../lib/money';
+import { useSettingsStore } from '../store/settingsStore';
+import { useTransactionsStore } from '../store/transactionsStore';
+import { useUIStore } from '../store/uiStore';
+import type { ThemeMode, WeekStart } from '../types/models';
 
-type Sheet = 'currency' | 'defaultAccount' | 'restore' | null;
+type Sheet = 'currency' | 'defaultAccount' | 'restore' | 'rates' | null;
 
 export default function SettingsScreen() {
   const { colors } = useTheme();
@@ -49,6 +53,28 @@ export default function SettingsScreen() {
   const toast = useUIStore.getState().showToast;
   const updates = useAppUpdates();
   const versionInfo = getVersionInfo();
+  const insets = useSafeAreaInsets();
+  const [rateCurrency, setRateCurrency] = useState<string | null>(null);
+  const fxBase = useFxStore((st) => st.base);
+  const fxMarket = useFxStore((st) => st.market);
+  const fxManual = useFxStore((st) => st.manual);
+  const rateFor = (code: string) => fxManual[code] ?? (fxBase === s.currency ? fxMarket[code] : undefined);
+  const [notifications, setNotifications] = useState<ReminderPermission | null>(null);
+
+  // Re-check when returning from the system settings screen.
+  useEffect(() => {
+    const refresh = () => void getReminderPermission().then(setNotifications);
+    refresh();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => sub.remove();
+  }, []);
+
+  const onNotificationsPress = async () => {
+    if (notifications === 'undetermined') setNotifications(await ensureReminderPermission());
+    else openNotificationSettings();
+  };
 
   const toggleAppLock = async (next: boolean) => {
     if (next) {
@@ -104,7 +130,7 @@ export default function SettingsScreen() {
   const confirmOverwrite = ({ backup, counts }: BackupSummary, actionLabel: string, doneMessage: string) => {
     Alert.alert(
       'Replace all data?',
-      `This backup from ${new Date(backup.exportedAt).toLocaleString()} has ${counts.accounts} cards, ${counts.transactions} transactions and ${counts.categories} categories.\n\nRestoring will OVERWRITE everything currently on this device.`,
+      `This backup from ${new Date(backup.exportedAt).toLocaleString()} has ${counts.accounts} cards, ${counts.transactions} transactions, ${counts.subscriptions} subscriptions and ${counts.categories} categories.\n\nRestoring will OVERWRITE everything currently on this device.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -150,7 +176,7 @@ export default function SettingsScreen() {
 
   const confirmReset = () => {
     haptic.warning();
-    Alert.alert('Reset all data?', 'This deletes all cards, transactions, custom categories and settings on this device.', [
+    Alert.alert('Reset all data?', 'This deletes all cards, transactions, subscriptions, custom categories and settings on this device.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Continue',
@@ -173,9 +199,9 @@ export default function SettingsScreen() {
   };
 
   return (
-    <Screen>
-      <ScreenTitle title="Settings" />
-      <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE }}>
+    <View style={[styles.flex, { backgroundColor: colors.background }]}>
+      <ModalHeader title="Settings" leading="back" />
+      <ScrollView contentContainerStyle={{ paddingTop: spacing.sm, paddingBottom: insets.bottom + spacing.xxl }}>
         <ListGroup title="Appearance">
           <View style={styles.block}>
             <AppText variant="body">Theme</AppText>
@@ -194,6 +220,13 @@ export default function SettingsScreen() {
 
         <ListGroup title="Preferences">
           <ListRow icon="cash-outline" label="Currency" value={currency ? `${currency.code} ${currency.symbol}` : s.currency} onPress={() => setSheet('currency')} />
+          <ListRow
+            icon="swap-horizontal-outline"
+            label="Exchange rates"
+            hint="For subscriptions billed in other currencies"
+            value={Object.keys(fxManual).length > 0 ? `${Object.keys(fxManual).length} set by you` : 'Market'}
+            onPress={() => setSheet('rates')}
+          />
           <ListRow
             icon="card-outline"
             label="Default account"
@@ -218,6 +251,17 @@ export default function SettingsScreen() {
             }
           />
           <ListRow icon="phone-portrait-outline" label="Haptic feedback" switchValue={s.hapticsEnabled} onSwitchChange={(v) => s.update({ hapticsEnabled: v })} />
+          <ListRow
+            icon="notifications-outline"
+            label="Subscription reminders"
+            hint={
+              notifications === 'denied'
+                ? 'Notifications are off for Tally. Tap to open system settings.'
+                : 'Renewals, due charges and trials ending'
+            }
+            value={notifications === null ? '' : notifications === 'granted' ? 'On' : notifications === 'denied' ? 'Off' : 'Not set'}
+            onPress={() => void onNotificationsPress()}
+          />
         </ListGroup>
 
         <ListGroup title="Privacy & Security">
@@ -298,6 +342,28 @@ export default function SettingsScreen() {
         }}
         onClose={() => setSheet(null)}
       />
+      <OptionSheet
+        visible={sheet === 'rates'}
+        title="Exchange rates"
+        message={`Used to estimate subscription charges in ${s.currency}. Market rates update daily; a rate you set always wins.`}
+        options={CURRENCIES.filter((c) => c.code !== s.currency).map((c) => {
+          const rate = rateFor(c.code);
+          return {
+            value: c.code,
+            label: `${c.symbol}  ${c.name}`,
+            description: rate
+              ? `1 ${c.code} = ${s.currency} ${formatRate(rate)} · ${fxManual[c.code] !== undefined ? 'your rate' : 'market'}`
+              : `${c.code} · no rate yet`,
+          };
+        })}
+        onSelect={(code) => {
+          setSheet(null);
+          // Let the list sheet close before the rate sheet opens.
+          setTimeout(() => setRateCurrency(code), 350);
+        }}
+        onClose={() => setSheet(null)}
+      />
+      <RateSheet currency={rateCurrency} onClose={() => setRateCurrency(null)} />
       <OptionSheet<number>
         visible={sheet === 'restore'}
         title="Restore from auto-backup"
@@ -326,7 +392,7 @@ export default function SettingsScreen() {
         }}
         onClose={() => setSheet(null)}
       />
-    </Screen>
+    </View>
   );
 }
 
@@ -349,6 +415,7 @@ const UPDATE_ICON: Record<UpdateStatus, 'refresh-outline' | 'cloud-download-outl
 };
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   block: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.sm },
   weekToggle: { width: 116 },
   footer: { marginTop: spacing.sm, marginBottom: spacing.xl },

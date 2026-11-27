@@ -23,6 +23,7 @@ import { useUIStore } from '../../store/uiStore';
 import type { Account } from '../../types/models';
 import { FADE_IN, enterUp } from '../../constants/motion';
 import { BackupReminder } from '../../components/BackupReminder';
+import { UpcomingSubscriptions } from '../../components/subscriptions/UpcomingSubscriptions';
 
 const RECENT_LIMIT = 20;
 
@@ -67,11 +68,14 @@ export default function OverviewScreen() {
               </AppText>
             </Animated.View>
           </View>
-          <IconButton
-            icon={hidden ? 'eye-off-outline' : 'eye-outline'}
-            onPress={toggleHidden}
-            accessibilityLabel={hidden ? 'Show balances' : 'Hide balances'}
-          />
+          <View style={styles.headerActions}>
+            <IconButton
+              icon={hidden ? 'eye-off-outline' : 'eye-outline'}
+              onPress={toggleHidden}
+              accessibilityLabel={hidden ? 'Show balances' : 'Hide balances'}
+            />
+            <IconButton icon="settings-outline" onPress={() => router.push('/settings')} accessibilityLabel="Settings" />
+          </View>
         </View>
 
         {/* Card stack */}
@@ -113,6 +117,8 @@ export default function OverviewScreen() {
         <AppText variant="caption" tone="subtle" style={styles.monthNote}>
           This month · transfer fees count as expenses
         </AppText>
+
+        <UpcomingSubscriptions />
 
         <BackupReminder />
 
@@ -200,6 +206,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     gap: spacing.md,
   },
+  headerActions: { flexDirection: 'row', gap: spacing.sm },
   totalLabel: { marginTop: spacing.md },
   stack: { alignItems: 'center', marginTop: spacing.lg },
   emptyCard: { borderRadius: radius.xl, borderWidth: 1.5, borderStyle: 'dashed' },

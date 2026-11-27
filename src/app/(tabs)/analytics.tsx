@@ -12,7 +12,11 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { radius, spacing } from '../../constants/theme';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
-import { monthRange, summarize, totalsByCategory, totalsByMonth } from '../../lib/selectors';
+import { inRange, monthRange, summarize, totalsByCategory, totalsByMonth } from '../../lib/selectors';
+import { totalMonthlyCost } from '../../lib/subscriptions';
+import { useSubscriptionsStore } from '../../store/subscriptionsStore';
+import { useSettingsStore } from '../../store/settingsStore';
+import { useFx } from '../../hooks/useSubscriptions';
 import { useCategoriesStore } from '../../store/categoriesStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
 
@@ -25,6 +29,7 @@ export default function AnalyticsScreen() {
   const money = useMoney();
   const transactions = useTransactionsStore((s) => s.transactions);
   const categories = useCategoriesStore((s) => s.categories);
+  const subscriptions = useSubscriptionsStore((s) => s.subscriptions);
   const [kind, setKind] = useState<Kind>('expense');
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
 
@@ -53,6 +58,27 @@ export default function AnalyticsScreen() {
     const byId = new Map(categories.map((c) => [c.id, c]));
     return totalsByCategory(transactions, kind, monthRange(month)).map((t) => ({ ...t, category: byId.get(t.categoryId) }));
   }, [transactions, categories, kind, month]);
+  // Subscription payments per trend month, and the selected month's share of spending.
+  const subBars: BarDatum[] = useMemo(() => {
+    const paid = transactions.filter((t) => t.type === 'expense' && t.subscriptionId !== undefined);
+    return trend.map((m) => {
+      const start = new Date(`${m.month}-01T00:00:00`);
+      const value = paid.filter((t) => inRange(t, monthRange(start))).reduce((sum, t) => sum + t.amount, 0);
+      return { key: m.month, label: m.label, a11yLabel: format(start, 'MMMM yyyy'), value };
+    });
+  }, [transactions, trend]);
+  const subSpent = useMemo(
+    () =>
+      transactions
+        .filter((t) => t.type === 'expense' && t.subscriptionId !== undefined && inRange(t, monthRange(month)))
+        .reduce((sum, t) => sum + t.amount, 0),
+    [transactions, month],
+  );
+  const home = useSettingsStore((s) => s.currency);
+  const fx = useFx();
+  const runRate = totalMonthlyCost(subscriptions, home, fx).total;
+  const showSubs = kind === 'expense' && (subscriptions.length > 0 || subBars.some((b) => b.value > 0));
+
   // Category totals exclude transfer fees, so percentages use the categorized sum.
   const categorizedTotal = rows.reduce((sum, r) => sum + r.total, 0);
 
@@ -127,6 +153,30 @@ export default function AnalyticsScreen() {
             }}
           />
         </View>
+
+        {/* Subscriptions */}
+        {showSubs ? (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <AppText variant="bodyStrong">Subscriptions</AppText>
+            <AppText variant="caption" tone="subtle" style={styles.cardSub}>
+              {subSpent > 0
+                ? `${money(subSpent)} paid in ${format(month, 'MMMM')}${
+                    summary.expenses > 0 ? `, ${Math.round((subSpent / summary.expenses) * 100)}% of spending` : ''
+                  } · ${money(runRate)}/mo active now`
+                : `No subscription payments in ${format(month, 'MMMM')} · ${money(runRate)}/mo active now`}
+            </AppText>
+            <MonthlyBars
+              data={subBars}
+              selectedIndex={selectedIndex}
+              color={colors.transfer}
+              formatValue={(v) => money(v, { compact: true })}
+              onSelect={(i) => {
+                const m = trend[i];
+                if (m) setMonth(new Date(`${m.month}-01T00:00:00`));
+              }}
+            />
+          </View>
+        ) : null}
 
         {/* Categories */}
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>

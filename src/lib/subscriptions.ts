@@ -1,0 +1,456 @@
+/**
+ * Pure subscription scheduling helpers (no React, no stores) so they can be unit tested.
+ *
+ * A subscription's charges are numbered 0, 1, 2… from its anchor date. `nextIndex` is the
+ * first charge that hasn't been paid or skipped. A charge is "due" once its day has arrived;
+ * nothing is recorded until the user confirms it.
+ */
+import { addMonths, addWeeks, differenceInCalendarDays, endOfDay, format, setHours, startOfDay, startOfMonth, subDays } from 'date-fns';
+import type { BillingCycle, Subscription, Transaction } from '../types/models';
+
+type Schedule = Pick<Subscription, 'anchorDate' | 'cycle' | 'interval'>;
+
+const CYCLE_MONTHS: Record<Exclude<BillingCycle, 'weekly'>, number> = { monthly: 1, quarterly: 3, yearly: 12 };
+
+/** Safety cap for catch-up loops (e.g. a weekly subscription untouched for years). */
+const MAX_STEPS = 5000;
+
+/** Date of charge #index. Always computed from the anchor, so month-end dates don't drift. */
+export function chargeDate(sub: Schedule, index: number): Date {
+  const anchor = new Date(sub.anchorDate);
+  const steps = Math.max(1, Math.round(sub.interval)) * index;
+  return sub.cycle === 'weekly' ? addWeeks(anchor, steps) : addMonths(anchor, CYCLE_MONTHS[sub.cycle] * steps);
+}
+
+export function nextChargeDate(sub: Subscription): Date {
+  return chargeDate(sub, sub.nextIndex);
+}
+
+/** First charge index whose calendar day is on or after `day`. */
+export function firstIndexOnOrAfter(sub: Schedule, day: Date): number {
+  const target = startOfDay(day).getTime();
+  let i = 0;
+  while (i < MAX_STEPS && startOfDay(chargeDate(sub, i)).getTime() < target) i++;
+  return i;
+}
+
+/** Number of charges whose day has arrived but that haven't been paid or skipped. */
+export function pendingCount(sub: Subscription, now: Date = new Date()): number {
+  if (sub.status !== 'active') return 0;
+  const limit = endOfDay(now).getTime();
+  let n = 0;
+  while (n < MAX_STEPS && chargeDate(sub, sub.nextIndex + n).getTime() <= limit) n++;
+  return n;
+}
+
+export interface DueCharge {
+  subscription: Subscription;
+  /** The oldest unresolved charge. Resolving it reveals the next one. */
+  index: number;
+  date: Date;
+  /** Including this one. */
+  pendingCount: number;
+}
+
+/** Oldest due charge per active subscription, oldest first. */
+export function dueCharges(subs: readonly Subscription[], now: Date = new Date()): DueCharge[] {
+  const out: DueCharge[] = [];
+  for (const s of subs) {
+    const count = pendingCount(s, now);
+    if (count > 0) out.push({ subscription: s, index: s.nextIndex, date: nextChargeDate(s), pendingCount: count });
+  }
+  return out.sort((a, b) => a.date.getTime() - b.date.getTime());
+}
+
+export interface UpcomingCharge {
+  subscription: Subscription;
+  date: Date;
+  daysAway: number;
+}
+
+/** Active subscriptions whose next charge is not due yet but falls within `days` days. */
+export function upcomingCharges(subs: readonly Subscription[], days: number, now: Date = new Date()): UpcomingCharge[] {
+  const out: UpcomingCharge[] = [];
+  for (const s of subs) {
+    if (s.status !== 'active' || pendingCount(s, now) > 0) continue;
+    const date = nextChargeDate(s);
+    const daysAway = differenceInCalendarDays(date, now);
+    if (daysAway <= days) out.push({ subscription: s, date, daysAway });
+  }
+  return out.sort((a, b) => a.date.getTime() - b.date.getTime());
+}
+
+/** Average cost per month, in centavos (yearly ÷ 12, weekly × 52 ÷ 12…). */
+export function monthlyCost(sub: Pick<Subscription, 'amount' | 'cycle' | 'interval'>): number {
+  const interval = Math.max(1, Math.round(sub.interval));
+  const perMonth = sub.cycle === 'weekly' ? (sub.amount * 52) / 12 : sub.amount / CYCLE_MONTHS[sub.cycle];
+  return Math.round(perMonth / interval);
+}
+
+// ───────────────────────── Currencies ─────────────────────────
+
+/** Currency the subscription's price is in (falls back to the app currency). */
+export function subscriptionCurrency(sub: Pick<Subscription, 'currency'>, home: string): string {
+  return sub.currency ?? home;
+}
+
+export function isForeign(sub: Pick<Subscription, 'currency'>, home: string): boolean {
+  return subscriptionCurrency(sub, home) !== home;
+}
+
+// ───────────────────────── Exchange rates ─────────────────────────
+
+/** Exchange-rate data (see store/fxStore). Plain data so these helpers stay pure. */
+export interface FxSnapshot {
+  /** The currency the market rates are quoted against (the app currency when they were fetched). */
+  base: string | null;
+  /** App-currency units per 1 unit of each currency, mid-market, fetched daily. */
+  market: Record<string, number>;
+  /** ISO time of the last successful fetch. */
+  fetchedAt: string | null;
+  /** Rates the user typed in (same units). They win over everything else. */
+  manual: Record<string, number>;
+  /** Learned card markup over the market rate, by markupKey() (0.012 = +1.2%). */
+  markups: Record<string, number>;
+}
+
+export const EMPTY_FX: FxSnapshot = { base: null, market: {}, fetchedAt: null, manual: {}, markups: {} };
+
+export function markupKey(accountId: string, currency: string): string {
+  return `${accountId}:${currency}`;
+}
+
+export type RateSource = 'manual' | 'market' | 'payment';
+
+export interface ResolvedRate {
+  /** App-currency units per 1 unit of the subscription's currency. */
+  rate: number;
+  source: RateSource;
+  /** Card markup included in `rate` (market source only). */
+  markup: number;
+}
+
+type Convertible = Pick<Subscription, 'currency' | 'homeRate' | 'accountId'>;
+
+/**
+ * Best available rate for a foreign-currency subscription:
+ * 1. a rate the user set, 2. today's market rate plus what this card usually adds,
+ * 3. the rate implied by the last payment. Null when nothing is known.
+ */
+export function resolveRate(sub: Convertible, home: string, fx: FxSnapshot = EMPTY_FX): ResolvedRate | null {
+  const cur = subscriptionCurrency(sub, home);
+  if (cur === home) return { rate: 1, source: 'manual', markup: 0 };
+  const manual = fx.manual[cur];
+  if (manual !== undefined && manual > 0) return { rate: manual, source: 'manual', markup: 0 };
+  const market = fx.base === home ? fx.market[cur] : undefined;
+  if (market !== undefined && market > 0) {
+    const markup = fx.markups[markupKey(sub.accountId, cur)] ?? 0;
+    return { rate: market * (1 + markup), source: 'market', markup };
+  }
+  if (sub.homeRate !== undefined && sub.homeRate > 0) return { rate: sub.homeRate, source: 'payment', markup: 0 };
+  return null;
+}
+
+/** Converts an amount in the subscription's currency to the app currency (null = no rate known). */
+export function toHome(sub: Convertible, amount: number, home: string, fx?: FxSnapshot): number | null {
+  if (!isForeign(sub, home)) return amount;
+  const r = resolveRate(sub, home, fx);
+  return r ? Math.round(amount * r.rate) : null;
+}
+
+/** Expected charge in the app currency (null = foreign with no rate known). */
+export function estimatedHomeAmount(sub: Subscription, home: string, fx?: FxSnapshot): number | null {
+  return toHome(sub, sub.amount, home, fx);
+}
+
+/** Card markup implied by a payment: what was charged vs. the market rate. Clamped to a sane range. */
+export function impliedMarkup(charged: number, price: number, market: number): number | null {
+  if (charged <= 0 || price <= 0 || market <= 0) return null;
+  const m = charged / (price * market) - 1;
+  return Math.min(0.2, Math.max(-0.05, m));
+}
+
+export interface MonthlyTotal {
+  /** App-currency total of everything that can be converted. */
+  total: number;
+  /** Foreign subscriptions never paid yet, summed per currency (in that currency). */
+  unconverted: { currency: string; amount: number }[];
+}
+
+/** Monthly cost of all active subscriptions, in the app currency where possible. */
+export function totalMonthlyCost(subs: readonly Subscription[], home: string, fx?: FxSnapshot): MonthlyTotal {
+  let total = 0;
+  const rest = new Map<string, number>();
+  for (const s of subs) {
+    if (s.status !== 'active') continue;
+    const perMonth = monthlyCost(s);
+    const converted = toHome(s, perMonth, home, fx);
+    if (converted !== null) total += converted;
+    else {
+      const cur = subscriptionCurrency(s, home);
+      rest.set(cur, (rest.get(cur) ?? 0) + perMonth);
+    }
+  }
+  return { total, unconverted: [...rest].map(([currency, amount]) => ({ currency, amount })) };
+}
+
+/** "Monthly", "Every 2 weeks", "Yearly"… */
+export function cycleLabel(cycle: BillingCycle, interval: number): string {
+  const n = Math.max(1, Math.round(interval));
+  if (n === 1) return { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' }[cycle];
+  const unit = { weekly: 'weeks', monthly: 'months', quarterly: 'quarters', yearly: 'years' }[cycle];
+  return `Every ${n} ${unit}`;
+}
+
+/** Short unit for prices: "/mo", "/yr", "/2 wk"… */
+export function cycleSuffix(cycle: BillingCycle, interval: number): string {
+  const n = Math.max(1, Math.round(interval));
+  const unit = { weekly: 'wk', monthly: 'mo', quarterly: 'qtr', yearly: 'yr' }[cycle];
+  return n === 1 ? `/${unit}` : `/${n} ${unit}`;
+}
+
+export function isInTrial(sub: Subscription, now: Date = new Date()): boolean {
+  return sub.trialEndsAt !== undefined && startOfDay(new Date(sub.trialEndsAt)).getTime() >= startOfDay(now).getTime();
+}
+
+/** "Today", "Tomorrow", "In 3 days", "2 days ago", "Dec 12". */
+export function relativeDay(date: Date, now: Date = new Date()): string {
+  const d = differenceInCalendarDays(date, now);
+  if (d === 0) return 'Today';
+  if (d === 1) return 'Tomorrow';
+  if (d === -1) return 'Yesterday';
+  if (d > 1 && d <= 7) return `In ${d} days`;
+  if (d < -1 && d >= -30) return `${-d} days ago`;
+  return format(date, now.getFullYear() === date.getFullYear() ? 'MMM d' : 'MMM d, yyyy');
+}
+
+/** relativeDay() for use mid-sentence: "due tomorrow", "due in 3 days", "due Dec 12". */
+export function relativeDayInline(date: Date, now: Date = new Date()): string {
+  const s = relativeDay(date, now);
+  return /^(Today|Tomorrow|Yesterday|In )/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+}
+
+// ───────────────────────── This month ─────────────────────────
+
+export interface MonthForecast {
+  /** Confirmed subscription payments this month (exact, app currency). */
+  paid: { total: number; count: number };
+  /** Charges still to confirm this month, including overdue ones from earlier months. */
+  due: {
+    /** App-currency total of the charges that could be converted. */
+    total: number;
+    count: number;
+    /** True when part of `total` comes from an exchange rate. */
+    estimated: boolean;
+    /** Foreign charges with no rate known, per currency (in that currency). */
+    unconverted: { currency: string; amount: number }[];
+  };
+  /** paid + due.total */
+  total: number;
+  estimated: boolean;
+}
+
+export function monthForecast(
+  subs: readonly Subscription[],
+  transactions: readonly Transaction[],
+  home: string,
+  fx?: FxSnapshot,
+  now: Date = new Date(),
+): MonthForecast {
+  const start = startOfMonth(now).getTime();
+  const end = addMonths(startOfMonth(now), 1).getTime();
+
+  let paidTotal = 0;
+  let paidCount = 0;
+  for (const t of transactions) {
+    if (t.type !== 'expense' || t.subscriptionId === undefined) continue;
+    const at = new Date(t.date).getTime();
+    if (at < start || at >= end) continue;
+    paidTotal += t.amount;
+    paidCount += 1;
+  }
+
+  let dueTotal = 0;
+  let dueCount = 0;
+  let estimated = false;
+  const rest = new Map<string, number>();
+  for (const s of subs) {
+    if (s.status !== 'active') continue;
+    const foreign = isForeign(s, home);
+    const converted = toHome(s, s.amount, home, fx);
+    for (let i = s.nextIndex, n = 0; n < MAX_STEPS && chargeDate(s, i).getTime() < end; i++, n++) {
+      dueCount += 1;
+      if (converted === null) {
+        const cur = subscriptionCurrency(s, home);
+        rest.set(cur, (rest.get(cur) ?? 0) + s.amount);
+      } else {
+        dueTotal += converted;
+        if (foreign) estimated = true;
+      }
+    }
+  }
+
+  return {
+    paid: { total: paidTotal, count: paidCount },
+    due: {
+      total: dueTotal,
+      count: dueCount,
+      estimated,
+      unconverted: [...rest].map(([currency, amount]) => ({ currency, amount })),
+    },
+    total: paidTotal + dueTotal,
+    estimated,
+  };
+}
+
+// ───────────────────────── Payment history ─────────────────────────
+
+export interface PaymentPoint {
+  id: string;
+  date: Date;
+  /** What the card was charged (app currency). */
+  amount: number;
+  /** Provider price in the subscription's currency, when it was recorded. */
+  price?: number;
+}
+
+export type PriceCause =
+  /** Provider price is the same; only the exchange rate moved (foreign currency). */
+  | { kind: 'rate'; price: number; since: Date }
+  /** The provider changed the price (in the subscription's currency). */
+  | { kind: 'price'; from: number; to: number };
+
+export interface PaymentHistory {
+  /** Oldest first, at most `limit`. */
+  points: PaymentPoint[];
+  average: number;
+  /** Last payment vs. the one before. */
+  lastChange: { amount: number; pct: number } | null;
+  /** Last payment vs. the first one shown. */
+  sinceFirst: { pct: number; from: Date } | null;
+  cause: PriceCause | null;
+}
+
+/** The last few payments of a subscription, with what changed and why. */
+export function paymentHistory(
+  sub: Subscription,
+  transactions: readonly Transaction[],
+  home: string,
+  limit = 6,
+): PaymentHistory {
+  const points: PaymentPoint[] = transactions
+    .filter((t) => t.type === 'expense' && t.subscriptionId === sub.id)
+    .map((t) => ({
+      id: t.id,
+      date: new Date(t.date),
+      amount: t.amount,
+      ...(t.subscriptionPrice !== undefined ? { price: t.subscriptionPrice } : null),
+    }))
+    .sort((a, b) => a.date.getTime() - b.date.getTime())
+    .slice(-limit);
+
+  const n = points.length;
+  const average = n > 0 ? Math.round(points.reduce((sum, p) => sum + p.amount, 0) / n) : 0;
+  if (n < 2) return { points, average, lastChange: null, sinceFirst: null, cause: null };
+
+  const last = points[n - 1]!;
+  const prev = points[n - 2]!;
+  const first = points[0]!;
+  const lastChange = { amount: last.amount - prev.amount, pct: prev.amount > 0 ? (last.amount - prev.amount) / prev.amount : 0 };
+  const sinceFirst = { pct: first.amount > 0 ? (last.amount - first.amount) / first.amount : 0, from: first.date };
+
+  let cause: PriceCause | null = null;
+  if (isForeign(sub, home)) {
+    if (last.price !== undefined && prev.price !== undefined) {
+      if (last.price !== prev.price) cause = { kind: 'price', from: prev.price, to: last.price };
+      else if (last.amount !== prev.amount) {
+        // How far back the provider price has stayed the same.
+        let i = n - 1;
+        while (i > 0 && points[i - 1]!.price === last.price) i--;
+        cause = { kind: 'rate', price: last.price, since: points[i]!.date };
+      }
+    }
+  } else if (last.amount !== prev.amount) {
+    cause = { kind: 'price', from: prev.amount, to: last.amount };
+  }
+  return { points, average, lastChange, sinceFirst, cause };
+}
+
+// ───────────────────────── Sorting ─────────────────────────
+
+export type SubscriptionSort = 'due' | 'priceAsc' | 'priceDesc';
+
+export const SUBSCRIPTION_SORTS: { value: SubscriptionSort; label: string }[] = [
+  { value: 'due', label: 'Due soonest' },
+  { value: 'priceAsc', label: 'Price: low to high' },
+  { value: 'priceDesc', label: 'Price: high to low' },
+];
+
+/**
+ * Sorts by next charge date, or by price per charge. Prices in different currencies are
+ * compared in the app currency when a rate is known; ties fall back to due date, then name.
+ */
+export function sortSubscriptions(
+  subs: readonly Subscription[],
+  sort: SubscriptionSort,
+  home: string,
+  fx?: FxSnapshot,
+): Subscription[] {
+  const due = (s: Subscription) => nextChargeDate(s).getTime();
+  const price = (s: Subscription) => toHome(s, s.amount, home, fx) ?? s.amount;
+  const byDue = (a: Subscription, b: Subscription) => due(a) - due(b) || a.name.localeCompare(b.name);
+  return [...subs].sort((a, b) => {
+    if (sort === 'due') return byDue(a, b);
+    const diff = price(a) - price(b);
+    return (sort === 'priceAsc' ? diff : -diff) || byDue(a, b);
+  });
+}
+
+// ───────────────────────── Reminders ─────────────────────────
+
+export const REMINDER_HOUR = 9;
+
+export type ReminderKind = 'due' | 'advance' | 'trial';
+
+export interface PlannedReminder {
+  /** Stable, unique per subscription + charge + kind. */
+  id: string;
+  subscriptionId: string;
+  kind: ReminderKind;
+  /** When the notification fires. */
+  fireAt: Date;
+  /** The charge it's about. */
+  chargeDate: Date;
+}
+
+/**
+ * Reminders for the next `perSubscription` future charges of an active subscription:
+ * one at REMINDER_HOUR on the billing day, one `remindDaysBefore` days earlier, and one the
+ * day before a free trial ends. Only times after `now` are returned.
+ */
+export function plannedReminders(sub: Subscription, now: Date = new Date(), perSubscription = 2): PlannedReminder[] {
+  if (sub.status !== 'active' || !sub.remindersEnabled) return [];
+  const out: PlannedReminder[] = [];
+  const at = (d: Date) => setHours(startOfDay(d), REMINDER_HOUR);
+  const trialEnd = isInTrial(sub, now) && sub.trialEndsAt ? new Date(sub.trialEndsAt) : null;
+
+  if (trialEnd) {
+    const fireAt = at(subDays(trialEnd, 1));
+    if (fireAt > now) out.push({ id: `${sub.id}:trial`, subscriptionId: sub.id, kind: 'trial', fireAt, chargeDate: trialEnd });
+  }
+
+  // Start from the first charge that hasn't happened yet (already-due ones are shown in the app).
+  let index = Math.max(sub.nextIndex, firstIndexOnOrAfter(sub, now));
+  for (let k = 0; k < perSubscription; k++, index++) {
+    const date = chargeDate(sub, index);
+    const dayOf = at(date);
+    if (dayOf > now) out.push({ id: `${sub.id}:${index}:due`, subscriptionId: sub.id, kind: 'due', fireAt: dayOf, chargeDate: date });
+    // The trial reminder already covers the day before the first post-trial charge.
+    const coveredByTrial = trialEnd !== null && differenceInCalendarDays(date, trialEnd) === 0 && sub.remindDaysBefore === 1;
+    if (sub.remindDaysBefore > 0 && !coveredByTrial) {
+      const fireAt = at(subDays(date, sub.remindDaysBefore));
+      if (fireAt > now) out.push({ id: `${sub.id}:${index}:advance`, subscriptionId: sub.id, kind: 'advance', fireAt, chargeDate: date });
+    }
+  }
+  return out;
+}

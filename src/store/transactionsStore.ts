@@ -13,6 +13,10 @@ export interface TransactionInput {
   categoryId?: string;
   date: string;
   note?: string;
+  /** Expense only: the subscription this pays. */
+  subscriptionId?: string;
+  /** With subscriptionId: the price of this charge in the subscription's currency. */
+  subscriptionPrice?: number;
 }
 
 interface TransactionsState {
@@ -45,7 +49,14 @@ export function normalizeTransactionInput(input: TransactionInput): TransactionI
       ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : null),
     };
   }
-  return { ...base, ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : null) };
+  return {
+    ...base,
+    ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : null),
+    ...(input.type === 'expense' && input.subscriptionId ? { subscriptionId: input.subscriptionId } : null),
+    ...(input.type === 'expense' && input.subscriptionId && input.subscriptionPrice !== undefined
+      ? { subscriptionPrice: Math.abs(Math.round(input.subscriptionPrice)) }
+      : null),
+  };
 }
 
 export const useTransactionsStore = create<TransactionsState>()(
@@ -69,7 +80,13 @@ export const useTransactionsStore = create<TransactionsState>()(
         set((s) => ({
           transactions: s.transactions.map((t) =>
             t.id === id
-              ? { ...normalizeTransactionInput(input), id, createdAt: t.createdAt, updatedAt: nowISO() }
+              ? {
+                  // The edit form doesn't know about subscriptions; keep the link while it's still an expense.
+                  ...normalizeTransactionInput({ subscriptionId: t.subscriptionId, subscriptionPrice: t.subscriptionPrice, ...input }),
+                  id,
+                  createdAt: t.createdAt,
+                  updatedAt: nowISO(),
+                }
               : t,
           ),
         })),

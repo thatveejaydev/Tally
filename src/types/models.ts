@@ -43,6 +43,59 @@ export interface Transaction {
   /** ISO date-time. */
   date: string;
   note?: string;
+  /** Set when this expense was recorded as a payment of a subscription. */
+  subscriptionId?: string;
+  /**
+   * Subscription payments: the provider's price for this charge, in the subscription's
+   * currency (e.g. 2000 = $20.00). `amount` is what the card was charged in the app currency.
+   */
+  subscriptionPrice?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BillingCycle = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+export type SubscriptionStatus = 'active' | 'paused' | 'cancelled';
+/** Extra reminder this many days before a charge (0 = only on the day). */
+export type ReminderLead = 0 | 1 | 3 | 7;
+
+export interface Subscription {
+  id: string;
+  name: string;
+  /** Current price, in minor units of `currency`. */
+  amount: number;
+  /**
+   * Currency the price is quoted in (e.g. 'USD' for Netflix billed in dollars).
+   * Missing = the app's currency. Payments are always recorded in the app's currency.
+   */
+  currency?: string;
+  /**
+   * For foreign-currency subscriptions: app-currency minor units per 1 minor unit of `currency`,
+   * learned from the last payment (what the card was actually charged ÷ the price).
+   */
+  homeRate?: number;
+  /** Card it's charged to. May point at a deleted card (the subscription is then paused). */
+  accountId: string;
+  /** Expense category used for its payments. */
+  categoryId: string;
+  cycle: BillingCycle;
+  /** Every `interval` cycles (1 = every month, 2 = every other month…). */
+  interval: number;
+  /**
+   * Billing date that charge #0 falls on (ISO). Charge #n is computed from this, never from the
+   * previous charge, so a subscription billed on the 31st returns to the 31st after short months.
+   */
+  anchorDate: string;
+  /** Index of the next charge that hasn't been paid or skipped yet. */
+  nextIndex: number;
+  status: SubscriptionStatus;
+  remindersEnabled: boolean;
+  remindDaysBefore: ReminderLead;
+  /** When the free trial ends (ISO), if this started as a trial. */
+  trialEndsAt?: string;
+  /** Account the subscription is registered to, for reference (optional). */
+  email?: string;
+  note?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -72,15 +125,19 @@ export interface Settings {
   hideBalancesByDefault: boolean;
   appLockEnabled: boolean;
   lockOnBackground: boolean;
+  /** Subscriptions tab: show the all-time "Total paid" card. */
+  showSubscriptionTotalPaid: boolean;
 }
 
 /** Shape of a JSON backup file. */
 export interface BackupFile {
   app: 'tally';
-  schemaVersion: 1;
+  /** 1 = before subscriptions (still importable), 2 = adds `subscriptions`. */
+  schemaVersion: 2;
   exportedAt: string;
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];
+  subscriptions: Subscription[];
   settings: Settings;
 }

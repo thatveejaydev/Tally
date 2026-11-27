@@ -12,4 +12,6 @@ export const STORAGE_KEYS = {
   categories: 'tally.categories.v1',
   settings: 'tally.settings.v1',
   backup: 'tally.backup.v1',
+  subscriptions: 'tally.subscriptions.v1',
+  fx: 'tally.fx.v1',
 } as const;

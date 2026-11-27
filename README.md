@@ -45,6 +45,12 @@ Put official logos in `assets/providers/<providerId>.png`, then run `npm run log
 
 All card colors live in `src/constants/providers.ts`. They are approximate, so tune them freely.
 
+## Subscriptions
+
+The Subscriptions tab tracks recurring charges. A charge never touches balances on its own: when its billing day arrives it waits under "To confirm" until you mark it paid (which records an expense linked to the subscription) or skip it. Reminders are local notifications (`expo-notifications`), rebuilt from the data on every change and app launch, so they need an APK build (`npm run build:apk`), not just an OTA update. Scheduling logic lives in `src/lib/subscriptions.ts` and is unit tested.
+
+Subscriptions priced in another currency are converted for estimates only (marked "≈"): market rates come from ExchangeRate-API's free open endpoint (`open.er-api.com`, no key, attribution shown in the rate sheet), fetched at most twice a day and cached for offline use, plus a per-card markup learned from confirmed payments. A rate typed in Settings → Exchange rates overrides both. Recorded payments always use the amount the user enters.
+
 ## Layout
 
 ```

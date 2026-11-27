@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
 import { useSettingsStore } from '../store/settingsStore';
+import { addDays } from 'date-fns';
 import { format, isFutureDay, isSameDay, withTimeOf, yesterdayAtNow } from '../lib/dates';
 import { AppText } from './ui/AppText';
 import { Button } from './ui/Button';
@@ -14,10 +15,15 @@ import { Icon } from './ui/Icon';
 interface Props {
   value: Date;
   onChange: (d: Date) => void;
+  /**
+   * 'past' (default): Today / Yesterday chips, warns about future dates.
+   * 'upcoming': Today / Tomorrow chips, for scheduling (future dates are expected).
+   */
+  mode?: 'past' | 'upcoming';
 }
 
 /** Today / Yesterday quick chips + a calendar picker. Future dates allowed with a subtle warning. */
-export function DateField({ value, onChange }: Props) {
+export function DateField({ value, onChange, mode = 'past' }: Props) {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const [iosOpen, setIosOpen] = useState(false);
@@ -26,8 +32,10 @@ export function DateField({ value, onChange }: Props) {
 
   const now = new Date();
   const isToday = isSameDay(value, now);
-  const isYesterday = isSameDay(value, yesterdayAtNow());
-  const isOther = !isToday && !isYesterday;
+  const upcoming = mode === 'upcoming';
+  const second = upcoming ? addDays(now, 1) : yesterdayAtNow();
+  const isSecond = isSameDay(value, second);
+  const isOther = !isToday && !isSecond;
 
   const pick = (d: Date) => onChange(withTimeOf(d, value));
 
@@ -49,7 +57,7 @@ export function DateField({ value, onChange }: Props) {
     <View style={styles.wrap}>
       <View style={styles.chips}>
         <Chip label="Today" icon="today-outline" selected={isToday} onPress={() => pick(new Date())} />
-        <Chip label="Yesterday" selected={isYesterday} onPress={() => pick(yesterdayAtNow())} />
+        <Chip label={upcoming ? 'Tomorrow' : 'Yesterday'} selected={isSecond} onPress={() => pick(second)} />
         <Chip
           label={isOther ? format(value, 'MMM d, yyyy') : 'Pick date'}
           icon="calendar-outline"
@@ -57,7 +65,7 @@ export function DateField({ value, onChange }: Props) {
           onPress={openPicker}
         />
       </View>
-      {isFutureDay(value) ? (
+      {!upcoming && isFutureDay(value) ? (
         <View style={styles.warn}>
           <Icon name="time-outline" size={14} color={colors.warning} />
           <AppText variant="caption" tone="warning">

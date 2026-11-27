@@ -21,8 +21,6 @@
       "package": "com.tally.app",
       "permissions": [
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT",
-        "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT"
       ]
     },
@@ -40,6 +38,14 @@
       "@react-native-community/datetimepicker",
       "expo-sharing",
       "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#0E1116",
+          "enableRemoteNotifications": false
+        }
+      ],
       "./plugins/withQuickAddWidget"
     ],
     "scheme": "tally",
