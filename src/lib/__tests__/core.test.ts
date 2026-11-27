@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeBalances, computeTotalBalance, transactionEffectOnAccount } from '../balance.ts';
-import { balanceAt, interestFor, monthProjection, pendingEstimates, periodsDue, planInterestTotal, planInterestUpdate } from '../interest.ts';
+import { balanceAt, interestFor, isAdjustmentCategory, migrateLegacyAdjustment, monthProjection, pendingEstimates, periodsDue, planInterestTotal, planInterestUpdate } from '../interest.ts';
 import { parseToCentavos, sanitizeAmountInput, centavosToInput, formatCentavosPlain } from '../money.ts';
 import {
   chargeDate,
@@ -329,16 +329,15 @@ test('payment history: trend, and price change vs. exchange rate', () => {
 
 // ───────────────────────── Interest ─────────────────────────
 
-test('interestFor: yearly rate pro-rated by days, after 20% tax', () => {
-  // ₱100,000 at 4% for 30 days = ₱328.77 gross, ₱263.01 after tax.
-  assert.equal(interestFor(10_000_000, { rate: 4, taxWithheld: false }, 30), 32877);
-  assert.equal(interestFor(10_000_000, { rate: 4, taxWithheld: true }, 30), 26301);
-  assert.equal(interestFor(-500, { rate: 4, taxWithheld: true }, 30), 0);
-  assert.equal(interestFor(10_000_000, { rate: 0, taxWithheld: true }, 30), 0);
+test('interestFor: yearly rate pro-rated by days', () => {
+  // ₱100,000 at 4% for 30 days = ₱328.77.
+  assert.equal(interestFor(10_000_000, { rate: 4 }, 30), 32877);
+  assert.equal(interestFor(-500, { rate: 4 }, 30), 0);
+  assert.equal(interestFor(10_000_000, { rate: 0 }, 30), 0);
 });
 
 test('periodsDue: first month counts from the start day; current month only on its last day', () => {
-  const interest = { rate: 4, taxWithheld: true, since: new Date(2026, 9, 21, 15).toISOString() };
+  const interest = { rate: 4, since: new Date(2026, 9, 21, 15).toISOString() };
   // Oct 21 → Oct 31 = 11 days; Nov isn't due until Nov 30.
   const p1 = periodsDue(interest, new Date(2026, 10, 15, 10));
   assert.deepEqual(p1.map((p) => [p.month, p.days]), [['2026-10', 11]]);
@@ -351,7 +350,7 @@ test('periodsDue: first month counts from the start day; current month only on i
 });
 
 test('monthProjection: whole current month at the current balance', () => {
-  const interest = { rate: 4, taxWithheld: false, since: new Date(2026, 0, 1).toISOString() };
+  const interest = { rate: 4, since: new Date(2026, 0, 1).toISOString() };
   assert.equal(monthProjection(10_000_000, interest, new Date(2026, 10, 10)), 32877); // November: 30 days
 });
 
@@ -383,4 +382,15 @@ test('balanceAt and pendingEstimates', () => {
   ];
   assert.equal(balanceAt(acc, txs, new Date('2026-11-15T00:00:00.000Z')), 1530);
   assert.deepEqual(pendingEstimates(txs, 'm').map((t) => t.id), ['2']);
+});
+
+test('migrateLegacyAdjustment: moves old "Others" adjustments to the adjustment category', () => {
+  const inc = migrateLegacyAdjustment({ type: 'income' as const, categoryId: 'inc-others', note: 'Balance adjustment' });
+  const exp = migrateLegacyAdjustment({ type: 'expense' as const, categoryId: 'exp-others', note: 'Balance adjustment' });
+  assert.equal(inc.categoryId, 'inc-adjustment');
+  assert.equal(exp.categoryId, 'exp-adjustment');
+  assert.ok(isAdjustmentCategory(inc.categoryId) && isAdjustmentCategory(exp.categoryId));
+  // Other notes or categories are left alone.
+  assert.equal(migrateLegacyAdjustment({ type: 'expense' as const, categoryId: 'exp-others', note: 'Snacks' }).categoryId, 'exp-others');
+  assert.equal(migrateLegacyAdjustment({ type: 'expense' as const, categoryId: 'exp-food', note: 'Balance adjustment' }).categoryId, 'exp-food');
 });

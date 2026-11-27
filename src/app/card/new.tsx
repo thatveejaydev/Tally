@@ -34,7 +34,6 @@ function draftFor(p: Provider): CardDraft {
     customGradient: CUSTOM_GRADIENTS[1]!,
     interestOn: false,
     interestRate: '',
-    interestTaxed: true,
   };
 }
 

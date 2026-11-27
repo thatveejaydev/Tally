@@ -19,19 +19,25 @@ const MIN_TRANSACTIONS = 5;
 const STALE_DAYS = 14;
 const SNOOZE_DAYS = 7;
 
-/** Overview banner nudging the user to export a backup off the device. */
-export function BackupReminder() {
-  const { colors } = useTheme();
+/** Whether the backup reminder should show, and how many days since the last export (null = never). */
+export function useBackupReminder(): { due: boolean; daysSince: number | null } {
   const txCount = useTransactionsStore((s) => s.transactions.length);
   const lastExportAt = useBackupStore((s) => s.lastExportAt);
   const snoozedUntil = useBackupStore((s) => s.reminderSnoozedUntil);
-  const [busy, setBusy] = useState(false);
   // Captured once per mount; the banner doesn't need to react to the clock ticking.
   const [now] = useState(() => new Date());
 
   const daysSince = lastExportAt ? differenceInCalendarDays(now, new Date(lastExportAt)) : null;
   const snoozed = snoozedUntil !== null && new Date(snoozedUntil) > now;
   const due = txCount >= MIN_TRANSACTIONS && (daysSince === null || daysSince >= STALE_DAYS) && !snoozed;
+  return { due, daysSince };
+}
+
+/** Overview banner nudging the user to export a backup off the device. */
+export function BackupReminder() {
+  const { colors } = useTheme();
+  const [busy, setBusy] = useState(false);
+  const { due, daysSince } = useBackupReminder();
   if (!due) return null;
 
   const backUp = async () => {
@@ -71,7 +77,7 @@ export function BackupReminder() {
 }
 
 const styles = StyleSheet.create({
-  box: { marginHorizontal: spacing.xl, marginTop: spacing.lg, padding: spacing.lg, borderRadius: radius.lg, gap: spacing.md },
+  box: { padding: spacing.lg, borderRadius: radius.lg, gap: spacing.md },
   row: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
   flex: { flex: 1, gap: 2 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },

@@ -1,9 +1,11 @@
 import { memo } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { CASH_PROVIDER_ID, CUSTOM_PROVIDER_ID, getProvider, KIND_LABELS, type Provider } from '../../constants/providers';
 import { useAccountBalance } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
+import { haptic } from '../../lib/haptics';
+import { Icon, type IconName } from '../ui/Icon';
 import type { Account } from '../../types/models';
 import { CardArt, CARD_H, CARD_RATIO, CARD_W, Contactless, EmvChip } from './CardArt';
 import { ProviderLogo } from './ProviderLogo';
@@ -30,6 +32,15 @@ interface Props {
    * card visible when another card sits on top of it.
    */
   headerBalance?: boolean;
+  /** Small frosted button in the chip row (beside the balance on the cash wallet), full size only. */
+  footerAction?: CardFooterAction;
+}
+
+export interface CardFooterAction {
+  label: string;
+  icon: IconName;
+  onPress: () => void;
+  accessibilityLabel?: string;
 }
 
 interface ResolvedLook {
@@ -65,6 +76,7 @@ export const AccountCard = memo(function AccountCard({
   style,
   showBalance = true,
   headerBalance = false,
+  footerAction,
 }: Props) {
   const derived = useAccountBalance(account.id);
   const money = useMoney();
@@ -99,7 +111,7 @@ export const AccountCard = memo(function AccountCard({
     return (
       <View
         style={[{ width, height }, style]}
-        accessible
+        accessible={!footerAction}
         accessibilityLabel={a11y}
       >
         <WalletArt lite={mini} />
@@ -130,6 +142,7 @@ export const AccountCard = memo(function AccountCard({
             name={mini ? undefined : 'Cash wallet'}
             balance={showBalance ? balanceText : undefined}
             last4={undefined}
+            action={mini ? undefined : footerAction}
           />
         </View>
       </View>
@@ -137,7 +150,7 @@ export const AccountCard = memo(function AccountCard({
   }
 
   return (
-    <View style={[{ width, height, borderRadius: radius }, styles.card, style]} accessible accessibilityLabel={a11y}>
+    <View style={[{ width, height, borderRadius: radius }, styles.card, style]} accessible={!footerAction} accessibilityLabel={a11y}>
       <LinearGradient
         colors={look.gradient}
         start={{ x: 0, y: 0 }}
@@ -165,10 +178,20 @@ export const AccountCard = memo(function AccountCard({
           ) : null}
         </View>
 
-        {!mini && look.provider.chip ? (
+        {!mini && (look.provider.chip || footerAction) ? (
+          // Chip row; its empty right side hosts the action (e.g. "Match bank") on every card design.
           <View style={[styles.row, { justifyContent: 'flex-start', gap: 10 * s }]}>
-            <EmvChip width={40 * s} />
-            <Contactless size={22 * s} color={hexA(look.ink, 0.85)} />
+            {look.provider.chip ? (
+              <>
+                <EmvChip width={40 * s} />
+                <Contactless size={22 * s} color={hexA(look.ink, 0.85)} />
+              </>
+            ) : null}
+            {footerAction ? (
+              <View style={styles.pushRight}>
+                <ActionPill action={footerAction} ink={look.ink} s={s} />
+              </View>
+            ) : null}
           </View>
         ) : null}
 
@@ -205,6 +228,7 @@ function CardFooter({
   name,
   balance,
   last4,
+  action,
 }: {
   mini: boolean;
   s: number;
@@ -212,7 +236,9 @@ function CardFooter({
   name: string | undefined;
   balance: string | undefined;
   last4: string | undefined;
+  action?: CardFooterAction;
 }) {
+  const showLast4 = !!last4 && !mini;
   return (
     <View style={[styles.row, { alignItems: 'flex-end' }]}>
       <View style={styles.flex}>
@@ -239,12 +265,46 @@ function CardFooter({
           </Text>
         ) : null}
       </View>
-      {last4 && !mini ? (
-        <Text maxFontSizeMultiplier={1} style={{ color: hexA(ink, 0.85), fontSize: 14 * s, fontWeight: '600', letterSpacing: 1.5 * s, fontVariant: ['tabular-nums'] }}>
-          •••• {last4}
-        </Text>
+      {action || showLast4 ? (
+        <View style={{ alignItems: 'flex-end', gap: 8 * s }}>
+          {action ? <ActionPill action={action} ink={ink} s={s} /> : null}
+          {showLast4 ? (
+            <Text maxFontSizeMultiplier={1} style={{ color: hexA(ink, 0.85), fontSize: 14 * s, fontWeight: '600', letterSpacing: 1.5 * s, fontVariant: ['tabular-nums'] }}>
+              •••• {last4}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
     </View>
+  );
+}
+
+function ActionPill({ action, ink, s }: { action: CardFooterAction; ink: string; s: number }) {
+  return (
+    <Pressable
+      onPress={() => {
+        haptic.light();
+        action.onPress();
+      }}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={action.accessibilityLabel ?? action.label}
+      style={({ pressed }) => [
+        styles.actionPill,
+        {
+          backgroundColor: hexA(ink, pressed ? 0.3 : 0.18),
+          borderColor: hexA(ink, 0.3),
+          paddingHorizontal: 11 * s,
+          height: 30 * s,
+          gap: 5 * s,
+        },
+      ]}
+    >
+      <Icon name={action.icon} size={14 * s} color={ink} />
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={{ color: ink, fontSize: 12.5 * s, fontWeight: '700' }}>
+        {action.label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -268,6 +328,8 @@ const styles = StyleSheet.create({
   card: { overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   flex: { flex: 1 },
+  pushRight: { marginLeft: 'auto' },
+  actionPill: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 999 },
   kindPill: { borderWidth: 1, borderRadius: 999, justifyContent: 'center' },
   kindText: { fontWeight: '700', letterSpacing: 0.8 },
   embossed: {

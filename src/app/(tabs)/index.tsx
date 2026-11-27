@@ -1,11 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { CardStack } from '../../components/cards/CardStack';
 import { GroupedTransactions } from '../../components/transactions/GroupedTransactions';
 import { AppText } from '../../components/ui/AppText';
-import { Chip } from '../../components/ui/Chip';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Icon, type IconName } from '../../components/ui/Icon';
 import { IconButton } from '../../components/ui/IconButton';
@@ -20,11 +19,8 @@ import { greeting } from '../../lib/dates';
 import { monthRange, summarize } from '../../lib/selectors';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
-import type { Account } from '../../types/models';
 import { FADE_IN, enterUp } from '../../constants/motion';
-import { BackupReminder } from '../../components/BackupReminder';
-import { UpcomingSubscriptions } from '../../components/subscriptions/UpcomingSubscriptions';
-import { InterestNudge } from '../../components/cards/InterestNudge';
+import { HomeReminders } from '../../components/HomeReminders';
 
 const RECENT_LIMIT = 20;
 
@@ -38,18 +34,13 @@ export default function OverviewScreen() {
   const toggleHidden = useUIStore((s) => s.toggleBalancesHidden);
   const focusedId = useUIStore((s) => s.focusedAccountId);
   const setFocused = useUIStore((s) => s.setFocusedAccountId);
-  const [filter, setFilter] = useState<'all' | 'card'>('all');
   const transactions = useTransactionsStore((s) => s.transactions);
 
   const cardWidth = Math.min(width - spacing.xl * 2, 440);
   const focusedIndex = Math.max(0, active.findIndex((a) => a.id === focusedId));
-  const focused: Account | undefined = active[focusedIndex];
 
   const month = useMemo(() => summarize(transactions, monthRange()), [transactions]);
-  const recent = useFilteredTransactions({
-    accountId: filter === 'card' ? (focused?.id ?? null) : null,
-    limit: RECENT_LIMIT,
-  });
+  const recent = useFilteredTransactions({ accountId: null, limit: RECENT_LIMIT });
 
   return (
     <Screen>
@@ -115,15 +106,7 @@ export default function OverviewScreen() {
             soft={month.net < 0 ? colors.expenseSoft : colors.accentSoft}
           />
         </Animated.View>
-        <AppText variant="caption" tone="subtle" style={styles.monthNote}>
-          This month · transfer fees count as expenses
-        </AppText>
-
-        <InterestNudge />
-
-        <UpcomingSubscriptions />
-
-        <BackupReminder />
+        <HomeReminders />
 
         {/* Recent transactions */}
         <View style={styles.recentHeader}>
@@ -144,36 +127,18 @@ export default function OverviewScreen() {
           </PressableScale>
         </View>
 
-        {active.length > 0 ? (
-          <View style={styles.chips}>
-            <Chip label="All" selected={filter === 'all'} onPress={() => setFilter('all')} />
-            <Chip
-              label={focused ? `This card · ${focused.name}` : 'This card'}
-              icon="card-outline"
-              selected={filter === 'card'}
-              onPress={() => setFilter('card')}
-            />
-          </View>
-        ) : null}
-
         <View style={styles.list}>
           {recent.length === 0 ? (
             <EmptyState
               compact
               icon="receipt-outline"
-              title={filter === 'card' && focused ? `No transactions for ${focused.name}` : 'No transactions yet'}
+              title="No transactions yet"
               message="Tap + to record an expense, income or transfer."
               actionLabel={active.length > 0 ? 'Add transaction' : undefined}
-              onAction={() =>
-                router.push(
-                  filter === 'card' && focused
-                    ? { pathname: '/transaction/new', params: { accountId: focused.id } }
-                    : '/transaction/new',
-                )
-              }
+              onAction={() => router.push('/transaction/new')}
             />
           ) : (
-            <GroupedTransactions transactions={recent} perspectiveAccountId={filter === 'card' ? focused?.id : undefined} />
+            <GroupedTransactions transactions={recent} />
           )}
         </View>
       </ScrollView>
@@ -217,7 +182,6 @@ const styles = StyleSheet.create({
   pill: { flex: 1, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: spacing.md, gap: spacing.xs },
   pillTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   pillIcon: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  monthNote: { paddingHorizontal: spacing.xl + spacing.xs, marginTop: spacing.xs },
   recentHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -226,6 +190,5 @@ const styles = StyleSheet.create({
     marginTop: spacing.xxl,
   },
   seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 44, paddingLeft: spacing.md },
-  chips: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.xl, marginTop: spacing.xs, flexWrap: 'wrap' },
   list: { paddingHorizontal: spacing.xl, marginTop: spacing.xs },
 });

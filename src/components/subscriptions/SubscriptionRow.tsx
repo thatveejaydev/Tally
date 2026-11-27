@@ -15,6 +15,8 @@ interface Props {
   sub: Subscription;
   onPress: (sub: Subscription) => void;
   now?: Date;
+  /** Show the billing cycle instead of the card name (when the card is already obvious from context). */
+  hideAccount?: boolean;
 }
 
 export function StatusBadge({ label, tone }: { label: string; tone: 'warning' | 'muted' | 'transfer' }) {
@@ -30,7 +32,7 @@ export function StatusBadge({ label, tone }: { label: string; tone: 'warning' | 
   );
 }
 
-export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now }: Props) {
+export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now, hideAccount }: Props) {
   const { colors } = useTheme();
   const price = useSubscriptionMoney();
   const money = useMoney();
@@ -62,7 +64,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now
         </View>
         <AppText variant="caption" tone="muted" numberOfLines={1}>
           {/* The billing cycle is already in the price suffix (/mo, /yr). */}
-          {account?.name ?? 'No card'}
+          {hideAccount ? cycleLabel(sub.cycle, sub.interval) : account?.name ?? 'No card'}
         </AppText>
       </View>
       <View style={styles.right}>

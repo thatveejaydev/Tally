@@ -4,6 +4,7 @@
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns';
 import type { Category, Transaction } from '../types/models';
 import { dayKey } from './dates';
+import { isAdjustmentCategory } from './interest';
 
 export interface DateRange {
   start: Date;
@@ -28,12 +29,15 @@ export interface PeriodSummary {
   net: number;
 }
 
-/** Totals for a date range. Transfers are neutral except for their fees (counted as expenses). */
+/**
+ * Totals for a date range. Transfers are neutral except for their fees (counted as expenses).
+ * Balance adjustments are corrections, not real income or spending, so they're left out.
+ */
 export function summarize(transactions: readonly Transaction[], range: DateRange): PeriodSummary {
   let income = 0;
   let expenses = 0;
   for (const tx of transactions) {
-    if (!inRange(tx, range)) continue;
+    if (!inRange(tx, range) || isAdjustmentCategory(tx.categoryId)) continue;
     if (tx.type === 'income') income += tx.amount;
     else if (tx.type === 'expense') expenses += tx.amount;
     else expenses += tx.transferFee ?? 0;
@@ -55,7 +59,7 @@ export function totalsByCategory(
 ): CategoryTotal[] {
   const map = new Map<string, CategoryTotal>();
   for (const tx of transactions) {
-    if (tx.type !== type || tx.categoryId === undefined) continue;
+    if (tx.type !== type || tx.categoryId === undefined || isAdjustmentCategory(tx.categoryId)) continue;
     if (range && !inRange(tx, range)) continue;
     const cur = map.get(tx.categoryId) ?? { categoryId: tx.categoryId, total: 0, count: 0 };
     cur.total += tx.amount;

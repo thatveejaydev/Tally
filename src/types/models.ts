@@ -30,8 +30,6 @@ export interface Account {
 export interface AccountInterest {
   /** Yearly rate in percent, e.g. 3.5. Only used for estimates. */
   rate: number;
-  /** Whether tax is withheld before it's credited (20% final tax in the Philippines). */
-  taxWithheld: boolean;
   /** When tracking started (ISO). The first month's estimate counts from this day. */
   since: string;
   /** Last month ('yyyy-MM') that already has an interest entry, estimated or actual. */
@@ -126,7 +124,6 @@ export interface Category {
   /** Ionicons glyph name. */
   icon: string;
   color: string;
-  isDefault: boolean;
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -142,7 +139,7 @@ export interface Settings {
   hideBalancesByDefault: boolean;
   appLockEnabled: boolean;
   lockOnBackground: boolean;
-  /** Subscriptions tab: show the all-time "Total paid" card. */
+  /** Subscriptions tab: the summary card shows "All time" instead of "Month". */
   showSubscriptionTotalPaid: boolean;
 }
 

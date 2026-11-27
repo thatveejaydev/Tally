@@ -1,9 +1,10 @@
 import { Alert, Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
+import { readAsStringAsync } from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { format } from 'date-fns';
-import { DEFAULT_CATEGORIES } from '../constants/categories';
+import { cleanCategory, DEFAULT_CATEGORIES } from '../constants/categories';
 import { useAccountsStore } from '../store/accountsStore';
 import { useCategoriesStore } from '../store/categoriesStore';
 import { useBackupStore } from '../store/backupStore';
@@ -187,7 +188,6 @@ function validAccount(v: unknown): v is Account {
       (isObj(v.interest) &&
         typeof v.interest.rate === 'number' &&
         v.interest.rate >= 0 &&
-        typeof v.interest.taxWithheld === 'boolean' &&
         isStr(v.interest.since) &&
         optStr(v.interest.postedThrough)))
   );
@@ -225,8 +225,7 @@ function validCategory(v: unknown): v is Category {
     isStr(v.name) &&
     (v.type === 'expense' || v.type === 'income') &&
     isStr(v.icon) &&
-    isStr(v.color) &&
-    typeof v.isDefault === 'boolean'
+    isStr(v.color)
   );
 }
 
@@ -296,7 +295,8 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
   if (orphan) return { error: 'The backup has transactions that point to missing cards.' };
 
   const mergedSettings: Settings = { ...DEFAULT_SETTINGS, ...(isObj(settings) ? (settings as Partial<Settings>) : {}) };
-  const cats = (categories as Category[]).length > 0 ? (categories as Category[]) : DEFAULT_CATEGORIES;
+  // Restored exactly as saved: deleted starter categories stay deleted.
+  const cats = (categories as Category[]).map(cleanCategory);
 
   return {
     backup: {
@@ -318,6 +318,19 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
   };
 }
 
+/** Reads a picked document as text, falling back to the legacy reader if the new API refuses it. */
+async function readPickedText(uri: string): Promise<string> {
+  try {
+    return await new File(uri).text();
+  } catch (first) {
+    try {
+      return await readAsStringAsync(uri);
+    } catch {
+      throw first;
+    }
+  }
+}
+
 /** Opens the document picker and validates the chosen JSON. `null` = user cancelled. */
 export async function pickBackup(): Promise<BackupSummary | { error: string } | null> {
   const ui = useUIStore.getState();
@@ -325,13 +338,15 @@ export async function pickBackup(): Promise<BackupSummary | { error: string } | 
   try {
     const result = await DocumentPicker.getDocumentAsync({
       type: ['application/json', 'text/plain', '*/*'],
-      copyToCacheDirectory: true,
+      // Android: read straight from the document provider. Reading the cached copy can fail the
+      // file system's path permission check ("Missing 'READ' permission"). iOS needs the copy.
+      copyToCacheDirectory: Platform.OS !== 'android',
       multiple: false,
     });
     if (result.canceled) return null;
     const asset = result.assets[0];
     if (!asset) return null;
-    const text = await new File(asset.uri).text();
+    const text = await readPickedText(asset.uri);
     let parsed: unknown;
     try {
       parsed = JSON.parse(text.replace(/^﻿/, ''));

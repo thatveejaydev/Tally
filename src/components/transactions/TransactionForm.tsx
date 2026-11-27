@@ -11,8 +11,7 @@ import { StickyFooter } from '../StickyFooter';
 import { AppText } from '../ui/AppText';
 import { BottomSheet } from '../ui/BottomSheet';
 import { Button } from '../ui/Button';
-import { Chip } from '../ui/Chip';
-import { Icon, toIconName } from '../ui/Icon';
+import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { ListRow } from '../ui/ListGroup';
 import { ModalHeader } from '../ui/ModalHeader';
@@ -26,8 +25,9 @@ import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { format, isFutureDay, isSameDay, withTimeOf, yesterdayAtNow } from '../../lib/dates';
 import { haptic } from '../../lib/haptics';
+import { isAdjustmentCategory } from '../../lib/interest';
 import { centavosToInput, parseToCentavos } from '../../lib/money';
-import { confirmDeleteTransaction } from '../../lib/transactionActions';
+import { deleteTransactionWithUndo } from '../../lib/transactionActions';
 import { useCategoriesStore } from '../../store/categoriesStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
@@ -35,8 +35,6 @@ import { useUIStore } from '../../store/uiStore';
 import type { Account, Transaction, TransactionType } from '../../types/models';
 
 export const NOTE_MAX = 200;
-/** How many quick-pick categories sit under the details card. */
-const RECENT_COUNT = 3;
 
 interface Props {
   /** Existing transaction → edit mode. */
@@ -64,7 +62,7 @@ function dateLabel(d: Date): string {
 
 /**
  * Add / edit a transaction. Layout: type switch, a boxed amount, one details card (account,
- * category, date — each opens a sheet), recent-category shortcuts, and a note row.
+ * category, date — each opens a sheet), the transfer fee for transfers, and a note row.
  */
 export function TransactionForm({ existing, initialAccountId, initialType }: Props) {
   const { colors, isDark } = useTheme();
@@ -72,7 +70,6 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
   const { active, all } = useSortedAccounts();
   const balances = useBalances();
   const categories = useCategoriesStore((s) => s.categories);
-  const transactions = useTransactionsStore((s) => s.transactions);
   const addTransaction = useTransactionsStore((s) => s.addTransaction);
   const updateTransaction = useTransactionsStore((s) => s.updateTransaction);
   const weekStartsOn = useSettingsStore((s) => s.weekStartsOn);
@@ -108,28 +105,12 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
   }, [all, existing]);
   const toOptions = useMemo(() => selectable.filter((a) => a.id !== accountId), [selectable, accountId]);
   const typeCategories = useMemo(
-    () => categories.filter((c) => c.type === (type === 'income' ? 'income' : 'expense')),
-    [categories, type],
+    () =>
+      categories.filter(
+        (c) => c.type === (type === 'income' ? 'income' : 'expense') && (!isAdjustmentCategory(c.id) || c.id === existing?.categoryId),
+      ),
+    [categories, type, existing?.categoryId],
   );
-
-  /** Most recently used categories for this type, topped up from the category list. */
-  const recentCategories = useMemo(() => {
-    if (isTransfer) return [];
-    const valid = new Set(typeCategories.map((c) => c.id));
-    const ids: string[] = [];
-    const sorted = transactions
-      .filter((t) => t.type === type && t.categoryId && valid.has(t.categoryId))
-      .sort((a, b) => b.date.localeCompare(a.date));
-    for (const t of sorted) {
-      if (t.categoryId && !ids.includes(t.categoryId)) ids.push(t.categoryId);
-      if (ids.length === RECENT_COUNT) break;
-    }
-    for (const c of typeCategories) {
-      if (ids.length >= RECENT_COUNT) break;
-      if (!ids.includes(c.id)) ids.push(c.id);
-    }
-    return ids.map((id) => typeCategories.find((c) => c.id === id)).filter((c) => c !== undefined);
-  }, [isTransfer, transactions, type, typeCategories]);
 
   const changeType = (t: TransactionType) => {
     setType(t);
@@ -240,7 +221,8 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
 
   const remove = () => {
     if (!existing) return;
-    confirmDeleteTransaction(existing, { onConfirm: () => router.back() });
+    router.back();
+    deleteTransactionWithUndo(existing);
   };
 
   const accountOptions = (list: Account[]) =>
@@ -365,7 +347,7 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
           ) : null}
         </View>
 
-        {/* Recent categories / transfer fee */}
+        {/* Transfer fee */}
         {isTransfer ? (
           <View style={styles.section}>
             <AmountInput label="Transfer fee" value={fee} onChangeText={setFee} error={feeError} placeholder="0.00" accessibilityLabel="Transfer fee" />
@@ -375,17 +357,6 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
                 {money(totalOut, { reveal: true })} will be deducted from {fromName}
                 {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0, { reveal: true })} + ${money(feeCentavos ?? 0, { reveal: true })} fee)` : ''}.
               </AppText>
-            </View>
-          </View>
-        ) : recentCategories.length > 0 ? (
-          <View style={styles.section}>
-            <AppText variant="bodyStrong" tone="muted" style={styles.inset}>
-              Recent categories
-            </AppText>
-            <View style={styles.chips}>
-              {recentCategories.map((c) => (
-                <Chip key={c.id} label={c.name} icon={toIconName(c.icon, 'pricetag-outline')} color={c.color} selected={c.id === categoryId} onPress={() => setCategoryId(c.id)} />
-              ))}
             </View>
           </View>
         ) : null}
@@ -507,7 +478,6 @@ const styles = StyleSheet.create({
   swapLine: { height: 38, marginVertical: -19, zIndex: 1, alignItems: 'center', justifyContent: 'center' },
   swapRule: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth },
   swapBtn: { position: 'absolute', width: 38, height: 38, borderWidth: StyleSheet.hairlineWidth },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   helper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.md },
   categoryList: { maxHeight: 420 },
 });

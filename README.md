@@ -53,7 +53,7 @@ Subscriptions priced in another currency are converted for estimates only (marke
 
 ## Interest
 
-A card can be marked "Earns interest" (rate per year, optional 20% withholding tax) in its edit form. On the last day of each month Tally adds an estimated Interest income entry ("≈", catching up on months the app wasn't opened) and sends a 9 AM reminder. **Update balance** (card screen, the Overview nudge or the notification) takes the balance shown in the bank app and turns the estimates into the real amount; anything that isn't interest can be recorded as a balance adjustment instead. Logic: `src/lib/interest.ts` (pure, unit tested) and `src/lib/interestActions.ts`.
+A card can be marked "Earns interest" (rate per year) in its edit form. On the last day of each month Tally adds an estimated Interest income entry ("≈", catching up on months the app wasn't opened) and sends a 9 AM reminder. **Match bank balance** (card screen, the Overview nudge or the notification) takes the balance shown in the bank app and turns the estimates into the real amount; anything that isn't interest can be recorded as a balance adjustment instead. Logic: `src/lib/interest.ts` (pure, unit tested) and `src/lib/interestActions.ts`.
 
 ## Layout
 

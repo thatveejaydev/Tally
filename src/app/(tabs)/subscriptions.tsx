@@ -12,14 +12,12 @@ import { IconButton } from '../../components/ui/IconButton';
 import { OptionSheet } from '../../components/ui/OptionSheet';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
-import { FADE_IN, enterUp } from '../../constants/motion';
+import { FADE_IN } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
-import { useMoney } from '../../hooks/useMoney';
 import { useDueCharges, useFx, useSortedSubscriptions, useToday, useUpcomingCharges } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
 import { SUBSCRIPTION_SORTS, sortSubscriptions, type SubscriptionSort } from '../../lib/subscriptions';
 import { useSettingsStore } from '../../store/settingsStore';
-import { useTransactionsStore } from '../../store/transactionsStore';
 import type { Subscription } from '../../types/models';
 
 /** Charges this many days away (or fewer) are listed under "Upcoming". */
@@ -33,19 +31,15 @@ const addSubscription = () => router.push('/subscription/new');
 
 export default function SubscriptionsScreen() {
   const { colors } = useTheme();
-  const money = useMoney();
   const today = useToday();
   const { active, paused, cancelled, all } = useSortedSubscriptions();
   const due = useDueCharges();
   const [showInactive, setShowInactive] = useState(false);
   const inactive = [...paused, ...cancelled];
   const home = useSettingsStore((s) => s.currency);
-  const transactions = useTransactionsStore((s) => s.transactions);
   const [sort, setSort] = useState<SubscriptionSort>('due');
   const [sortSheet, setSortSheet] = useState(false);
   const fx = useFx();
-  const showTotalPaid = useSettingsStore((s) => s.showSubscriptionTotalPaid);
-  const toggleTotalPaid = () => useSettingsStore.getState().update({ showSubscriptionTotalPaid: !showTotalPaid });
   const upcoming = useUpcomingCharges(UPCOMING_DAYS);
   const upcomingSubs = useMemo(() => upcoming.map((u) => u.subscription), [upcoming]);
   // Upcoming and due ones have their own sections; Active lists the rest.
@@ -58,18 +52,6 @@ export default function SubscriptionsScreen() {
       fx,
     );
   }, [active, upcomingSubs, due, sort, home, fx]);
-
-  /** Everything recorded as a subscription payment, in the app currency (what the cards were charged). */
-  const paid = useMemo(() => {
-    let total = 0;
-    let count = 0;
-    for (const t of transactions) {
-      if (t.type !== 'expense' || t.subscriptionId === undefined) continue;
-      total += t.amount;
-      count += 1;
-    }
-    return { total, count };
-  }, [transactions]);
 
   return (
     <Screen>
@@ -91,47 +73,8 @@ export default function SubscriptionsScreen() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]} showsVerticalScrollIndicator={false}>
-          {/* This month: paid + still due */}
+          {/* This month (paid + still due) or all-time total paid */}
           <MonthForecastCard />
-
-          {/* All-time total paid (hidden by default) */}
-          <Pressable
-            onPress={toggleTotalPaid}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showTotalPaid }}
-            accessibilityLabel={showTotalPaid ? 'Hide total paid' : 'Show total paid'}
-            style={styles.toggle}
-          >
-            <Icon name={showTotalPaid ? 'eye-off-outline' : 'eye-outline'} size={16} color={colors.textMuted} />
-            <AppText variant="caption" weight="600" tone="muted" style={styles.flex}>
-              {showTotalPaid ? 'Hide total paid' : 'Show total paid'}
-            </AppText>
-            <Icon name={showTotalPaid ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />
-          </Pressable>
-          {showTotalPaid ? (
-            <>
-              <Animated.View entering={enterUp()} style={[styles.summary, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <View style={styles.flex} accessible accessibilityLabel={`Total paid, all time, ${money(paid.total)}`}>
-                  <AppText variant="caption" tone="muted">
-                    Total paid · all time
-                  </AppText>
-                  <AppText variant="title" tabular numberOfLines={1} adjustsFontSizeToFit>
-                    {money(paid.total)}
-                  </AppText>
-                </View>
-                <View style={[styles.vDivider, { backgroundColor: colors.separator }]} />
-                <View style={styles.summarySide}>
-                  <SummaryStat label="Payments" value={`${paid.count}`} />
-                  <SummaryStat label="Active" value={`${active.length}`} />
-                </View>
-              </Animated.View>
-              <AppText variant="caption" tone="subtle" style={styles.hint}>
-                {paid.count === 0
-                  ? 'Adds up as you confirm payments, in what your cards were actually charged.'
-                  : 'All confirmed subscription payments, in what your cards were actually charged.'}
-              </AppText>
-            </>
-          ) : null}
 
           {/* Waiting for confirmation */}
           {due.length > 0 ? (
@@ -260,34 +203,10 @@ function SectionTitle({ title, count }: { title: string; count?: number }) {
   );
 }
 
-function SummaryStat({ label, value }: { label: string; value: string }) {
-  return (
-    <View>
-      <AppText variant="caption" tone="muted">
-        {label}
-      </AppText>
-      <AppText variant="bodyStrong" tabular numberOfLines={1}>
-        {value}
-      </AppText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', paddingBottom: 80 },
   content: { paddingHorizontal: spacing.xl },
-  summary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.lg,
-    padding: spacing.lg,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  vDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
-  summarySide: { gap: spacing.sm, minWidth: 96 },
-  hint: { marginTop: spacing.xs, marginLeft: spacing.xs },
   section: { marginTop: spacing.xxl, gap: spacing.sm },
   sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   activeHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

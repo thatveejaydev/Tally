@@ -10,11 +10,12 @@ import { GroupedTransactions } from '../../components/transactions/GroupedTransa
 import { AppText } from '../../components/ui/AppText';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Icon, type IconName } from '../../components/ui/Icon';
+import { Icon } from '../../components/ui/Icon';
 import { IconButton } from '../../components/ui/IconButton';
 import { ModalHeader } from '../../components/ui/ModalHeader';
+import { OptionSheet } from '../../components/ui/OptionSheet';
 import { PressableScale } from '../../components/ui/PressableScale';
-import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID, getProvider, KIND_LABELS } from '../../constants/providers';
+import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID } from '../../constants/providers';
 import { radius, shadow, spacing } from '../../constants/theme';
 import { useAccount, useAccountBalance } from '../../hooks/useBalances';
 import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
@@ -22,7 +23,7 @@ import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { haptic } from '../../lib/haptics';
-import { monthProjection } from '../../lib/interest';
+import { isAdjustmentCategory, monthProjection } from '../../lib/interest';
 import { centavosToInput, parseToCentavos } from '../../lib/money';
 import { ensureReminderPermission } from '../../lib/reminders';
 import { inRange, monthRange } from '../../lib/selectors';
@@ -63,7 +64,6 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
   const setArchived = useAccountsStore((s) => s.setArchived);
   const deleteAccount = useAccountsStore((s) => s.deleteAccount);
   const cardWidth = Math.min(width - spacing.xl * 2, 440);
-  const provider = getProvider(account.providerId);
   const allSubs = useSubscriptionsStore((s) => s.subscriptions);
   const subscriptions = useMemo(
     () => subscriptionsUsingAccount(allSubs, account.id).sort((a, b) => a.name.localeCompare(b.name)),
@@ -80,7 +80,8 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
     let inflow = 0;
     let outflow = 0;
     for (const tx of transactions) {
-      if (!inRange(tx, range)) continue;
+      // Match bank corrections aren't real money in or out.
+      if (!inRange(tx, range) || isAdjustmentCategory(tx.categoryId)) continue;
       const e = transactionEffectOnAccount(tx, account.id);
       if (e > 0) inflow += e;
       else outflow -= e;
@@ -137,16 +138,61 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
     );
   };
 
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [tab, setTab] = useState<'history' | 'subscriptions'>('history');
+
+  const openMatch = () => router.push({ pathname: '/card/balance', params: { id: account.id } });
+
+  const onMenu = (v: 'match' | 'edit' | 'archive' | 'delete') => {
+    setMenuOpen(false);
+    if (v === 'match') openMatch();
+    else if (v === 'edit') onEdit();
+    else if (v === 'archive') toggleArchive();
+    else confirmDelete();
+  };
+
   return (
     <View style={styles.flex}>
       <ModalHeader
         title={account.name}
         leading="back"
-        right={<IconButton icon="create-outline" onPress={onEdit} accessibilityLabel="Edit card" />}
+        right={<IconButton icon="ellipsis-horizontal" onPress={() => setMenuOpen(true)} accessibilityLabel="More actions" />}
+      />
+      <OptionSheet
+        visible={menuOpen}
+        title={account.name}
+        options={[
+          ...(account.archived
+            ? []
+            : [{ value: 'match' as const, label: 'Match bank balance', left: <Icon name="refresh" size={22} color={colors.text} /> }]),
+          { value: 'edit' as const, label: 'Edit card', left: <Icon name="create-outline" size={22} color={colors.text} /> },
+          {
+            value: 'archive' as const,
+            label: account.archived ? 'Unarchive' : 'Archive',
+            description: account.archived ? undefined : 'Hide it but keep its history',
+            left: <Icon name={account.archived ? 'arrow-undo-outline' : 'archive-outline'} size={22} color={colors.text} />,
+          },
+          {
+            value: 'delete' as const,
+            label: 'Delete card and history…',
+            description: 'Permanently removes its transactions too',
+            left: <Icon name="trash-outline" size={22} color={colors.danger} />,
+          },
+        ]}
+        onSelect={onMenu}
+        onClose={() => setMenuOpen(false)}
       />
       <ScrollView contentContainerStyle={styles.content}>
         <Animated.View entering={FADE_IN} style={[styles.cardWrap, shadow(colors, 3), { borderRadius: 20 }]}>
-          <AccountCard account={account} width={cardWidth} />
+          <AccountCard
+            account={account}
+            width={cardWidth}
+            footerAction={
+              account.archived
+                ? undefined
+                : { label: 'Match bank', icon: 'refresh', onPress: openMatch, accessibilityLabel: 'Match bank balance' }
+            }
+          />
         </Animated.View>
 
         {account.archived ? (
@@ -158,71 +204,55 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
           </View>
         ) : null}
 
-        <View style={[styles.stats, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Stat label="Current balance" value={money(balance)} strong />
-          <View style={[styles.statDivider, { backgroundColor: colors.separator }]} />
-          <View style={styles.statRow}>
-            <Stat label="In this month" value={money(month.inflow)} tone="income" />
-            <Stat label="Out this month" value={money(month.outflow)} tone="expense" />
-          </View>
-          <View style={[styles.statDivider, { backgroundColor: colors.separator }]} />
-          <View style={styles.statRow}>
-            <Stat label="Starting balance" value={money(account.startingBalance)} />
-            <Stat label="Type" value={`${provider.group === 'custom' ? account.customProviderName ?? 'Custom' : provider.displayName} · ${KIND_LABELS[account.kind]}`} />
-          </View>
-          {account.interest ? (
-            <>
-              <View style={[styles.statDivider, { backgroundColor: colors.separator }]} />
-              <View style={styles.statRow}>
-                <Stat label="Interest rate" value={`${account.interest.rate}% a year${account.interest.taxWithheld ? ', taxed' : ''}`} />
-                <Stat label="Interest this month" value={`≈ +${money(monthProjection(balance, account.interest))}`} tone="income" />
-              </View>
-            </>
-          ) : null}
-        </View>
 
-        {!account.archived ? (
-          <Button
-            label="Update balance"
-            icon="refresh"
-            variant="secondary"
-            onPress={() => router.push({ pathname: '/card/balance', params: { id: account.id } })}
-            style={styles.updateBtn}
-          />
+        <View style={styles.statRow}>
+          <Stat label="In this month" value={money(month.inflow)} tone="income" tile />
+          <Stat label="Out this month" value={money(month.outflow)} tone="expense" tile />
+        </View>
+        {account.interest ? (
+          <View style={[styles.interest, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <AppText variant="caption" tone="muted" style={styles.flex}>
+              Interest {account.interest.rate}%/yr
+            </AppText>
+            <AppText variant="caption" tone="income" weight="600">
+              {`≈ +${money(monthProjection(balance, account.interest))} this month`}
+            </AppText>
+          </View>
         ) : null}
 
-        <View style={styles.actions}>
-          <Action
-            icon="add-circle"
-            label="Add"
-            onPress={() => router.push({ pathname: '/transaction/new', params: { accountId: account.id } })}
-            disabled={account.archived}
-          />
-          <Action icon="create" label="Edit" onPress={onEdit} />
-          <Action icon={account.archived ? 'arrow-undo' : 'archive'} label={account.archived ? 'Unarchive' : 'Archive'} onPress={toggleArchive} />
-          <Action icon="trash" label="Delete" onPress={confirmDelete} destructive />
+        <View style={[styles.tabs, { borderBottomColor: colors.separator }]}>
+          {(['history', 'subscriptions'] as const).map((t) => {
+            const on = tab === t;
+            return (
+              <PressableScale
+                key={t}
+                onPress={() => setTab(t)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                style={[styles.tab, on && { borderBottomColor: colors.accent }]}
+              >
+                <AppText variant="bodyStrong" color={on ? colors.text : colors.textMuted}>
+                  {t === 'history' ? 'History' : `Subscriptions${subscriptions.length ? ` ${subscriptions.length}` : ''}`}
+                </AppText>
+              </PressableScale>
+            );
+          })}
         </View>
 
-        {subscriptions.length > 0 ? (
-          <>
-            <AppText variant="heading" style={styles.sectionTitle}>
-              Subscriptions
-            </AppText>
+        {tab === 'subscriptions' ? (
+          subscriptions.length > 0 ? (
             <View style={[styles.subGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               {subscriptions.map((s, i) => (
                 <Fragment key={s.id}>
                   {i > 0 ? <View style={[styles.subSep, { backgroundColor: colors.separator }]} /> : null}
-                  <SubscriptionRow sub={s} onPress={(x) => router.push({ pathname: '/subscription/[id]', params: { id: x.id } })} />
+                  <SubscriptionRow hideAccount sub={s} onPress={(x) => router.push({ pathname: '/subscription/[id]', params: { id: x.id } })} />
                 </Fragment>
               ))}
             </View>
-          </>
-        ) : null}
-
-        <AppText variant="heading" style={styles.sectionTitle}>
-          History
-        </AppText>
-        {transactions.length === 0 ? (
+          ) : (
+            <EmptyState compact icon="repeat" title="No subscriptions" message="Subscriptions charged to this card will show up here." />
+          )
+        ) : transactions.length === 0 ? (
           <EmptyState
             compact
             icon="receipt-outline"
@@ -234,14 +264,16 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
         ) : (
           <GroupedTransactions transactions={transactions} perspectiveAccountId={account.id} />
         )}
+
       </ScrollView>
     </View>
   );
 }
 
-function Stat({ label, value, strong, tone }: { label: string; value: string; strong?: boolean; tone?: 'income' | 'expense' }) {
+function Stat({ label, value, strong, tone, tile }: { label: string; value: string; strong?: boolean; tone?: 'income' | 'expense'; tile?: boolean }) {
+  const { colors } = useTheme();
   return (
-    <View style={styles.stat}>
+    <View style={[styles.stat, tile && [styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]]}>
       <AppText variant="caption" tone="muted">
         {label}
       </AppText>
@@ -249,26 +281,6 @@ function Stat({ label, value, strong, tone }: { label: string; value: string; st
         {value}
       </AppText>
     </View>
-  );
-}
-
-function Action({ icon, label, onPress, destructive, disabled }: { icon: IconName; label: string; onPress: () => void; destructive?: boolean; disabled?: boolean }) {
-  const { colors } = useTheme();
-  const fg = destructive ? colors.danger : colors.accent;
-  return (
-    <PressableScale
-      onPress={onPress}
-      disabled={disabled}
-      hapticFeedback="light"
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={[styles.action, { backgroundColor: destructive ? colors.dangerSoft : colors.accentSoft }]}
-    >
-      <Icon name={icon} size={22} color={fg} />
-      <AppText variant="caption" weight="600" color={fg}>
-        {label}
-      </AppText>
-    </PressableScale>
   );
 }
 
@@ -285,7 +297,6 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
     customGradient: account.customGradient ?? CUSTOM_GRADIENTS[1]!,
     interestOn: account.interest !== undefined,
     interestRate: account.interest ? String(account.interest.rate) : '',
-    interestTaxed: account.interest?.taxWithheld ?? true,
   }));
 
   const save = () => {
@@ -326,14 +337,12 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: spacing.xl, paddingBottom: 60 },
   cardWrap: { alignSelf: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },
   banner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, marginBottom: spacing.md },
-  stats: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: spacing.lg, gap: spacing.md },
-  statRow: { flexDirection: 'row', gap: spacing.lg },
+  statRow: { flexDirection: 'row', gap: spacing.sm },
   stat: { flex: 1, gap: 2 },
-  statDivider: { height: StyleSheet.hairlineWidth },
-  actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
-  updateBtn: { marginTop: spacing.md },
-  action: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xs, minHeight: 68, borderRadius: radius.lg },
-  sectionTitle: { marginTop: spacing.xxl, marginBottom: spacing.xs },
+  tile: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: spacing.md },
+  interest: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm, padding: spacing.md, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
+  tabs: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xl, marginBottom: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth },
+  tab: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 2, borderBottomColor: 'transparent', marginBottom: -StyleSheet.hairlineWidth },
   subGroup: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', marginTop: spacing.sm },
   subSep: { height: StyleSheet.hairlineWidth, marginLeft: 70 },
 });

@@ -1,3 +1,4 @@
+import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID } from '../lib/interest';
 import type { Category } from '../types/models';
 
 /** Fixed ID used for the implicit "Transfer" pseudo-category. Not stored. */
@@ -27,7 +28,6 @@ const expense = (id: string, name: string, icon: string, color: string): Categor
   type: 'expense',
   icon,
   color,
-  isDefault: true,
 });
 
 const income = (id: string, name: string, icon: string, color: string): Category => ({
@@ -36,10 +36,18 @@ const income = (id: string, name: string, icon: string, color: string): Category
   type: 'income',
   icon,
   color,
-  isDefault: true,
 });
 
-/** Seeded on first launch. IDs are stable so backups remain portable. */
+/**
+ * Created only by "Match bank balance". Hidden from pickers and the category manager,
+ * and left out of analytics totals.
+ */
+export const SYSTEM_CATEGORIES: Category[] = [
+  { id: ADJUST_IN_CATEGORY_ID, name: 'Balance adjustment', type: 'income', icon: 'sync', color: '#94A3B8' },
+  { id: ADJUST_OUT_CATEGORY_ID, name: 'Balance adjustment', type: 'expense', icon: 'sync', color: '#94A3B8' },
+];
+
+/** Seeded on first launch and after a reset. All of them can be edited or deleted. */
 export const DEFAULT_CATEGORIES: Category[] = [
   expense('food', 'Food & Dining', 'fast-food', '#F97316'),
   expense('groceries', 'Groceries', 'cart', '#22C55E'),
@@ -64,4 +72,16 @@ export const DEFAULT_CATEGORIES: Category[] = [
   income('interest', 'Interest', 'trending-up', '#22C55E'),
   income('refund', 'Refund', 'return-down-back', '#3B82F6'),
   income('others', 'Others', 'ellipsis-horizontal', '#64748B'),
+  ...SYSTEM_CATEGORIES,
 ];
+
+/** Category fields only (drops legacy keys such as the old `isDefault` flag). */
+export function cleanCategory(c: Category): Category {
+  return { id: c.id, name: c.name, type: c.type, icon: c.icon, color: c.color };
+}
+
+/** Ensures the system categories exist (older installs and backups predate them). */
+export function withSystemCategories(categories: readonly Category[]): Category[] {
+  const have = new Set(categories.map((c) => c.id));
+  return [...categories.map(cleanCategory), ...SYSTEM_CATEGORIES.filter((c) => !have.has(c.id))];
+}

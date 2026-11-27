@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Transaction, TransactionType } from '../types/models';
 import { newId, nowISO } from '../lib/id';
+import { migrateLegacyAdjustment } from '../lib/interest';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 
 export interface TransactionInput {
@@ -150,12 +151,17 @@ export const useTransactionsStore = create<TransactionsState>()(
           return { transactions: next };
         }),
 
-      replaceAll: (transactions) => set({ transactions }),
+      replaceAll: (transactions) => set({ transactions: transactions.map(migrateLegacyAdjustment) }),
     }),
     {
       name: STORAGE_KEYS.transactions,
-      version: 1,
+      version: 2,
       storage: asyncJSONStorage<Pick<TransactionsState, 'transactions'>>(),
+      // v2: balance adjustments move from "Others" to their own category.
+      migrate: (persisted) => {
+        const s = persisted as Partial<Pick<TransactionsState, 'transactions'>> | undefined;
+        return { transactions: (s?.transactions ?? []).map(migrateLegacyAdjustment) };
+      },
       partialize: (s) => ({ transactions: s.transactions }),
     },
   ),

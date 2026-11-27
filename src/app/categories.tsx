@@ -17,7 +17,8 @@ import { CATEGORY_COLORS, CATEGORY_ICONS } from '../constants/categories';
 import { HIT_TARGET, radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
 import { haptic } from '../lib/haptics';
-import { useCategoriesStore } from '../store/categoriesStore';
+import { isAdjustmentCategory } from '../lib/interest';
+import { canDeleteCategory, useCategoriesStore } from '../store/categoriesStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
@@ -48,11 +49,15 @@ export default function CategoriesScreen() {
     return m;
   }, [subscriptions]);
 
-  const list = categories.filter((c) => c.type === type);
+  const list = categories.filter((c) => c.type === type && !isAdjustmentCategory(c.id));
 
   const requestDelete = (c: Category) => {
     const count = (usage.get(c.id) ?? 0) + (subUsage.get(c.id) ?? 0);
     haptic.warning();
+    if (!canDeleteCategory(categories, c)) {
+      Alert.alert('Keep at least one', `You need at least one ${c.type} category. Add another one before deleting "${c.name}".`);
+      return;
+    }
     if (count === 0) {
       Alert.alert('Delete category?', `"${c.name}" will be removed.`, [
         { text: 'Cancel', style: 'cancel' },
@@ -73,7 +78,7 @@ export default function CategoriesScreen() {
     }
   };
 
-  const moveTargets = moving ? categories.filter((c) => c.type === moving.type && c.id !== moving.id) : [];
+  const moveTargets = moving ? categories.filter((c) => c.type === moving.type && c.id !== moving.id && !isAdjustmentCategory(c.id)) : [];
 
   return (
     <View style={styles.flex}>
@@ -104,7 +109,7 @@ export default function CategoriesScreen() {
                 <Pressable
                   onPress={() => setEditing({ mode: 'edit', category: c })}
                   accessibilityRole="button"
-                  accessibilityLabel={`${c.name}${c.isDefault ? ', default' : ''}, used ${usage.get(c.id) ?? 0} times`}
+                  accessibilityLabel={`${c.name}, used ${usage.get(c.id) ?? 0} times`}
                   style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
                 >
                   <CategoryIcon icon={c.icon} color={c.color} size={38} />
@@ -113,7 +118,7 @@ export default function CategoriesScreen() {
                       {c.name}
                     </AppText>
                     <AppText variant="caption" tone="subtle">
-                      {usage.get(c.id) ?? 0} transactions{c.isDefault ? ' · Default' : ''}
+                      {usage.get(c.id) ?? 0} transactions
                     </AppText>
                   </View>
                   <Icon name="chevron-forward" size={18} color={colors.textSubtle} />
@@ -122,16 +127,13 @@ export default function CategoriesScreen() {
             ))}
           </View>
         )}
-        <AppText variant="caption" tone="subtle" style={styles.note}>
-          Default categories can be renamed and restyled but not deleted.
-        </AppText>
       </ScrollView>
 
       {editing ? (
         <CategoryEditor
           editing={editing}
           onClose={() => setEditing(null)}
-          onDelete={editing.mode === 'edit' && !editing.category.isDefault ? () => requestDelete(editing.category) : undefined}
+          onDelete={editing.mode === 'edit' ? () => requestDelete(editing.category) : undefined}
         />
       ) : null}
 
@@ -309,7 +311,6 @@ const styles = StyleSheet.create({
   group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   sep: { height: StyleSheet.hairlineWidth, marginLeft: 66 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: HIT_TARGET + 12 },
-  note: { marginTop: spacing.md, marginLeft: spacing.xs },
   editor: { padding: spacing.xl, gap: spacing.md, paddingBottom: 40 },
   previewRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginBottom: spacing.sm },
   label: { marginLeft: spacing.xs, marginTop: spacing.sm },

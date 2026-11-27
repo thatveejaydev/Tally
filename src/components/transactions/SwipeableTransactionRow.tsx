@@ -5,7 +5,7 @@ import Animated from 'react-native-reanimated';
 import { spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
-import { confirmDeleteTransaction } from '../../lib/transactionActions';
+import { deleteTransactionWithUndo } from '../../lib/transactionActions';
 import type { Transaction } from '../../types/models';
 import { AppText } from '../ui/AppText';
 import { Icon } from '../ui/Icon';
@@ -18,14 +18,14 @@ interface Props {
   perspectiveAccountId?: string;
 }
 
-/** Transaction row with swipe-left-to-delete (confirm + Undo toast) and enter/exit animations. */
+/** Transaction row with swipe-left-to-delete (Undo toast) and enter/exit animations. */
 export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: Props) {
   const { colors } = useTheme();
   const ref = useRef<SwipeableMethods>(null);
 
-  const askDelete = () => {
-    haptic.medium();
-    confirmDeleteTransaction(tx, { onCancel: () => ref.current?.close() });
+  const remove = () => {
+    ref.current?.close();
+    deleteTransactionWithUndo(tx);
   };
 
   return (
@@ -39,7 +39,7 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: P
         containerStyle={{ backgroundColor: colors.danger }}
         renderRightActions={() => (
           <Pressable
-            onPress={askDelete}
+            onPress={remove}
             accessibilityRole="button"
             accessibilityLabel="Delete transaction"
             style={[styles.action, { backgroundColor: colors.danger }]}

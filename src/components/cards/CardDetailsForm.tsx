@@ -30,7 +30,6 @@ export interface CardDraft {
   interestOn: boolean;
   /** Raw rate input, percent per year. */
   interestRate: string;
-  interestTaxed: boolean;
 }
 
 /** Parses "3.5" / "3.5%" to 3.5; null when it isn't a usable rate. */
@@ -40,9 +39,9 @@ export function parseRate(v: string): number | null {
 }
 
 /** The interest settings to save for a draft (null = off). */
-export function draftInterest(d: CardDraft): { rate: number; taxWithheld: boolean } | null {
+export function draftInterest(d: CardDraft): { rate: number } | null {
   const rate = parseRate(d.interestRate);
-  return d.interestOn && canEarnInterest(d.kind) && rate !== null ? { rate, taxWithheld: d.interestTaxed } : null;
+  return d.interestOn && canEarnInterest(d.kind) && rate !== null ? { rate } : null;
 }
 
 export function draftErrors(d: CardDraft): {
@@ -217,14 +216,6 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
                       helper="Only used for the estimate. Your bank app has the real amount."
                     />
                   </View>
-                  <View style={[styles.sep, { backgroundColor: colors.separator }]} />
-                  <ListRow
-                    icon="receipt-outline"
-                    label="20% tax withheld"
-                    hint="Banks in the Philippines deduct this before crediting interest."
-                    switchValue={draft.interestTaxed}
-                    onSwitchChange={(v) => onChange({ interestTaxed: v })}
-                  />
                 </>
               ) : null}
             </View>

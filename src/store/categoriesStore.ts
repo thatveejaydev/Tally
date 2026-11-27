@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Category, CategoryType } from '../types/models';
-import { DEFAULT_CATEGORIES } from '../constants/categories';
+import { DEFAULT_CATEGORIES, withSystemCategories } from '../constants/categories';
 import { newId } from '../lib/id';
+import { isAdjustmentCategory } from '../lib/interest';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { useTransactionsStore } from './transactionsStore';
 import { useSubscriptionsStore } from './subscriptionsStore';
@@ -20,11 +21,17 @@ interface CategoriesState {
   addCategory: (input: CategoryInput) => Category;
   updateCategory: (id: string, patch: Partial<Omit<CategoryInput, 'type'>>) => void;
   /**
-   * Deletes a custom category. If `reassignTo` is given, transactions and subscriptions using it are moved there first.
-   * Default categories cannot be deleted.
+   * Deletes a category. If `reassignTo` is given, transactions and subscriptions using it are moved there first.
+   * The hidden "Balance adjustment" categories and the last category of a type can't be deleted.
    */
   deleteCategory: (id: string, reassignTo?: string) => void;
   replaceAll: (categories: Category[]) => void;
+}
+
+/** False for the hidden adjustment categories and for the only remaining category of its type. */
+export function canDeleteCategory(categories: readonly Category[], cat: Category): boolean {
+  if (isAdjustmentCategory(cat.id)) return false;
+  return categories.some((c) => c.id !== cat.id && c.type === cat.type && !isAdjustmentCategory(c.id));
 }
 
 export const useCategoriesStore = create<CategoriesState>()(
@@ -39,7 +46,6 @@ export const useCategoriesStore = create<CategoriesState>()(
           type: input.type,
           icon: input.icon,
           color: input.color,
-          isDefault: false,
         };
         set((s) => ({ categories: [...s.categories, category] }));
         return category;
@@ -56,7 +62,7 @@ export const useCategoriesStore = create<CategoriesState>()(
 
       deleteCategory: (id, reassignTo) => {
         const cat = get().categories.find((c) => c.id === id);
-        if (!cat || cat.isDefault) return;
+        if (!cat || !canDeleteCategory(get().categories, cat)) return;
         if (reassignTo) {
           useTransactionsStore.getState().reassignCategory(id, reassignTo);
           useSubscriptionsStore.getState().reassignCategory(id, reassignTo);
@@ -64,12 +70,17 @@ export const useCategoriesStore = create<CategoriesState>()(
         set((s) => ({ categories: s.categories.filter((c) => c.id !== id) }));
       },
 
-      replaceAll: (categories) => set({ categories }),
+      replaceAll: (categories) => set({ categories: withSystemCategories(categories) }),
     }),
     {
       name: STORAGE_KEYS.categories,
-      version: 1,
+      version: 3,
       storage: asyncJSONStorage<Pick<CategoriesState, 'categories'>>(),
+      // v2: adds the "Balance adjustment" system categories. v3: drops the old `isDefault` flag.
+      migrate: (persisted) => {
+        const s = persisted as Partial<Pick<CategoriesState, 'categories'>> | undefined;
+        return { categories: withSystemCategories(s?.categories ?? DEFAULT_CATEGORIES) };
+      },
       partialize: (s) => ({ categories: s.categories }),
     },
   ),

@@ -25,7 +25,7 @@ import { useUIStore } from '../../store/uiStore';
 import type { Account } from '../../types/models';
 
 /**
- * Update balance: type the balance shown in the bank app and Tally records the difference,
+ * Match bank balance: type the balance shown in the bank app and Tally records the difference,
  * as interest (correcting any month-end estimates) or as a balance adjustment.
  *
  * tally://card/balance?id=<accountId>  (no id: the first account with interest to check)
@@ -44,7 +44,7 @@ export default function UpdateBalanceScreen() {
   if (!account) {
     return (
       <View style={styles.flex}>
-        <ModalHeader title="Update balance" />
+        <ModalHeader title="Match bank balance" />
         <EmptyState icon="card-outline" title="No cards" message="Add a card first." />
       </View>
     );
@@ -73,9 +73,12 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
   const estimatedTotal = estimates.reduce((s, t) => s + t.amount, 0);
   const plan = planInterestUpdate(diff, estimates);
   const interestTotal = planInterestTotal(plan);
-  // Interest only makes sense when something positive is left to call interest.
-  const canInterest = estimates.length > 0 || diff > 0;
-  const mode: BalanceUpdateMode = modeChoice ?? (canInterest && (account.interest || estimates.length > 0) ? 'interest' : 'adjustment');
+  // Interest only for accounts that earn it (or still have estimates from when they did), and
+  // only when something positive is left to call interest. Otherwise it's a plain adjustment.
+  const hasInterest = !!account.interest || estimates.length > 0;
+  const canInterest = hasInterest && (estimates.length > 0 || diff > 0);
+  const mode: BalanceUpdateMode = modeChoice ?? 'interest';
+  const title = 'Match bank balance';
   const effectiveMode: BalanceUpdateMode = canInterest ? mode : 'adjustment';
 
   const save = () => {
@@ -121,7 +124,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <ModalHeader title="Update balance" />
+      <ModalHeader title={title} />
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <ListRow
@@ -180,7 +183,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
       </ScrollView>
 
       <StickyFooter>
-        <Button label="Update balance" icon="checkmark" size="lg" disabled={actual === null} onPress={save} />
+        <Button label={title} icon="checkmark" size="lg" disabled={actual === null} onPress={save} />
       </StickyFooter>
 
       <OptionSheet

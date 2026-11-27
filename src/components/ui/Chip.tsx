@@ -11,9 +11,11 @@ interface Props {
   onPress: () => void;
   icon?: IconName;
   color?: string;
+  /** Small icon after the label, e.g. a chevron on chips that open a picker. */
+  trailingIcon?: IconName;
 }
 
-export function Chip({ label, selected, onPress, icon, color }: Props) {
+export function Chip({ label, selected, onPress, icon, color, trailingIcon }: Props) {
   const { colors } = useTheme();
   const active = color ?? colors.accent;
   return (
@@ -35,6 +37,7 @@ export function Chip({ label, selected, onPress, icon, color }: Props) {
       <AppText variant="caption" weight="600" color={selected ? colors.accentContrast : colors.text}>
         {label}
       </AppText>
+      {trailingIcon ? <Icon name={trailingIcon} size={14} color={selected ? colors.accentContrast : colors.textMuted} /> : null}
     </PressableScale>
   );
 }

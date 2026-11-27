@@ -5,6 +5,7 @@ import { computeAccountBalance } from './balance';
 import {
   ADJUST_IN_CATEGORY_ID,
   ADJUST_OUT_CATEGORY_ID,
+  ADJUSTMENT_NOTE,
   balanceAt,
   INTEREST_CATEGORY_ID,
   interestFor,
@@ -77,7 +78,7 @@ export function updateAccountBalance(account: Account, actual: number, mode: Bal
     accountId: account.id,
     categoryId: signed > 0 ? ADJUST_IN_CATEGORY_ID : ADJUST_OUT_CATEGORY_ID,
     date,
-    note: 'Balance adjustment',
+    note: ADJUSTMENT_NOTE,
   });
 
   if (mode === 'adjustment') {

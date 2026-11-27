@@ -19,10 +19,25 @@ import {
 import type { Account, AccountInterest, Transaction } from '../types/models';
 
 export const INTEREST_CATEGORY_ID = 'inc-interest';
-export const ADJUST_IN_CATEGORY_ID = 'inc-others';
-export const ADJUST_OUT_CATEGORY_ID = 'exp-others';
-/** Philippine final withholding tax on deposit interest. */
-export const INTEREST_TAX = 0.2;
+/** System "Balance adjustment" categories (one per type). Excluded from analytics totals. */
+export const ADJUST_IN_CATEGORY_ID = 'inc-adjustment';
+export const ADJUST_OUT_CATEGORY_ID = 'exp-adjustment';
+export const ADJUSTMENT_NOTE = 'Balance adjustment';
+
+export function isAdjustmentCategory(id: string | undefined): boolean {
+  return id === ADJUST_IN_CATEGORY_ID || id === ADJUST_OUT_CATEGORY_ID;
+}
+
+/**
+ * Adjustments recorded before the dedicated category existed were filed under "Others" with
+ * the note "Balance adjustment". Moves them to the adjustment category; anything else is returned as is.
+ */
+export function migrateLegacyAdjustment<T extends Pick<Transaction, 'type' | 'categoryId' | 'note'>>(tx: T): T {
+  if (tx.note !== ADJUSTMENT_NOTE) return tx;
+  if (tx.type === 'income' && tx.categoryId === 'inc-others') return { ...tx, categoryId: ADJUST_IN_CATEGORY_ID };
+  if (tx.type === 'expense' && tx.categoryId === 'exp-others') return { ...tx, categoryId: ADJUST_OUT_CATEGORY_ID };
+  return tx;
+}
 /** Longest gap Tally fills in one go (app unopened for months). */
 const MAX_CATCH_UP = 24;
 
@@ -41,11 +56,10 @@ export function canEarnInterest(kind: Account['kind']): boolean {
   return kind !== 'cash' && kind !== 'credit';
 }
 
-/** Net interest for `days` days on `balance`, after withholding tax if any. */
-export function interestFor(balance: number, interest: Pick<AccountInterest, 'rate' | 'taxWithheld'>, days: number): number {
+/** Interest for `days` days on `balance` at the yearly rate. */
+export function interestFor(balance: number, interest: Pick<AccountInterest, 'rate'>, days: number): number {
   if (balance <= 0 || interest.rate <= 0 || days <= 0) return 0;
-  const gross = balance * (interest.rate / 100) * (days / 365);
-  return Math.round(interest.taxWithheld ? gross * (1 - INTEREST_TAX) : gross);
+  return Math.round(balance * (interest.rate / 100) * (days / 365));
 }
 
 export interface InterestPeriod {

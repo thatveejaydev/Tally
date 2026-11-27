@@ -14,7 +14,7 @@ import { openPayment } from './DueChargeCard';
 import { SubscriptionAvatar } from './SubscriptionAvatar';
 
 const MAX_ROWS = 3;
-const WINDOW_DAYS = 7;
+export const UPCOMING_WINDOW_DAYS = 7;
 
 interface Item {
   sub: Subscription;
@@ -28,7 +28,7 @@ export function UpcomingSubscriptions() {
   const price = useSubscriptionMoney();
   const today = useToday();
   const due = useDueCharges();
-  const upcoming = useUpcomingCharges(WINDOW_DAYS);
+  const upcoming = useUpcomingCharges(UPCOMING_WINDOW_DAYS);
 
   const items: Item[] = [
     ...due.map((d) => ({ sub: d.subscription, date: d.date, due: true })),
@@ -101,8 +101,6 @@ export function UpcomingSubscriptions() {
 
 const styles = StyleSheet.create({
   box: {
-    marginHorizontal: spacing.xl,
-    marginTop: spacing.lg,
     paddingVertical: spacing.sm,
     borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,

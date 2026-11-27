@@ -14,13 +14,11 @@ import { AppText } from '../ui/AppText';
 import { Icon } from '../ui/Icon';
 import { AccountCard } from './AccountCard';
 
-/** Overview card: accounts whose month-end interest is still an estimate. */
-export function InterestNudge() {
-  const { colors } = useTheme();
-  const money = useMoney();
+/** Accounts whose month-end interest is still an estimate, with the estimated amount. */
+export function useInterestNudgeItems() {
   const accounts = useAccountsStore((s) => s.accounts);
   const transactions = useTransactionsStore((s) => s.transactions);
-  const items = useMemo(
+  return useMemo(
     () =>
       accountsNeedingInterestUpdate(sortAccounts(accounts), transactions).map((a) => ({
         account: a,
@@ -28,6 +26,13 @@ export function InterestNudge() {
       })),
     [accounts, transactions],
   );
+}
+
+/** Overview card: accounts whose month-end interest is still an estimate. */
+export function InterestNudge() {
+  const { colors } = useTheme();
+  const money = useMoney();
+  const items = useInterestNudgeItems();
   if (items.length === 0) return null;
 
   return (
@@ -65,7 +70,7 @@ export function InterestNudge() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  box: { marginHorizontal: spacing.xl, marginTop: spacing.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, paddingVertical: spacing.sm, overflow: 'hidden' },
+  box: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, paddingVertical: spacing.sm, overflow: 'hidden' },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.xs },
   sub: { paddingHorizontal: spacing.lg, marginTop: 2, marginBottom: spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, minHeight: 52 },

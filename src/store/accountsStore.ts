@@ -22,7 +22,6 @@ export interface AccountInput {
 
 export interface InterestInput {
   rate: number;
-  taxWithheld: boolean;
 }
 
 interface AccountsState {
@@ -48,11 +47,10 @@ function cleanRate(rate: number): number {
   return Number.isFinite(rate) ? Math.min(100, Math.max(0, Math.round(rate * 1000) / 1000)) : 0;
 }
 
-/** Keeps the tracking start and progress when only the rate or tax setting changes. */
+/** Keeps the tracking start and progress when only the rate changes. */
 function nextInterest(current: AccountInterest | undefined, input: InterestInput): AccountInterest {
   return {
     rate: cleanRate(input.rate),
-    taxWithheld: input.taxWithheld,
     since: current?.since ?? nowISO(),
     ...(current?.postedThrough ? { postedThrough: current.postedThrough } : null),
   };

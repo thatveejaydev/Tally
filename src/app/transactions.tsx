@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
+import { addMonths, format, startOfMonth, startOfYear } from 'date-fns';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AccountCard } from '../components/cards/AccountCard';
 import { openTransaction, SectionHeader } from '../components/transactions/GroupedTransactions';
 import { SwipeableTransactionRow } from '../components/transactions/SwipeableTransactionRow';
 import { AppText } from '../components/ui/AppText';
@@ -10,16 +12,62 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Icon } from '../components/ui/Icon';
 import { IconButton } from '../components/ui/IconButton';
 import { ModalHeader } from '../components/ui/ModalHeader';
+import { OptionSheet, type SheetOption } from '../components/ui/OptionSheet';
 import { TextField } from '../components/ui/TextField';
 import { radius, spacing } from '../constants/theme';
 import { useSortedAccounts } from '../hooks/useBalances';
 import { useFilteredTransactions } from '../hooks/useFilteredTransactions';
 import { useTheme } from '../hooks/useTheme';
 import { dayLabel } from '../lib/dates';
-import { groupByDay } from '../lib/selectors';
+import { groupByDay, inRange, type DateRange } from '../lib/selectors';
 import type { TransactionType } from '../types/models';
 
 type TypeFilter = 'all' | TransactionType;
+/** 'all', 'last3', 'year', or one month as 'm:yyyy-MM'. */
+type Period = string;
+
+const MONTHS_LISTED = 12;
+
+const monthStart = (key: string) => new Date(`${key}-01T00:00:00`);
+
+function periodRange(period: Period, now = new Date()): DateRange | null {
+  const thisMonth = startOfMonth(now);
+  if (period === 'last3') return { start: addMonths(thisMonth, -2), end: addMonths(thisMonth, 1) };
+  if (period === 'year') return { start: startOfYear(now), end: addMonths(thisMonth, 1) };
+  if (period.startsWith('m:')) {
+    const start = monthStart(period.slice(2));
+    return { start, end: addMonths(start, 1) };
+  }
+  return null;
+}
+
+function periodLabel(period: Period): string {
+  if (period === 'last3') return 'Last 3 months';
+  if (period === 'year') return 'This year';
+  if (period.startsWith('m:')) {
+    const d = monthStart(period.slice(2));
+    return format(d, d.getFullYear() === new Date().getFullYear() ? 'MMMM' : 'MMM yyyy');
+  }
+  return 'All time';
+}
+
+function periodOptions(now = new Date()): SheetOption<Period>[] {
+  const thisMonth = startOfMonth(now);
+  const months = Array.from({ length: MONTHS_LISTED }, (_, i) => {
+    const d = addMonths(thisMonth, -i);
+    return {
+      value: `m:${format(d, 'yyyy-MM')}`,
+      label: format(d, 'MMMM yyyy'),
+      description: i === 0 ? 'This month' : i === 1 ? 'Last month' : undefined,
+    };
+  });
+  return [
+    { value: 'all', label: 'All time' },
+    { value: 'last3', label: 'Last 3 months' },
+    { value: 'year', label: `This year (${format(now, 'yyyy')})` },
+    ...months,
+  ];
+}
 
 /** Full, searchable transaction list. */
 export default function AllTransactionsScreen() {
@@ -29,9 +77,32 @@ export default function AllTransactionsScreen() {
   const [query, setQuery] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [type, setType] = useState<TypeFilter>('all');
+  const [period, setPeriod] = useState<Period>('all');
+  const [sheet, setSheet] = useState<'card' | 'period' | null>(null);
   const list = useFilteredTransactions({ accountId, query });
-  const filtered = useMemo(() => (type === 'all' ? list : list.filter((t) => t.type === type)), [list, type]);
+  const filtered = useMemo(() => {
+    const range = periodRange(period);
+    return list.filter((t) => (type === 'all' || t.type === type) && (!range || inRange(t, range)));
+  }, [list, type, period]);
   const sections = useMemo(() => groupByDay(filtered, dayLabel), [filtered]);
+
+  const card = accountId ? all.find((a) => a.id === accountId) : undefined;
+  const cardOptions: SheetOption<string | null>[] = [
+    { value: null, label: 'All cards', left: <Icon name="albums-outline" size={22} color={colors.text} /> },
+    ...all.map((a) => ({
+      value: a.id,
+      label: a.name,
+      description: a.archived ? 'Archived' : undefined,
+      left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
+    })),
+  ];
+  const filtersOn = query !== '' || type !== 'all' || accountId !== null || period !== 'all';
+  const clearFilters = () => {
+    setQuery('');
+    setType('all');
+    setAccountId(null);
+    setPeriod('all');
+  };
 
   return (
     <View style={styles.flex}>
@@ -52,13 +123,11 @@ export default function AllTransactionsScreen() {
           right={query ? <IconButton icon="close-circle" size={18} onPress={() => setQuery('')} accessibilityLabel="Clear search" background={colors.transparent} color={colors.textSubtle} /> : undefined}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} keyboardShouldPersistTaps="handled">
+          <Chip label={card ? card.name : 'All cards'} icon="card-outline" trailingIcon="chevron-down" selected={!!card} onPress={() => setSheet('card')} />
+          <Chip label={periodLabel(period)} icon="calendar-outline" trailingIcon="chevron-down" selected={period !== 'all'} onPress={() => setSheet('period')} />
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
           {(['all', 'expense', 'income', 'transfer'] as const).map((t) => (
             <Chip key={t} label={t === 'all' ? 'All types' : t[0]!.toUpperCase() + t.slice(1)} selected={type === t} onPress={() => setType(t)} />
-          ))}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <Chip label="All cards" selected={accountId === null} onPress={() => setAccountId(null)} />
-          {all.map((a) => (
-            <Chip key={a.id} label={a.name} selected={accountId === a.id} onPress={() => setAccountId(a.id)} />
           ))}
         </ScrollView>
       </View>
@@ -91,13 +160,35 @@ export default function AllTransactionsScreen() {
         }
         ListEmptyComponent={
           <EmptyState
-            icon={query ? 'search' : 'receipt-outline'}
-            title={query ? 'No matches' : 'No transactions'}
-            message={query ? 'Try a different search or filter.' : 'Tap + to record your first transaction.'}
-            actionLabel={query ? undefined : 'Add transaction'}
-            onAction={() => router.push('/transaction/new')}
+            icon={filtersOn ? 'search' : 'receipt-outline'}
+            title={filtersOn ? 'No matches' : 'No transactions'}
+            message={filtersOn ? 'Try a different search or filter.' : 'Tap + to record your first transaction.'}
+            actionLabel={filtersOn ? 'Clear filters' : 'Add transaction'}
+            onAction={filtersOn ? clearFilters : () => router.push('/transaction/new')}
           />
         }
+      />
+      <OptionSheet
+        visible={sheet === 'card'}
+        title="Card"
+        options={cardOptions}
+        selected={accountId}
+        onSelect={(v) => {
+          setAccountId(v);
+          setSheet(null);
+        }}
+        onClose={() => setSheet(null)}
+      />
+      <OptionSheet
+        visible={sheet === 'period'}
+        title="Date"
+        options={periodOptions()}
+        selected={period}
+        onSelect={(v) => {
+          setPeriod(v);
+          setSheet(null);
+        }}
+        onClose={() => setSheet(null)}
       />
     </View>
   );

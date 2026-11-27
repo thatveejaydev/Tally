@@ -134,6 +134,11 @@ export default function AnalyticsScreen() {
           <AppText variant="caption" tone="subtle" tabular>
             Net {money(summary.net, { signed: true })} · Income {money(summary.income)} · Expenses {money(summary.expenses)}
           </AppText>
+          {kind === 'expense' ? (
+            <AppText variant="caption" tone="subtle">
+              Transfer fees count as expenses.
+            </AppText>
+          ) : null}
         </View>
 
         {/* Trend */}
