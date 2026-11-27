@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated, {
@@ -51,6 +51,10 @@ interface Layout {
   anchor: number;
 }
 
+export interface CardDeckHandle {
+  close: () => void;
+}
+
 interface Props {
   accounts: Account[];
   width: number;
@@ -59,8 +63,8 @@ interface Props {
   onOpen: (id: string) => void;
   /** Called after the closing animation finishes. */
   onClosed: () => void;
-  /** Bumped by the parent to request a close (Android back, tab re-press). */
-  closeSignal: number;
+  /** Lets the parent close the open card (header ✕, Android back). */
+  ref?: Ref<CardDeckHandle>;
   onLongPressCard?: () => void;
 }
 
@@ -80,7 +84,7 @@ export function deckHeight(n: number, width: number, fitHeight: number): number 
  * balance) shows and the last card shows in full. Tapping a card slides it to the top of the
  * screen, drops the others into a pile above the tab bar and fades in its details.
  */
-export function CardDeck({ accounts, width, layout, openId, onOpen, onClosed, closeSignal, onLongPressCard }: Props) {
+export function CardDeck({ accounts, width, layout, openId, onOpen, onClosed, ref, onLongPressCard }: Props) {
   const n = accounts.length;
   const cardHeight = width / CARD_RATIO;
   const strip = deckStrip(n, cardHeight, layout.fitHeight);
@@ -100,20 +104,24 @@ export function CardDeck({ accounts, width, layout, openId, onOpen, onClosed, cl
     else progress.set(0);
   }, [openId, progress]);
 
+  /** True while the close animation runs: cards already wear their stacked look. */
+  const [closing, setClosing] = useState(false);
+  const finishClose = useCallback(() => {
+    setClosing(false);
+    onClosed();
+  }, [onClosed]);
+
   const close = useCallback(() => {
     haptic.selection();
+    setClosing(true);
     progress.set(
       withSpring(0, SNAP_SPRING, (finished) => {
-        if (finished) scheduleOnRN(onClosed);
+        if (finished) scheduleOnRN(finishClose);
       }),
     );
-  }, [progress, onClosed]);
+  }, [progress, finishClose]);
 
-  useEffect(() => {
-    if (closeSignal > 0 && openId) close();
-    // Only react to new close requests.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [closeSignal]);
+  useImperativeHandle(ref, () => ({ close: () => (openId ? close() : undefined) }), [openId, close]);
 
   let pileSlot = 0;
   return (
@@ -139,10 +147,11 @@ export function CardDeck({ accounts, width, layout, openId, onOpen, onClosed, cl
             closedY={i * strip}
             openY={openIndex === -1 ? i * strip : target}
             openScale={openIndex === -1 ? 1 : targetScale}
-            // Open: the chosen card on top; pile keeps its order.
-            zIndex={selected ? n + 1 : i}
+            // Stack order never changes: the open card and the pile don't overlap, so on the way
+            // back the cards after it slide over it instead of it popping above them.
+            zIndex={i}
             progress={progress}
-            headerBalance={!selected && (openIndex !== -1 || i < n - 1)}
+            headerBalance={openIndex === -1 || closing ? i < n - 1 : !selected}
             onPress={() => {
               if (openIndex === -1) {
                 haptic.light();

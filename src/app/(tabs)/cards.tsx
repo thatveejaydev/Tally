@@ -3,7 +3,7 @@ import { BackHandler, ScrollView, StyleSheet, useWindowDimensions, View, type La
 import { router, useFocusEffect } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { AccountCard, MINI_CARD_WIDTH } from '../../components/cards/AccountCard';
-import { CardDeck } from '../../components/cards/CardDeck';
+import { CardDeck, type CardDeckHandle } from '../../components/cards/CardDeck';
 import { AppText } from '../../components/ui/AppText';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -38,7 +38,7 @@ export default function CardsScreen() {
   const [openIdState, setOpenId] = useState<string | null>(null);
   // Treat a card that was archived or deleted elsewhere as closed.
   const openId = openIdState && active.some((a) => a.id === openIdState) ? openIdState : null;
-  const [closeSignal, setCloseSignal] = useState(0);
+  const deckRef = useRef<CardDeckHandle>(null);
   const [viewport, setViewport] = useState(0);
   const [deckY, setDeckY] = useState(0);
   const scrollY = useRef(0);
@@ -54,7 +54,7 @@ export default function CardsScreen() {
     },
     [deckY],
   );
-  const requestClose = useCallback(() => setCloseSignal((n) => n + 1), []);
+  const requestClose = useCallback(() => deckRef.current?.close(), []);
   const onClosed = useCallback(() => setOpenId(null), []);
 
   // Android back closes the open card first.
@@ -149,7 +149,7 @@ export default function CardsScreen() {
               openId={openId}
               onOpen={open}
               onClosed={onClosed}
-              closeSignal={closeSignal}
+              ref={deckRef}
               onLongPressCard={
                 active.length > 1
                   ? () => {

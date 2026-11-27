@@ -11,7 +11,8 @@ interface Props {
   /** Sanitised raw string, e.g. "1250.5". Parse with parseToCentavos(). */
   value: string;
   onChangeText: (raw: string) => void;
-  variant?: 'hero' | 'field';
+  /** 'large': a boxed field with a big amount and the currency code on the right. */
+  variant?: 'hero' | 'field' | 'large';
   autoFocus?: boolean;
   color?: string;
   label?: string;
@@ -48,6 +49,7 @@ export function AmountInput({
   const localRef = useRef<ComponentRef<typeof TextInput>>(null);
   const symbol = currencySymbol(currency);
   const hero = variant === 'hero';
+  const large = variant === 'large';
   const tint = color ?? colors.text;
 
   const setRefs = (node: ComponentRef<typeof TextInput> | null) => {
@@ -68,11 +70,15 @@ export function AmountInput({
         accessible={false}
         style={[
           hero ? styles.heroBox : styles.fieldBox,
-          !hero && { backgroundColor: colors.inputBackground, borderColor: error ? colors.danger : colors.transparent },
+          large && styles.largeBox,
+          !hero && {
+            backgroundColor: colors.inputBackground,
+            borderColor: error ? colors.danger : large ? colors.border : colors.transparent,
+          },
         ]}
       >
         <AppText
-          style={hero ? styles.heroSymbol : styles.fieldSymbol}
+          style={hero ? styles.heroSymbol : large ? styles.largeSymbol : styles.fieldSymbol}
           color={value === '' ? colors.textSubtle : tint}
           maxFontSizeMultiplier={1.2}
         >
@@ -92,7 +98,7 @@ export function AmountInput({
           maxFontSizeMultiplier={1.2}
           accessibilityLabel={accessibilityLabel ?? label ?? 'Amount'}
           style={[
-            hero ? styles.heroInput : styles.fieldInput,
+            hero ? styles.heroInput : large ? styles.largeInput : styles.fieldInput,
             { color: tint, fontVariant: ['tabular-nums'] },
           ]}
         />
@@ -110,6 +116,10 @@ export function AmountInput({
             </AppText>
             <Icon name="chevron-down" size={16} color={colors.textMuted} />
           </Pressable>
+        ) : large ? (
+          <AppText variant="bodyStrong" tone="muted" maxFontSizeMultiplier={1.2} style={styles.code}>
+            {currency}
+          </AppText>
         ) : null}
       </Pressable>
       {error ? (
@@ -155,6 +165,10 @@ const styles = StyleSheet.create({
     marginLeft: spacing.sm,
     borderLeftWidth: StyleSheet.hairlineWidth,
   },
+  largeBox: { minHeight: 76, paddingHorizontal: spacing.lg, borderRadius: radius.lg },
+  largeSymbol: { fontSize: 28, fontWeight: '800', marginRight: 2 },
+  largeInput: { flex: 1, fontSize: 34, fontWeight: '800', letterSpacing: -0.8, paddingVertical: spacing.md },
+  code: { marginLeft: spacing.sm },
   fieldInput: { flex: 1, fontSize: 17, fontWeight: '600', paddingVertical: spacing.md },
   meta: { paddingHorizontal: spacing.xs },
 });

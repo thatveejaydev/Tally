@@ -36,6 +36,8 @@ export function ListGroup({ title, footer, children }: { title?: string; footer?
 
 interface RowProps {
   icon?: IconName;
+  /** Custom leading element; replaces the icon box. */
+  left?: ReactNode;
   iconColor?: string;
   label: string;
   value?: string;
@@ -51,6 +53,7 @@ interface RowProps {
 
 export function ListRow({
   icon,
+  left,
   iconColor,
   label,
   value,
@@ -68,11 +71,11 @@ export function ListRow({
 
   const content = (
     <View style={[styles.row, disabled && { opacity: 0.45 }]}>
-      {icon ? (
+      {left ?? (icon ? (
         <View style={[styles.iconBox, { backgroundColor: destructive ? colors.dangerSoft : colors.accentSoft }]}>
           <Icon name={icon} size={18} color={tint} />
         </View>
-      ) : null}
+      ) : null)}
       <View style={styles.labelCol}>
         <AppText variant="body" color={destructive ? colors.danger : colors.text} numberOfLines={1}>
           {label}
