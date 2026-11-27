@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Account, AccountKind } from '../types/models';
+import type { Account, AccountInterest, AccountKind } from '../types/models';
 import { newId, nowISO } from '../lib/id';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { DEFAULT_CURRENCY } from '../lib/money';
@@ -16,6 +16,13 @@ export interface AccountInput {
   last4?: string;
   customProviderName?: string;
   customGradient?: [string, string];
+  /** Interest settings; null turns interest tracking off. */
+  interest?: InterestInput | null;
+}
+
+export interface InterestInput {
+  rate: number;
+  taxWithheld: boolean;
 }
 
 interface AccountsState {
@@ -23,6 +30,8 @@ interface AccountsState {
   addAccount: (input: AccountInput) => Account;
   updateAccount: (id: string, patch: Partial<AccountInput>) => void;
   setArchived: (id: string, archived: boolean) => void;
+  /** Records the last month that has an interest entry. */
+  setInterestPostedThrough: (id: string, month: string) => void;
   /** Deletes the account AND every transaction that references it. Its subscriptions are paused. */
   deleteAccount: (id: string) => void;
   /** Moves an account one slot up (-1) or down (+1) among accounts with the same archived state. */
@@ -33,6 +42,20 @@ interface AccountsState {
 function cleanLast4(v: string | undefined): string | undefined {
   const digits = (v ?? '').replace(/\D/g, '').slice(-4);
   return digits.length > 0 ? digits : undefined;
+}
+
+function cleanRate(rate: number): number {
+  return Number.isFinite(rate) ? Math.min(100, Math.max(0, Math.round(rate * 1000) / 1000)) : 0;
+}
+
+/** Keeps the tracking start and progress when only the rate or tax setting changes. */
+function nextInterest(current: AccountInterest | undefined, input: InterestInput): AccountInterest {
+  return {
+    rate: cleanRate(input.rate),
+    taxWithheld: input.taxWithheld,
+    since: current?.since ?? nowISO(),
+    ...(current?.postedThrough ? { postedThrough: current.postedThrough } : null),
+  };
 }
 
 /** Accounts sorted by manual order. */
@@ -61,6 +84,7 @@ export const useAccountsStore = create<AccountsState>()(
           ...(last4 ? { last4 } : null),
           ...(input.customProviderName ? { customProviderName: input.customProviderName.trim() } : null),
           ...(input.customGradient ? { customGradient: input.customGradient } : null),
+          ...(input.interest ? { interest: nextInterest(undefined, input.interest) } : null),
         };
         set((s) => ({ accounts: [...s.accounts, account] }));
         return account;
@@ -70,7 +94,10 @@ export const useAccountsStore = create<AccountsState>()(
         set((s) => ({
           accounts: s.accounts.map((a) => {
             if (a.id !== id) return a;
-            const next: Account = { ...a, ...patch };
+            const { interest, ...rest } = patch;
+            const next: Account = { ...a, ...rest };
+            if (interest === null) delete next.interest;
+            else if (interest) next.interest = nextInterest(a.interest, interest);
             if (patch.name !== undefined) next.name = patch.name.trim() || a.name;
             if (patch.startingBalance !== undefined) next.startingBalance = Math.round(patch.startingBalance);
             if ('last4' in patch) {
@@ -86,6 +113,15 @@ export const useAccountsStore = create<AccountsState>()(
         set((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, archived } : a)) }));
         if (archived) clearAccountReferences(id);
       },
+
+      setInterestPostedThrough: (id, month) =>
+        set((s) => ({
+          accounts: s.accounts.map((a) =>
+            a.id === id && a.interest && (a.interest.postedThrough ?? '') < month
+              ? { ...a, interest: { ...a.interest, postedThrough: month } }
+              : a,
+          ),
+        })),
 
       deleteAccount: (id) => {
         useTransactionsStore.getState().removeByAccount(id);

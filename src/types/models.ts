@@ -23,6 +23,19 @@ export interface Account {
   customProviderName?: string;
   /** Only for providerId === 'custom': two gradient stops. */
   customGradient?: [string, string];
+  /** Set when the account earns interest (savings, digital banks, e-wallet savings). */
+  interest?: AccountInterest;
+}
+
+export interface AccountInterest {
+  /** Yearly rate in percent, e.g. 3.5. Only used for estimates. */
+  rate: number;
+  /** Whether tax is withheld before it's credited (20% final tax in the Philippines). */
+  taxWithheld: boolean;
+  /** When tracking started (ISO). The first month's estimate counts from this day. */
+  since: string;
+  /** Last month ('yyyy-MM') that already has an interest entry, estimated or actual. */
+  postedThrough?: string;
 }
 
 export type TransactionType = 'expense' | 'income' | 'transfer';
@@ -50,6 +63,10 @@ export interface Transaction {
    * currency (e.g. 2000 = $20.00). `amount` is what the card was charged in the app currency.
    */
   subscriptionPrice?: number;
+  /** Income only: the month ('yyyy-MM') this interest entry covers. */
+  interestMonth?: string;
+  /** With interestMonth: an automatic estimate that hasn't been checked against the bank yet. */
+  estimated?: boolean;
   createdAt: string;
   updatedAt: string;
 }

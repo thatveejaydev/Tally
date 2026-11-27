@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, useWindowDimensions, View
 import { router } from 'expo-router';
 import Animated, { FadeInRight, FadeOutLeft, LayoutAnimationConfig } from 'react-native-reanimated';
 import { AccountCard } from '../../components/cards/AccountCard';
-import { CardDetailsForm, draftErrors, type CardDraft } from '../../components/cards/CardDetailsForm';
+import { CardDetailsForm, draftErrors, draftInterest, type CardDraft } from '../../components/cards/CardDetailsForm';
 import { StickyFooter } from '../../components/StickyFooter';
 import { AppText } from '../../components/ui/AppText';
 import { Button } from '../../components/ui/Button';
@@ -17,6 +17,7 @@ import { spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { parseToCentavos } from '../../lib/money';
+import { ensureReminderPermission } from '../../lib/reminders';
 import { useAccountsStore } from '../../store/accountsStore';
 import { useUIStore } from '../../store/uiStore';
 import { DURATION, EASE_OUT, FADE_IN } from '../../constants/motion';
@@ -31,6 +32,9 @@ function draftFor(p: Provider): CardDraft {
     last4: '',
     customProviderName: '',
     customGradient: CUSTOM_GRADIENTS[1]!,
+    interestOn: false,
+    interestRate: '',
+    interestTaxed: true,
   };
 }
 
@@ -55,7 +59,9 @@ export default function NewCardScreen() {
       startingBalance: parseToCentavos(draft.startingBalance) ?? 0,
       last4: draft.last4,
       ...(isCustom ? { customProviderName: draft.customProviderName, customGradient: draft.customGradient } : null),
+      interest: draftInterest(draft),
     });
+    if (account.interest) void ensureReminderPermission();
     haptic.success();
     useUIStore.getState().showToast({ message: `${account.name} added`, tone: 'success' });
     router.back();

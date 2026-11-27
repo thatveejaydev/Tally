@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { HIT_TARGET, spacing } from '../../constants/theme';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
+import { monthLabel } from '../../lib/interest';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { formatTime } from '../../lib/dates';
 import { useAccountsStore } from '../../store/accountsStore';
@@ -36,7 +37,11 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
     subtitle = `${from?.name ?? 'Deleted'} → ${to?.name ?? 'Deleted'}`;
   } else {
     title = category?.name ?? 'Uncategorized';
-    subtitle = tx.note?.trim() ? tx.note.trim() : (from?.name ?? 'Deleted account');
+    subtitle = tx.note?.trim()
+      ? tx.note.trim()
+      : tx.interestMonth
+        ? `${tx.estimated ? 'Estimate · ' : ''}${monthLabel(tx.interestMonth)}`
+        : (from?.name ?? 'Deleted account');
   }
 
   let amountText: string;
@@ -52,7 +57,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
     amountText = `−${money(tx.amount)}`;
     amountColor = colors.expense;
   } else {
-    amountText = `+${money(tx.amount)}`;
+    amountText = `${tx.estimated ? '≈ ' : ''}+${money(tx.amount)}`;
     amountColor = colors.income;
   }
 

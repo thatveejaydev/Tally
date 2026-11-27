@@ -4,11 +4,13 @@ import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID, getProvider, KIND_OPTIONS } from 
 import { radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
+import { canEarnInterest } from '../../lib/interest';
 import { parseToCentavos } from '../../lib/money';
 import type { AccountKind } from '../../types/models';
 import { AmountInput } from '../AmountInput';
 import { AppText } from '../ui/AppText';
 import { Chip } from '../ui/Chip';
+import { ListRow } from '../ui/ListGroup';
 import { PressableScale } from '../ui/PressableScale';
 import { TextField } from '../ui/TextField';
 import { AccountCard } from './AccountCard';
@@ -24,14 +26,38 @@ export interface CardDraft {
   last4: string;
   customProviderName: string;
   customGradient: [string, string];
+  /** Interest tracking (not offered for cash or credit cards). */
+  interestOn: boolean;
+  /** Raw rate input, percent per year. */
+  interestRate: string;
+  interestTaxed: boolean;
 }
 
-export function draftErrors(d: CardDraft): { name?: string; startingBalance?: string; last4?: string; customProviderName?: string } {
+/** Parses "3.5" / "3.5%" to 3.5; null when it isn't a usable rate. */
+export function parseRate(v: string): number | null {
+  const n = Number(v.replace('%', '').replace(',', '.').trim());
+  return v.trim() !== '' && Number.isFinite(n) && n > 0 && n <= 100 ? n : null;
+}
+
+/** The interest settings to save for a draft (null = off). */
+export function draftInterest(d: CardDraft): { rate: number; taxWithheld: boolean } | null {
+  const rate = parseRate(d.interestRate);
+  return d.interestOn && canEarnInterest(d.kind) && rate !== null ? { rate, taxWithheld: d.interestTaxed } : null;
+}
+
+export function draftErrors(d: CardDraft): {
+  name?: string;
+  startingBalance?: string;
+  last4?: string;
+  customProviderName?: string;
+  interestRate?: string;
+} {
   const e: ReturnType<typeof draftErrors> = {};
   if (d.name.trim() === '') e.name = 'Give this card a nickname.';
   if (d.startingBalance !== '' && parseToCentavos(d.startingBalance) === null) e.startingBalance = 'Enter a valid amount.';
   if (d.last4 !== '' && !/^\d{4}$/.test(d.last4)) e.last4 = 'Use exactly 4 digits, or leave it blank.';
   if (d.providerId === CUSTOM_PROVIDER_ID && d.customProviderName.trim() === '') e.customProviderName = 'Enter the bank or brand name.';
+  if (d.interestOn && canEarnInterest(d.kind) && parseRate(d.interestRate) === null) e.interestRate = 'Enter the yearly rate, e.g. 3.5.';
   return e;
 }
 
@@ -165,6 +191,45 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
             helper="Display only. Never enter your full card number."
           />
         ) : null}
+
+        {canEarnInterest(draft.kind) ? (
+          <View style={styles.block}>
+            <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <ListRow
+                icon="trending-up"
+                label="Earns interest"
+                hint="Tally adds an estimate at the end of each month and reminds you to check it."
+                switchValue={draft.interestOn}
+                onSwitchChange={(v) => onChange({ interestOn: v })}
+              />
+              {draft.interestOn ? (
+                <>
+                  <View style={[styles.sep, { backgroundColor: colors.separator }]} />
+                  <View style={styles.inner}>
+                    <TextField
+                      label="Interest rate (% per year)"
+                      value={draft.interestRate}
+                      onChangeText={(t) => onChange({ interestRate: t.replace(/[^0-9.,]/g, '').slice(0, 6) })}
+                      placeholder="e.g. 3.5"
+                      keyboardType="decimal-pad"
+                      inputMode="decimal"
+                      error={errors.interestRate}
+                      helper="Only used for the estimate. Your bank app has the real amount."
+                    />
+                  </View>
+                  <View style={[styles.sep, { backgroundColor: colors.separator }]} />
+                  <ListRow
+                    icon="receipt-outline"
+                    label="20% tax withheld"
+                    hint="Banks in the Philippines deduct this before crediting interest."
+                    switchValue={draft.interestTaxed}
+                    onSwitchChange={(v) => onChange({ interestTaxed: v })}
+                  />
+                </>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
       </View>
     </ScrollView>
   );
@@ -177,6 +242,9 @@ const styles = StyleSheet.create({
   block: { gap: spacing.sm },
   label: { marginLeft: spacing.xs },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  sep: { height: StyleSheet.hairlineWidth, marginLeft: 56 },
+  inner: { padding: spacing.lg },
   swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   swatch: { width: 48, height: 48, borderRadius: radius.pill, borderWidth: 2.5, padding: 3 },
   swatchInner: { flex: 1, borderRadius: radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },

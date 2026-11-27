@@ -17,6 +17,10 @@ export interface TransactionInput {
   subscriptionId?: string;
   /** With subscriptionId: the price of this charge in the subscription's currency. */
   subscriptionPrice?: number;
+  /** Income only: interest month ('yyyy-MM'). */
+  interestMonth?: string;
+  /** Income only: an automatic interest estimate. */
+  estimated?: boolean;
 }
 
 interface TransactionsState {
@@ -27,6 +31,8 @@ interface TransactionsState {
   /** Re-inserts a previously removed transaction (Undo). */
   restoreTransaction: (tx: Transaction) => void;
   removeByAccount: (accountId: string) => void;
+  /** Adds, changes and removes several transactions in one update (interest reconciling). */
+  applyBatch: (batch: { add?: TransactionInput[]; update?: { id: string; patch: Partial<TransactionInput> }[]; remove?: string[] }) => void;
   reassignCategory: (fromCategoryId: string, toCategoryId: string) => void;
   replaceAll: (transactions: Transaction[]) => void;
 }
@@ -56,6 +62,8 @@ export function normalizeTransactionInput(input: TransactionInput): TransactionI
     ...(input.type === 'expense' && input.subscriptionId && input.subscriptionPrice !== undefined
       ? { subscriptionPrice: Math.abs(Math.round(input.subscriptionPrice)) }
       : null),
+    ...(input.type === 'income' && input.interestMonth ? { interestMonth: input.interestMonth } : null),
+    ...(input.type === 'income' && input.interestMonth && input.estimated ? { estimated: true } : null),
   };
 }
 
@@ -81,8 +89,14 @@ export const useTransactionsStore = create<TransactionsState>()(
           transactions: s.transactions.map((t) =>
             t.id === id
               ? {
-                  // The edit form doesn't know about subscriptions; keep the link while it's still an expense.
-                  ...normalizeTransactionInput({ subscriptionId: t.subscriptionId, subscriptionPrice: t.subscriptionPrice, ...input }),
+                  // The edit form doesn't know about subscriptions or interest; keep those links while the
+                  // type still fits. Editing an interest estimate by hand makes it an actual amount.
+                  ...normalizeTransactionInput({
+                    subscriptionId: t.subscriptionId,
+                    subscriptionPrice: t.subscriptionPrice,
+                    interestMonth: t.interestMonth,
+                    ...input,
+                  }),
                   id,
                   createdAt: t.createdAt,
                   updatedAt: nowISO(),
@@ -118,6 +132,23 @@ export const useTransactionsStore = create<TransactionsState>()(
             t.categoryId === fromCategoryId ? { ...t, categoryId: toCategoryId, updatedAt: nowISO() } : t,
           ),
         })),
+
+      applyBatch: ({ add = [], update = [], remove = [] }) =>
+        set((s) => {
+          const ts = nowISO();
+          const patches = new Map(update.map((u) => [u.id, u.patch]));
+          const gone = new Set(remove);
+          const next = s.transactions
+            .filter((t) => !gone.has(t.id))
+            .map((t) => {
+              const patch = patches.get(t.id);
+              if (!patch) return t;
+              const merged = { ...t, ...patch };
+              return { ...normalizeTransactionInput(merged), id: t.id, createdAt: t.createdAt, updatedAt: ts };
+            });
+          for (const input of add) next.push({ ...normalizeTransactionInput(input), id: newId(), createdAt: ts, updatedAt: ts });
+          return { transactions: next };
+        }),
 
       replaceAll: (transactions) => set({ transactions }),
     }),

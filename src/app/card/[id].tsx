@@ -3,7 +3,7 @@ import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, useWindowDimension
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { AccountCard } from '../../components/cards/AccountCard';
-import { CardDetailsForm, draftErrors, type CardDraft } from '../../components/cards/CardDetailsForm';
+import { CardDetailsForm, draftErrors, draftInterest, type CardDraft } from '../../components/cards/CardDetailsForm';
 import { StickyFooter } from '../../components/StickyFooter';
 import { SubscriptionRow } from '../../components/subscriptions/SubscriptionRow';
 import { GroupedTransactions } from '../../components/transactions/GroupedTransactions';
@@ -22,7 +22,9 @@ import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { haptic } from '../../lib/haptics';
+import { monthProjection } from '../../lib/interest';
 import { centavosToInput, parseToCentavos } from '../../lib/money';
+import { ensureReminderPermission } from '../../lib/reminders';
 import { inRange, monthRange } from '../../lib/selectors';
 import { useAccountsStore } from '../../store/accountsStore';
 import { subscriptionsUsingAccount, useSubscriptionsStore } from '../../store/subscriptionsStore';
@@ -168,7 +170,26 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
             <Stat label="Starting balance" value={money(account.startingBalance)} />
             <Stat label="Type" value={`${provider.group === 'custom' ? account.customProviderName ?? 'Custom' : provider.displayName} · ${KIND_LABELS[account.kind]}`} />
           </View>
+          {account.interest ? (
+            <>
+              <View style={[styles.statDivider, { backgroundColor: colors.separator }]} />
+              <View style={styles.statRow}>
+                <Stat label="Interest rate" value={`${account.interest.rate}% a year${account.interest.taxWithheld ? ', taxed' : ''}`} />
+                <Stat label="Interest this month" value={`≈ +${money(monthProjection(balance, account.interest))}`} tone="income" />
+              </View>
+            </>
+          ) : null}
         </View>
+
+        {!account.archived ? (
+          <Button
+            label="Update balance"
+            icon="refresh"
+            variant="secondary"
+            onPress={() => router.push({ pathname: '/card/balance', params: { id: account.id } })}
+            style={styles.updateBtn}
+          />
+        ) : null}
 
         <View style={styles.actions}>
           <Action
@@ -262,6 +283,9 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
     last4: account.last4 ?? '',
     customProviderName: account.customProviderName ?? '',
     customGradient: account.customGradient ?? CUSTOM_GRADIENTS[1]!,
+    interestOn: account.interest !== undefined,
+    interestRate: account.interest ? String(account.interest.rate) : '',
+    interestTaxed: account.interest?.taxWithheld ?? true,
   }));
 
   const save = () => {
@@ -278,7 +302,9 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
       kind: draft.kind,
       last4: draft.last4,
       ...(isCustom ? { customProviderName: draft.customProviderName, customGradient: draft.customGradient } : null),
+      interest: draftInterest(draft),
     });
+    if (draftInterest(draft) && !account.interest) void ensureReminderPermission();
     haptic.success();
     useUIStore.getState().showToast({ message: 'Card updated', tone: 'success' });
     onDone();
@@ -305,6 +331,7 @@ const styles = StyleSheet.create({
   stat: { flex: 1, gap: 2 },
   statDivider: { height: StyleSheet.hairlineWidth },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
+  updateBtn: { marginTop: spacing.md },
   action: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xs, minHeight: 68, borderRadius: radius.lg },
   sectionTitle: { marginTop: spacing.xxl, marginBottom: spacing.xs },
   subGroup: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', marginTop: spacing.sm },

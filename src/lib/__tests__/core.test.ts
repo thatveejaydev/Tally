@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeBalances, computeTotalBalance, transactionEffectOnAccount } from '../balance.ts';
+import { balanceAt, interestFor, monthProjection, pendingEstimates, periodsDue, planInterestTotal, planInterestUpdate } from '../interest.ts';
 import { parseToCentavos, sanitizeAmountInput, centavosToInput, formatCentavosPlain } from '../money.ts';
 import {
   chargeDate,
@@ -324,4 +325,62 @@ test('payment history: trend, and price change vs. exchange rate', () => {
   const many = [1, 2, 3, 4, 5, 6, 7, 8].map((m) => pay(m, 100000 + m, 2000));
   assert.equal(paymentHistory(usd, many, 'PHP').points[0]!.amount, 100003);
   assert.equal(paymentHistory(usd, [pay(12, 1000, 2000)], 'PHP').lastChange, null);
+});
+
+// ───────────────────────── Interest ─────────────────────────
+
+test('interestFor: yearly rate pro-rated by days, after 20% tax', () => {
+  // ₱100,000 at 4% for 30 days = ₱328.77 gross, ₱263.01 after tax.
+  assert.equal(interestFor(10_000_000, { rate: 4, taxWithheld: false }, 30), 32877);
+  assert.equal(interestFor(10_000_000, { rate: 4, taxWithheld: true }, 30), 26301);
+  assert.equal(interestFor(-500, { rate: 4, taxWithheld: true }, 30), 0);
+  assert.equal(interestFor(10_000_000, { rate: 0, taxWithheld: true }, 30), 0);
+});
+
+test('periodsDue: first month counts from the start day; current month only on its last day', () => {
+  const interest = { rate: 4, taxWithheld: true, since: new Date(2026, 9, 21, 15).toISOString() };
+  // Oct 21 → Oct 31 = 11 days; Nov isn't due until Nov 30.
+  const p1 = periodsDue(interest, new Date(2026, 10, 15, 10));
+  assert.deepEqual(p1.map((p) => [p.month, p.days]), [['2026-10', 11]]);
+  const p2 = periodsDue(interest, new Date(2026, 10, 30, 8));
+  assert.deepEqual(p2.map((p) => [p.month, p.days]), [['2026-10', 11], ['2026-11', 30]]);
+  assert.equal(p2[1]!.postAt.getDate(), 30);
+  // Already posted through October: only November.
+  assert.deepEqual(periodsDue({ ...interest, postedThrough: '2026-10' }, new Date(2026, 10, 30, 8)).map((p) => p.month), ['2026-11']);
+  assert.deepEqual(periodsDue({ ...interest, postedThrough: '2026-11' }, new Date(2026, 10, 30, 8)), []);
+});
+
+test('monthProjection: whole current month at the current balance', () => {
+  const interest = { rate: 4, taxWithheld: false, since: new Date(2026, 0, 1).toISOString() };
+  assert.equal(monthProjection(10_000_000, interest, new Date(2026, 10, 10)), 32877); // November: 30 days
+});
+
+test('planInterestUpdate: positive difference tops up the latest estimate', () => {
+  const plan = planInterestUpdate(218, [{ id: 'a', amount: 4000 }]);
+  assert.deepEqual(plan, { update: [{ id: 'a', amount: 4218 }], remove: [], addInterest: 0, adjustment: 0 });
+  assert.equal(planInterestTotal(plan), 4218);
+});
+
+test('planInterestUpdate: no estimates → new interest entry', () => {
+  assert.deepEqual(planInterestUpdate(500, []), { update: [], remove: [], addInterest: 500, adjustment: 0 });
+});
+
+test('planInterestUpdate: negative difference eats estimates newest first, rest is an adjustment', () => {
+  const est = [{ id: 'oct', amount: 3000 }, { id: 'nov', amount: 4000 }];
+  assert.deepEqual(planInterestUpdate(-1000, est), { update: [{ id: 'oct', amount: 3000 }, { id: 'nov', amount: 3000 }], remove: [], addInterest: 0, adjustment: 0 });
+  assert.deepEqual(planInterestUpdate(-9000, est), { update: [], remove: ['oct', 'nov'], addInterest: 0, adjustment: -2000 });
+  // Zero difference confirms the estimates as they are.
+  assert.deepEqual(planInterestUpdate(0, est).update, [{ id: 'oct', amount: 3000 }, { id: 'nov', amount: 4000 }]);
+});
+
+test('balanceAt and pendingEstimates', () => {
+  const acc = { id: 'm', providerId: 'maribank', name: 'MariBank', kind: 'savings' as const, startingBalance: 1000, currency: 'PHP', order: 0, archived: false, createdAt: '2026-01-01T00:00:00.000Z' };
+  const base = { createdAt: 'x', updatedAt: 'x' };
+  const txs = [
+    { ...base, id: '1', type: 'income' as const, amount: 500, accountId: 'm', date: '2026-11-10T00:00:00.000Z' },
+    { ...base, id: '2', type: 'income' as const, amount: 40, accountId: 'm', date: '2026-11-30T04:00:00.000Z', interestMonth: '2026-11', estimated: true },
+    { ...base, id: '3', type: 'income' as const, amount: 30, accountId: 'm', date: '2026-10-31T04:00:00.000Z', interestMonth: '2026-10' },
+  ];
+  assert.equal(balanceAt(acc, txs, new Date('2026-11-15T00:00:00.000Z')), 1530);
+  assert.deepEqual(pendingEstimates(txs, 'm').map((t) => t.id), ['2']);
 });

@@ -24,6 +24,7 @@ import type { Account } from '../../types/models';
 import { FADE_IN, enterUp } from '../../constants/motion';
 import { BackupReminder } from '../../components/BackupReminder';
 import { UpcomingSubscriptions } from '../../components/subscriptions/UpcomingSubscriptions';
+import { InterestNudge } from '../../components/cards/InterestNudge';
 
 const RECENT_LIMIT = 20;
 
@@ -117,6 +118,8 @@ export default function OverviewScreen() {
         <AppText variant="caption" tone="subtle" style={styles.monthNote}>
           This month · transfer fees count as expenses
         </AppText>
+
+        <InterestNudge />
 
         <UpcomingSubscriptions />
 

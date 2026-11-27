@@ -182,7 +182,14 @@ function validAccount(v: unknown): v is Account {
     isStr(v.createdAt) &&
     optStr(v.customProviderName) &&
     (v.customGradient === undefined ||
-      (Array.isArray(v.customGradient) && v.customGradient.length === 2 && v.customGradient.every(isStr)))
+      (Array.isArray(v.customGradient) && v.customGradient.length === 2 && v.customGradient.every(isStr))) &&
+    (v.interest === undefined ||
+      (isObj(v.interest) &&
+        typeof v.interest.rate === 'number' &&
+        v.interest.rate >= 0 &&
+        typeof v.interest.taxWithheld === 'boolean' &&
+        isStr(v.interest.since) &&
+        optStr(v.interest.postedThrough)))
   );
 }
 
@@ -203,6 +210,8 @@ function validTransaction(v: unknown): v is Transaction {
     optStr(v.note) &&
     optStr(v.subscriptionId) &&
     (v.subscriptionPrice === undefined || (isInt(v.subscriptionPrice) && v.subscriptionPrice >= 0)) &&
+    optStr(v.interestMonth) &&
+    (v.estimated === undefined || typeof v.estimated === 'boolean') &&
     isStr(v.createdAt) &&
     isStr(v.updatedAt) &&
     (v.type !== 'transfer' || (isStr(v.toAccountId) && v.toAccountId !== v.accountId))
