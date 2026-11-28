@@ -118,9 +118,12 @@ function Detail({ sub }: { sub: Subscription }) {
     );
   };
 
+  // relativeDay() falls back to a plain date ("Dec 17") past a week; don't repeat the date then.
+  const relative = relativeDay(next, today);
+  const relativeIsDate = relative === format(next, 'MMM d') || relative === format(next, 'MMM d, yyyy');
   const statusLine =
     sub.status === 'active'
-      ? `${format(next, 'EEE, MMM d, yyyy')} · ${relativeDay(next, today)}`
+      ? `${format(next, 'EEE, MMM d, yyyy')}${relativeIsDate ? '' : ` · ${relative}`}`
       : sub.status === 'paused'
         ? 'Paused, no charges or reminders'
         : 'Cancelled';

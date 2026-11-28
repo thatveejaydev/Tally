@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeBalances, computeTotalBalance, transactionEffectOnAccount } from '../balance.ts';
-import { balanceAt, interestFor, isAdjustmentCategory, migrateLegacyAdjustment, monthProjection, pendingEstimates, periodsDue, planInterestTotal, planInterestUpdate } from '../interest.ts';
+import { balanceAt, interestFor, interestReminderDue, interestReminderTimes, interestScheduleOf, isAdjustmentCategory, lastInterestReminder, type InterestSchedule, migrateLegacyAdjustment, monthProjection, pendingEstimates, periodsDue, planInterestTotal, planInterestUpdate } from '../interest.ts';
 import { parseToCentavos, sanitizeAmountInput, centavosToInput, formatCentavosPlain } from '../money.ts';
 import {
   chargeDate,
@@ -13,6 +13,7 @@ import {
   firstIndexOnOrAfter,
   monthlyCost,
   pendingCount,
+  remindedCharges,
   impliedMarkup,
   monthForecast,
   paymentHistory,
@@ -201,6 +202,34 @@ test('reminders: day-of + lead time, future only, none when off', () => {
   assert.equal(late.length, 0);
 });
 
+test('bell lists a renewal only once its phone reminder has fired', () => {
+  const s = sub({ anchorDate: day(2026, 12, 5).toISOString(), remindDaysBefore: 3 });
+  const ids = (now: Date, x = s) => remindedCharges([x], now).map((u) => [u.daysAway, u.trial]);
+  assert.deepEqual(ids(day(2026, 12, 1)), []); // 4 days out, reminder is 3 days before
+  assert.deepEqual(ids(day(2026, 12, 2)), [[3, false]]);
+  assert.deepEqual(ids(day(2026, 12, 2), { ...s, remindersEnabled: false }), []);
+  assert.deepEqual(ids(day(2026, 12, 2), { ...s, remindDaysBefore: 0 }), []);
+  // Trial ending: from the day before.
+  const end = day(2026, 12, 10);
+  const t = sub({ anchorDate: end.toISOString(), trialEndsAt: end.toISOString(), remindDaysBefore: 0 });
+  assert.deepEqual(ids(day(2026, 12, 8), t), []);
+  assert.deepEqual(ids(day(2026, 12, 9), t), [[1, true]]);
+});
+
+test('backup reminder: 5th transaction, 14 days after export, snooze', async () => {
+  const { backupDueFrom, backupNotifyAt } = await import('../backupReminder.ts');
+  const created = ['2026-11-01T10:00:00.000Z', '2026-11-02T10:00:00.000Z', '2026-11-03T10:00:00.000Z', '2026-11-04T10:00:00.000Z'];
+  assert.equal(backupDueFrom(null, null, created), null);
+  const five = [...created, '2026-11-05T10:00:00.000Z'];
+  assert.equal(backupDueFrom(null, null, five)?.toISOString(), '2026-11-05T10:00:00.000Z');
+  const exported = new Date(2026, 10, 10, 15).toISOString();
+  assert.equal(backupDueFrom(exported, null, five)?.getTime(), new Date(2026, 10, 24).getTime());
+  const snooze = new Date(2026, 10, 28, 8).toISOString();
+  assert.equal(backupDueFrom(exported, snooze, five)?.toISOString(), snooze);
+  assert.equal(backupNotifyAt(new Date(2026, 10, 28, 8), 9).getTime(), new Date(2026, 10, 28, 9).getTime());
+  assert.equal(backupNotifyAt(new Date(2026, 10, 28, 10), 9).getTime(), new Date(2026, 10, 29, 9).getTime());
+});
+
 test('trial reminder fires the day before the trial ends', () => {
   const end = day(2026, 12, 10);
   const s = sub({ anchorDate: end.toISOString(), trialEndsAt: end.toISOString(), remindDaysBefore: 1 });
@@ -329,6 +358,45 @@ test('payment history: trend, and price change vs. exchange rate', () => {
 });
 
 // ───────────────────────── Interest ─────────────────────────
+
+test('interest reminders: weekly on the chosen day, monthly last day or 1st, at the chosen time', () => {
+  const at = (d: Date) => [d.getMonth() + 1, d.getDate(), d.getDay(), d.getHours(), d.getMinutes()];
+  const sch = (p: Partial<InterestSchedule>): InterestSchedule => ({ freq: 'weekly', weekday: 6, monthDay: 'last', minutes: 540, ...p });
+  const fri = new Date(2026, 10, 27, 10); // Fri Nov 27, 2026, 10:00
+  assert.deepEqual(interestReminderTimes(sch({}), fri, 2).map(at), [[11, 28, 6, 9, 0], [12, 5, 6, 9, 0]]);
+  assert.deepEqual(interestReminderTimes(sch({ weekday: 3, minutes: 20 * 60 + 30 }), fri, 1).map(at), [[12, 2, 3, 20, 30]]);
+  // Same day: later today still counts, earlier today rolls to next week.
+  assert.deepEqual(interestReminderTimes(sch({ weekday: 5, minutes: 11 * 60 }), fri, 1).map(at), [[11, 27, 5, 11, 0]]);
+  assert.deepEqual(interestReminderTimes(sch({ weekday: 5, minutes: 8 * 60 }), fri, 1).map(at), [[12, 4, 5, 8, 0]]);
+  // Monthly last day: 30, 31 and 28-day months. 1st: the following months.
+  const md = (x: number[]) => [x[0], x[1]];
+  assert.deepEqual(interestReminderTimes(sch({ freq: 'monthly' }), fri, 4).map(at).map(md), [[11, 30], [12, 31], [1, 31], [2, 28]]);
+  assert.deepEqual(interestReminderTimes(sch({ freq: 'monthly', monthDay: 'first' }), fri, 2).map(at).map(md), [[12, 1], [1, 1]]);
+  assert.deepEqual(interestReminderTimes(sch({ freq: 'off' }), fri, 4), []);
+
+  assert.deepEqual(at(lastInterestReminder(sch({}), fri)!), [11, 21, 6, 9, 0]);
+  assert.deepEqual(at(lastInterestReminder(sch({ freq: 'monthly' }), fri)!), [10, 31, 6, 9, 0]);
+  assert.deepEqual(at(lastInterestReminder(sch({ freq: 'monthly', monthDay: 'first' }), fri)!), [11, 1, 0, 9, 0]);
+  assert.equal(lastInterestReminder(sch({ freq: 'off' }), fri), null);
+});
+
+test('interest reminder is due until the balance is checked', () => {
+  const sch = (p: Partial<InterestSchedule>): InterestSchedule => ({ freq: 'monthly', weekday: 6, monthDay: 'last', minutes: 540, ...p });
+  const since = new Date(2026, 9, 1).toISOString();
+  const now = new Date(2026, 10, 27, 10);
+  assert.equal(interestReminderDue({ since }, sch({}), now), true); // Oct 31 passed
+  assert.equal(interestReminderDue({ since, checkedAt: new Date(2026, 10, 2).toISOString() }, sch({}), now), false);
+  assert.equal(interestReminderDue({ since, checkedAt: new Date(2026, 10, 20).toISOString() }, sch({ freq: 'weekly' }), now), true); // Sat Nov 21
+  assert.equal(interestReminderDue({ since, checkedAt: new Date(2026, 10, 22).toISOString() }, sch({ freq: 'weekly' }), now), false);
+  assert.equal(interestReminderDue({ since }, sch({ freq: 'off' }), now), false);
+  assert.equal(interestReminderDue({ since: new Date(2026, 10, 25).toISOString() }, sch({ freq: 'weekly' }), now), false);
+});
+
+test('interestScheduleOf clamps bad values', () => {
+  const s = interestScheduleOf({ interestReminder: 'weekly', interestReminderWeekday: 9, interestReminderMonthDay: 'last', interestReminderMinutes: 5000 });
+  assert.equal(s.weekday, 2);
+  assert.equal(s.minutes, 1439);
+});
 
 test('interestFor: yearly rate pro-rated by days', () => {
   // ₱100,000 at 4% for 30 days = ₱328.77.

@@ -6,9 +6,11 @@ import {
   nextChargeDate,
   subscriptionCurrency,
   toHome,
+  remindedCharges,
   upcomingCharges,
   type FxSnapshot,
   type DueCharge,
+  type RemindedCharge,
   type UpcomingCharge,
 } from '../lib/subscriptions';
 import { useFxStore } from '../store/fxStore';
@@ -68,6 +70,13 @@ export function useUpcomingCharges(days: number): UpcomingCharge[] {
   const subs = useSubscriptionsStore((s) => s.subscriptions);
   const today = useToday();
   return useMemo(() => upcomingCharges(subs, days, today), [subs, days, today]);
+}
+
+/** Upcoming charges whose phone reminder has already gone off (what the bell lists). */
+export function useRemindedCharges(): RemindedCharge[] {
+  const subs = useSubscriptionsStore((s) => s.subscriptions);
+  const today = useToday();
+  return useMemo(() => remindedCharges(subs, today), [subs, today]);
 }
 
 /** Formats an amount in a subscription's own currency (e.g. "$15.49" for a USD plan). */

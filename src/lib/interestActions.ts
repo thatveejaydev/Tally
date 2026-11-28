@@ -81,6 +81,9 @@ export function updateAccountBalance(account: Account, actual: number, mode: Bal
     note: ADJUSTMENT_NOTE,
   });
 
+  // Either way the balance now matches the bank, which clears the interest reminder.
+  if (account.interest) useAccountsStore.getState().setInterestCheckedAt(account.id, date);
+
   if (mode === 'adjustment') {
     if (diff !== 0) store.applyBatch({ add: [adjustmentInput(diff)] });
     return { interest: 0, adjustment: diff };

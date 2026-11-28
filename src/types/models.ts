@@ -34,6 +34,8 @@ export interface AccountInterest {
   since: string;
   /** Last month ('yyyy-MM') that already has an interest entry, estimated or actual. */
   postedThrough?: string;
+  /** Last time the balance was matched against the bank app (ISO). Clears the interest reminder. */
+  checkedAt?: string;
 }
 
 export type TransactionType = 'expense' | 'income' | 'transfer';
@@ -129,6 +131,10 @@ export interface Category {
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
+/** How often to remind the user to check interest-earning accounts against the bank. */
+export type InterestReminder = 'off' | 'weekly' | 'monthly';
+/** Monthly interest reminder: on the last day of the month, or the 1st of the next. */
+export type InterestReminderMonthDay = 'last' | 'first';
 export type WeekStart = 0 | 1; // 0 = Sunday, 1 = Monday
 
 export interface Settings {
@@ -143,6 +149,14 @@ export interface Settings {
   lockOnBackground: boolean;
   /** Subscriptions tab: the summary card shows "All time" instead of "Month". */
   showSubscriptionTotalPaid: boolean;
+  /** "Update your interest" reminder frequency. */
+  interestReminder: InterestReminder;
+  /** Weekly reminder day, 0 = Sunday … 6 = Saturday. */
+  interestReminderWeekday: number;
+  /** Monthly reminder day. */
+  interestReminderMonthDay: InterestReminderMonthDay;
+  /** Reminder time, minutes after midnight (540 = 9:00 AM). */
+  interestReminderMinutes: number;
 }
 
 /** Shape of a JSON backup file. */

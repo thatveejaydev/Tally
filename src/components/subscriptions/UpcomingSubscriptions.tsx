@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { FADE_IN } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
-import { useDueCharges, useSubscriptionMoney, useToday, useUpcomingCharges } from '../../hooks/useSubscriptions';
+import { useDueCharges, useRemindedCharges, useSubscriptionMoney, useToday } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
 import { relativeDay, subscriptionTitle } from '../../lib/subscriptions';
 import type { Subscription } from '../../types/models';
@@ -14,25 +14,25 @@ import { openPayment } from './DueChargeCard';
 import { SubscriptionAvatar } from './SubscriptionAvatar';
 
 const MAX_ROWS = 3;
-export const UPCOMING_WINDOW_DAYS = 7;
 
 interface Item {
   sub: Subscription;
   date: Date;
   due: boolean;
+  trial: boolean;
 }
 
-/** Overview strip: charges waiting for confirmation, then renewals in the next week. */
+/** Reminders list: charges waiting for confirmation, then renewals and trials whose reminder has gone off. */
 export function UpcomingSubscriptions() {
   const { colors } = useTheme();
   const price = useSubscriptionMoney();
   const today = useToday();
   const due = useDueCharges();
-  const upcoming = useUpcomingCharges(UPCOMING_WINDOW_DAYS);
+  const upcoming = useRemindedCharges();
 
   const items: Item[] = [
-    ...due.map((d) => ({ sub: d.subscription, date: d.date, due: true })),
-    ...upcoming.map((u) => ({ sub: u.subscription, date: u.date, due: false })),
+    ...due.map((d) => ({ sub: d.subscription, date: d.date, due: true, trial: false })),
+    ...upcoming.map((u) => ({ sub: u.subscription, date: u.date, due: false, trial: u.trial })),
   ];
   if (items.length === 0) return null;
   const hidden = items.length - MAX_ROWS;
@@ -42,7 +42,7 @@ export function UpcomingSubscriptions() {
       <View style={styles.header}>
         <Icon name="repeat" size={16} color={colors.textMuted} />
         <AppText variant="bodyStrong" style={styles.flex} accessibilityRole="header">
-          {due.length > 0 ? 'Subscriptions to confirm' : 'Renewing this week'}
+          {due.length > 0 ? 'Subscriptions to confirm' : 'Renewing soon'}
         </AppText>
         <PressableScale
           onPress={() => router.navigate('/subscriptions')}
@@ -57,7 +57,7 @@ export function UpcomingSubscriptions() {
           <Icon name="chevron-forward" size={14} color={colors.accent} />
         </PressableScale>
       </View>
-      {items.slice(0, MAX_ROWS).map(({ sub, date, due: isDue }) => {
+      {items.slice(0, MAX_ROWS).map(({ sub, date, due: isDue, trial }) => {
         const when = relativeDay(date, today);
         return (
           <Pressable
@@ -66,7 +66,7 @@ export function UpcomingSubscriptions() {
               isDue ? openPayment(sub.id) : router.push({ pathname: '/subscription/[id]', params: { id: sub.id } })
             }
             accessibilityRole="button"
-            accessibilityLabel={`${subscriptionTitle(sub)}, ${price(sub)}, ${isDue ? `due ${when}, tap to confirm` : when}`}
+            accessibilityLabel={`${subscriptionTitle(sub)}, ${price(sub)}, ${isDue ? `due ${when}, tap to confirm` : trial ? `trial ends ${when}` : when}`}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
           >
             <SubscriptionAvatar name={sub.name} size={32} />
@@ -81,7 +81,7 @@ export function UpcomingSubscriptions() {
               </View>
             ) : (
               <AppText variant="caption" tone="subtle">
-                {when}
+                {trial ? `Trial ends ${when.toLowerCase()}` : when}
               </AppText>
             )}
             <AppText variant="bodyStrong" tabular numberOfLines={1}>

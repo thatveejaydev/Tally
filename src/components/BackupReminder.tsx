@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { differenceInCalendarDays } from 'date-fns';
 import Animated from 'react-native-reanimated';
@@ -6,6 +6,7 @@ import { FADE_IN, FADE_OUT } from '../constants/motion';
 import { radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
 import { askExportDestination, exportJSONBackup } from '../lib/export';
+import { BACKUP_SNOOZE_DAYS, backupDueFrom } from '../lib/backupReminder';
 import { haptic } from '../lib/haptics';
 import { useBackupStore } from '../store/backupStore';
 import { useTransactionsStore } from '../store/transactionsStore';
@@ -14,22 +15,20 @@ import { AppText } from './ui/AppText';
 import { Button } from './ui/Button';
 import { Icon } from './ui/Icon';
 
-/** Remind once there is data worth protecting and no recent off-device backup. */
-const MIN_TRANSACTIONS = 5;
-const STALE_DAYS = 14;
-const SNOOZE_DAYS = 7;
-
 /** Whether the backup reminder should show, and how many days since the last export (null = never). */
 export function useBackupReminder(): { due: boolean; daysSince: number | null } {
-  const txCount = useTransactionsStore((s) => s.transactions.length);
+  const transactions = useTransactionsStore((s) => s.transactions);
   const lastExportAt = useBackupStore((s) => s.lastExportAt);
   const snoozedUntil = useBackupStore((s) => s.reminderSnoozedUntil);
   // Captured once per mount; the banner doesn't need to react to the clock ticking.
   const [now] = useState(() => new Date());
 
+  const dueFrom = useMemo(
+    () => backupDueFrom(lastExportAt, snoozedUntil, transactions.map((t) => t.createdAt)),
+    [lastExportAt, snoozedUntil, transactions],
+  );
   const daysSince = lastExportAt ? differenceInCalendarDays(now, new Date(lastExportAt)) : null;
-  const snoozed = snoozedUntil !== null && new Date(snoozedUntil) > now;
-  const due = txCount >= MIN_TRANSACTIONS && (daysSince === null || daysSince >= STALE_DAYS) && !snoozed;
+  const due = dueFrom !== null && now >= dueFrom;
   return { due, daysSince };
 }
 
@@ -69,7 +68,7 @@ export function BackupReminder() {
         </View>
       </View>
       <View style={styles.actions}>
-        <Button label="Later" variant="ghost" size="sm" onPress={() => useBackupStore.getState().snoozeReminder(SNOOZE_DAYS)} />
+        <Button label="Later" variant="ghost" size="sm" onPress={() => useBackupStore.getState().snoozeReminder(BACKUP_SNOOZE_DAYS)} />
         <Button label="Back up now" icon="download-outline" size="sm" loading={busy} onPress={() => void backUp()} />
       </View>
     </Animated.View>

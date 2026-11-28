@@ -80,6 +80,35 @@ export function upcomingCharges(subs: readonly Subscription[], days: number, now
   return out.sort((a, b) => a.date.getTime() - b.date.getTime());
 }
 
+export interface RemindedCharge extends UpcomingCharge {
+  /** The charge is the end of a free trial. */
+  trial: boolean;
+}
+
+/**
+ * Upcoming (not yet due) charges whose phone reminder has gone off, so the in-app list matches
+ * the notifications: from `remindDaysBefore` days ahead, or from the day before a trial ends.
+ * Nothing when the subscription's reminders are off.
+ */
+export function remindedCharges(subs: readonly Subscription[], now: Date = new Date()): RemindedCharge[] {
+  const out: RemindedCharge[] = [];
+  for (const s of subs) {
+    if (s.status !== 'active' || !s.remindersEnabled || pendingCount(s, now) > 0) continue;
+    if (isInTrial(s, now) && s.trialEndsAt) {
+      const end = new Date(s.trialEndsAt);
+      const daysAway = differenceInCalendarDays(end, now);
+      if (daysAway <= 1) {
+        out.push({ subscription: s, date: end, daysAway, trial: true });
+        continue;
+      }
+    }
+    const date = nextChargeDate(s);
+    const daysAway = differenceInCalendarDays(date, now);
+    if (daysAway >= 1 && daysAway <= s.remindDaysBefore) out.push({ subscription: s, date, daysAway, trial: false });
+  }
+  return out.sort((a, b) => a.date.getTime() - b.date.getTime());
+}
+
 /** Average cost per month, in centavos (yearly ÷ 12, weekly × 52 ÷ 12…). */
 export function monthlyCost(sub: Pick<Subscription, 'amount' | 'cycle' | 'interval'>): number {
   const interval = Math.max(1, Math.round(sub.interval));

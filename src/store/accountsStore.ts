@@ -31,6 +31,8 @@ interface AccountsState {
   setArchived: (id: string, archived: boolean) => void;
   /** Records the last month that has an interest entry. */
   setInterestPostedThrough: (id: string, month: string) => void;
+  /** Records that the balance was just matched against the bank (clears the interest reminder). */
+  setInterestCheckedAt: (id: string, at: string) => void;
   /** Deletes the account AND every transaction that references it. Its subscriptions are paused. */
   deleteAccount: (id: string) => void;
   /** Moves an account one slot up (-1) or down (+1) among accounts with the same archived state. */
@@ -119,6 +121,11 @@ export const useAccountsStore = create<AccountsState>()(
               ? { ...a, interest: { ...a.interest, postedThrough: month } }
               : a,
           ),
+        })),
+
+      setInterestCheckedAt: (id, at) =>
+        set((s) => ({
+          accounts: s.accounts.map((a) => (a.id === id && a.interest ? { ...a, interest: { ...a.interest, checkedAt: at } } : a)),
         })),
 
       deleteAccount: (id) => {

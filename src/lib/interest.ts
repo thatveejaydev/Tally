@@ -6,17 +6,95 @@
  * are corrected to the actual amount (see planInterestUpdate). Money is in centavos.
  */
 import {
+  addDays,
   addMonths,
   differenceInCalendarDays,
   endOfMonth,
   format,
+  getDay,
   isAfter,
   parseISO,
   setHours,
+  setMinutes,
   startOfDay,
   startOfMonth,
 } from 'date-fns';
-import type { Account, AccountInterest, Transaction } from '../types/models';
+import type { Account, AccountInterest, InterestReminder, InterestReminderMonthDay, Settings, Transaction } from '../types/models';
+
+// ───────────────────────── Reminder schedule ─────────────────────────
+
+export interface InterestSchedule {
+  freq: InterestReminder;
+  /** Weekly: 0 = Sunday … 6 = Saturday. */
+  weekday: number;
+  /** Monthly: last day of the month, or the 1st of the next. */
+  monthDay: InterestReminderMonthDay;
+  /** Minutes after midnight. */
+  minutes: number;
+}
+
+/** The reminder schedule from Settings, with out-of-range values clamped. */
+export function interestScheduleOf(
+  s: Pick<Settings, 'interestReminder' | 'interestReminderWeekday' | 'interestReminderMonthDay' | 'interestReminderMinutes'>,
+): InterestSchedule {
+  const weekday = Number.isInteger(s.interestReminderWeekday) ? ((s.interestReminderWeekday % 7) + 7) % 7 : 6;
+  const minutes = Number.isFinite(s.interestReminderMinutes) ? Math.min(Math.max(Math.round(s.interestReminderMinutes), 0), 1439) : 540;
+  return {
+    freq: s.interestReminder ?? 'monthly',
+    weekday,
+    monthDay: s.interestReminderMonthDay === 'first' ? 'first' : 'last',
+    minutes,
+  };
+}
+
+function atMinutes(day: Date, minutes: number): Date {
+  return setMinutes(setHours(startOfDay(day), Math.floor(minutes / 60)), minutes % 60);
+}
+
+/** Reminder time in the month containing `d`. */
+function monthlyAt(d: Date, sch: InterestSchedule): Date {
+  return atMinutes(sch.monthDay === 'first' ? startOfMonth(d) : endOfMonth(d), sch.minutes);
+}
+
+/** The next `count` reminder times strictly after `from`. Empty when off. */
+export function interestReminderTimes(sch: InterestSchedule, from: Date, count: number): Date[] {
+  const out: Date[] = [];
+  if (sch.freq === 'weekly') {
+    let t = atMinutes(from, sch.minutes);
+    while (getDay(t) !== sch.weekday || t <= from) t = addDays(t, 1);
+    for (let k = 0; k < count; k++) out.push(addDays(t, 7 * k));
+  } else if (sch.freq === 'monthly') {
+    for (let k = 0; out.length < count; k++) {
+      const t = monthlyAt(addMonths(from, k), sch);
+      if (t > from) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** The most recent reminder time at or before `now`, or null when off. */
+export function lastInterestReminder(sch: InterestSchedule, now: Date): Date | null {
+  if (sch.freq === 'weekly') {
+    let t = atMinutes(now, sch.minutes);
+    while (getDay(t) !== sch.weekday || t > now) t = addDays(t, -1);
+    return t;
+  }
+  if (sch.freq === 'monthly') {
+    const thisMonth = monthlyAt(now, sch);
+    return thisMonth <= now ? thisMonth : monthlyAt(addMonths(now, -1), sch);
+  }
+  return null;
+}
+
+/**
+ * Whether the account should show "Update your interest": a reminder has gone off since the
+ * balance was last matched against the bank (or since tracking started).
+ */
+export function interestReminderDue(interest: Pick<AccountInterest, 'since' | 'checkedAt'>, sch: InterestSchedule, now: Date): boolean {
+  const last = lastInterestReminder(sch, now);
+  if (!last) return false;
+  return last > new Date(interest.checkedAt ?? interest.since);
+}
 
 export const INTEREST_CATEGORY_ID = 'inc-interest';
 /** System "Balance adjustment" categories (one per type). Excluded from analytics totals. */

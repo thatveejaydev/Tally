@@ -6,26 +6,44 @@ import { FADE_IN } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
-import { pendingEstimates } from '../../lib/interest';
-import { accountsNeedingInterestUpdate } from '../../lib/interestActions';
+import { interestReminderDue, interestScheduleOf, pendingEstimates } from '../../lib/interest';
 import { sortAccounts, useAccountsStore } from '../../store/accountsStore';
+import { useSettingsStore } from '../../store/settingsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
+import { useToday } from '../../hooks/useSubscriptions';
 import { AppText } from '../ui/AppText';
 import { Icon } from '../ui/Icon';
 import { AccountCard } from './AccountCard';
 
-/** Accounts whose month-end interest is still an estimate, with the estimated amount. */
+/**
+ * Accounts due for an interest check: the reminder (Settings → Interest reminders) has gone off
+ * since the balance was last matched. Same schedule as the phone notification.
+ */
 export function useInterestNudgeItems() {
   const accounts = useAccountsStore((s) => s.accounts);
   const transactions = useTransactionsStore((s) => s.transactions);
-  return useMemo(
-    () =>
-      accountsNeedingInterestUpdate(sortAccounts(accounts), transactions).map((a) => ({
+  const freq = useSettingsStore((s) => s.interestReminder);
+  const weekday = useSettingsStore((s) => s.interestReminderWeekday);
+  const monthDay = useSettingsStore((s) => s.interestReminderMonthDay);
+  const minutes = useSettingsStore((s) => s.interestReminderMinutes);
+  // Re-evaluated when the day changes; a reminder passing later today shows on the next open.
+  const today = useToday();
+  return useMemo(() => {
+    const now = new Date();
+    const sch = interestScheduleOf({
+      interestReminder: freq,
+      interestReminderWeekday: weekday,
+      interestReminderMonthDay: monthDay,
+      interestReminderMinutes: minutes,
+    });
+    return sortAccounts(accounts)
+      .filter((a) => !a.archived && a.interest && interestReminderDue(a.interest, sch, now))
+      .map((a) => ({
         account: a,
         estimate: pendingEstimates(transactions, a.id).reduce((s, t) => s + t.amount, 0),
-      })),
-    [accounts, transactions],
-  );
+      }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts, transactions, freq, weekday, monthDay, minutes, today]);
 }
 
 /** Overview card: accounts whose month-end interest is still an estimate. */
@@ -51,16 +69,18 @@ export function InterestNudge() {
           key={account.id}
           onPress={() => router.push({ pathname: '/card/balance', params: { id: account.id } })}
           accessibilityRole="button"
-          accessibilityLabel={`${account.name}, estimated interest ${money(estimate, { reveal: true })}, update balance`}
+          accessibilityLabel={`${account.name}${estimate > 0 ? `, estimated interest ${money(estimate, { reveal: true })}` : ''}, update balance`}
           style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
         >
           <AccountCard account={account} size="mini" width={44} showBalance={false} />
           <AppText variant="body" numberOfLines={1} style={styles.flex}>
             {account.name}
           </AppText>
-          <AppText variant="bodyStrong" tone="income" tabular>
-            ≈ +{money(estimate)}
-          </AppText>
+          {estimate > 0 ? (
+            <AppText variant="bodyStrong" tone="income" tabular>
+              ≈ +{money(estimate)}
+            </AppText>
+          ) : null}
           <Icon name="chevron-forward" size={16} color={colors.textSubtle} />
         </Pressable>
       ))}

@@ -21,7 +21,7 @@ import { monthRange, summarize } from '../../lib/selectors';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
 import { FADE_IN, enterUp } from '../../constants/motion';
-import { HomeReminders } from '../../components/HomeReminders';
+import { RemindersButton } from '../../components/RemindersButton';
 
 const RECENT_LIMIT = 20;
 
@@ -52,9 +52,22 @@ export default function OverviewScreen() {
             <AppText variant="body" tone="muted">
               {greeting()} 👋
             </AppText>
-            <AppText variant="caption" tone="subtle" style={styles.totalLabel}>
-              Total balance
-            </AppText>
+            <View style={styles.totalLabelRow}>
+              <AppText variant="caption" tone="subtle">
+                Total balance
+              </AppText>
+              <PressableScale
+                onPress={toggleHidden}
+                hapticFeedback="selection"
+                scaleTo={0.9}
+                hitSlop={14}
+                accessibilityRole="button"
+                accessibilityLabel={hidden ? 'Show balances' : 'Hide balances'}
+                style={styles.eye}
+              >
+                <Icon name={hidden ? 'eye-off-outline' : 'eye-outline'} size={16} color={colors.textSubtle} />
+              </PressableScale>
+            </View>
             <Animated.View key={hidden ? 'h' : 'v'} entering={FADE_IN}>
               <AppText variant="hero" tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} accessibilityLabel={`Total balance ${money(total)}`}>
                 {money(total)}
@@ -62,11 +75,7 @@ export default function OverviewScreen() {
             </Animated.View>
           </View>
           <View style={styles.headerActions}>
-            <IconButton
-              icon={hidden ? 'eye-off-outline' : 'eye-outline'}
-              onPress={toggleHidden}
-              accessibilityLabel={hidden ? 'Show balances' : 'Hide balances'}
-            />
+            <RemindersButton />
             <IconButton icon="settings-outline" onPress={() => router.push('/settings')} accessibilityLabel="Settings" />
           </View>
         </View>
@@ -111,7 +120,6 @@ export default function OverviewScreen() {
             soft={month.net < 0 ? colors.expenseSoft : colors.accentSoft}
           />
         </Animated.View>
-        <HomeReminders />
 
         {/* Recent transactions */}
         <View style={styles.recentHeader}>
@@ -180,7 +188,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   headerActions: { flexDirection: 'row', gap: spacing.sm },
-  totalLabel: { marginTop: spacing.md },
+  totalLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.md },
+  eye: { padding: 2 },
   stack: { alignItems: 'center', marginTop: spacing.lg },
   emptyCard: { borderRadius: radius.xl, borderWidth: 1.5, borderStyle: 'dashed' },
   summaryRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.xl, marginTop: spacing.lg },

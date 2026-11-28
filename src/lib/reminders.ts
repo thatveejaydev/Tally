@@ -1,6 +1,7 @@
 /**
- * Local (on-device) reminders via expo-notifications: subscription charges and the month-end
- * "update your interest" nudge. No server, no push.
+ * Local (on-device) reminders via expo-notifications: subscription charges, the month-end
+ * "update your interest" nudge and the backup reminder. No server, no push. Each one matches an
+ * item in the Overview bell (RemindersButton), which lists the same things in the app.
  *
  * The whole schedule is rebuilt from the subscriptions store whenever it changes and when the
  * app comes to the foreground. Only the next few reminders per subscription are scheduled, so
@@ -10,19 +11,25 @@ import { AppState, Linking, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
 import { router } from 'expo-router';
-import { addMonths, endOfMonth, format, setHours, startOfDay } from 'date-fns';
+import { format } from 'date-fns';
 import { useAccountsStore } from '../store/accountsStore';
+import { useBackupStore } from '../store/backupStore';
 import { getFxSnapshot } from '../store/fxStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
+import { useTransactionsStore } from '../store/transactionsStore';
+import { backupDueFrom, backupNotifyAt } from './backupReminder';
+import { interestReminderTimes, interestScheduleOf } from './interest';
 import { formatMoney } from './money';
 import { estimatedHomeAmount, isForeign, plannedReminders, REMINDER_HOUR, subscriptionCurrency, subscriptionTitle, type PlannedReminder } from './subscriptions';
 import type { Subscription } from '../types/models';
 
 const CHANNEL_ID = 'subscriptions';
 const INTEREST_CHANNEL_ID = 'interest';
-/** How many month-end interest nudges to keep scheduled ahead. */
-const INTEREST_MONTHS_AHEAD = 2;
+const BACKUP_CHANNEL_ID = 'backup';
+/** How many interest nudges to keep scheduled ahead (weekly needs more than monthly). */
+const INTEREST_AHEAD = { off: 0, weekly: 4, monthly: 2 } as const;
+const INTEREST_AHEAD_MAX = 4;
 const MAX_SCHEDULED = 48;
 const DEBOUNCE_MS = 800;
 
@@ -48,7 +55,12 @@ export async function configureNotifications(): Promise<void> {
     }).catch(() => undefined);
     await Notifications.setNotificationChannelAsync(INTEREST_CHANNEL_ID, {
       name: 'Interest reminders',
-      description: 'Month-end reminder to update the balance of accounts that earn interest',
+      description: 'Weekly or month-end reminder to update the balance of accounts that earn interest',
+      importance: AndroidImportance.DEFAULT,
+    }).catch(() => undefined);
+    await Notifications.setNotificationChannelAsync(BACKUP_CHANNEL_ID, {
+      name: 'Backup reminders',
+      description: 'When your data has gone a while without a backup off this phone',
       importance: AndroidImportance.DEFAULT,
     }).catch(() => undefined);
   }
@@ -121,7 +133,7 @@ interface InterestNudge {
   url: string;
 }
 
-/** A reminder on the last day of each month, 9 AM, while any account tracks interest. */
+/** Reminders on the schedule from Settings (weekly or month-end, 9 AM) while any account tracks interest. */
 function interestNudges(now: Date): InterestNudge[] {
   const accounts = useAccountsStore.getState().accounts.filter((a) => !a.archived && a.interest);
   if (accounts.length === 0) return [];
@@ -130,19 +142,33 @@ function interestNudges(now: Date): InterestNudge[] {
       ? accounts.map((a) => a.name).join(', ').replace(/, ([^,]*)$/, ' and $1')
       : `${accounts.slice(0, 2).map((a) => a.name).join(', ')} and ${accounts.length - 2} more`;
   const url = accounts.length === 1 ? `/card/balance?id=${accounts[0]!.id}` : '/card/balance';
-  const out: InterestNudge[] = [];
-  for (let k = 0; k <= INTEREST_MONTHS_AHEAD; k++) {
-    const fireAt = setHours(startOfDay(endOfMonth(addMonths(now, k))), REMINDER_HOUR);
-    if (fireAt <= now || out.length >= INTEREST_MONTHS_AHEAD) continue;
-    out.push({
-      id: `interest:${format(fireAt, 'yyyy-MM')}`,
-      fireAt,
-      title: 'Time to update your interest',
-      body: `Check ${names} in your bank app and update the balance so this month's interest is exact.`,
-      url,
-    });
-  }
-  return out;
+  const sch = interestScheduleOf(useSettingsStore.getState());
+  return interestReminderTimes(sch, now, INTEREST_AHEAD[sch.freq]).map((fireAt) => ({
+    id: `interest:${format(fireAt, 'yyyy-MM-dd')}`,
+    fireAt,
+    title: 'Time to update your interest',
+    body: `Check ${names} in your bank app and update the balance so your interest stays exact.`,
+    url,
+  }));
+}
+
+/** One notification when the backup reminder next starts (once per stale period, not daily). */
+function backupNudge(now: Date): InterestNudge | null {
+  const { lastExportAt, reminderSnoozedUntil } = useBackupStore.getState();
+  const createdAt = useTransactionsStore.getState().transactions.map((t) => t.createdAt);
+  const from = backupDueFrom(lastExportAt, reminderSnoozedUntil, createdAt);
+  if (!from) return null;
+  const fireAt = backupNotifyAt(from, REMINDER_HOUR);
+  if (fireAt <= now) return null;
+  return {
+    id: 'backup',
+    fireAt,
+    title: 'Back up your Tally data',
+    body: lastExportAt
+      ? 'Your last backup is 2 weeks old. Save a fresh copy off this phone.'
+      : 'Your data lives only on this phone. Save a backup so you never lose it.',
+    url: '/?reminders=1',
+  };
 }
 
 // ───────────────────────── Sync ─────────────────────────
@@ -161,7 +187,7 @@ async function syncNow(): Promise<void> {
   const planned = subs
     .flatMap((s) => plannedReminders(s, now))
     .sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime())
-    .slice(0, MAX_SCHEDULED - INTEREST_MONTHS_AHEAD);
+    .slice(0, MAX_SCHEDULED - INTEREST_AHEAD_MAX - 1);
 
   // Tally schedules nothing else, so replacing everything keeps it simple and never leaves stale reminders.
   await Notifications.cancelAllScheduledNotificationsAsync();
@@ -179,6 +205,14 @@ async function syncNow(): Promise<void> {
       identifier: n.id,
       content: { title: n.title, body: n.body, data: { url: n.url }, sound: true },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: n.fireAt, channelId: INTEREST_CHANNEL_ID },
+    });
+  }
+  const backup = backupNudge(now);
+  if (backup) {
+    await Notifications.scheduleNotificationAsync({
+      identifier: backup.id,
+      content: { title: backup.title, body: backup.body, data: { url: backup.url }, sound: true },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: backup.fireAt, channelId: BACKUP_CHANNEL_ID },
     });
   }
 }
@@ -222,10 +256,24 @@ export function startReminders(): () => void {
       if (s.subscriptions !== prev.subscriptions) scheduleSync();
     }),
     useSettingsStore.subscribe((s, prev) => {
-      if (s.currency !== prev.currency) scheduleSync();
+      if (
+        s.currency !== prev.currency ||
+        s.interestReminder !== prev.interestReminder ||
+        s.interestReminderWeekday !== prev.interestReminderWeekday ||
+        s.interestReminderMonthDay !== prev.interestReminderMonthDay ||
+        s.interestReminderMinutes !== prev.interestReminderMinutes
+      )
+        scheduleSync();
     }),
     useAccountsStore.subscribe((s, prev) => {
       if (s.accounts !== prev.accounts) scheduleSync();
+    }),
+    useBackupStore.subscribe((s, prev) => {
+      if (s.lastExportAt !== prev.lastExportAt || s.reminderSnoozedUntil !== prev.reminderSnoozedUntil) scheduleSync();
+    }),
+    // Only the count matters (the backup reminder starts at the 5th transaction).
+    useTransactionsStore.subscribe((s, prev) => {
+      if (s.transactions.length !== prev.transactions.length) scheduleSync();
     }),
   ];
   // Rolling window: top the schedule up whenever the app is opened.

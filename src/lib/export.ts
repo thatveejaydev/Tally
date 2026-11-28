@@ -189,7 +189,8 @@ function validAccount(v: unknown): v is Account {
         typeof v.interest.rate === 'number' &&
         v.interest.rate >= 0 &&
         isStr(v.interest.since) &&
-        optStr(v.interest.postedThrough)))
+        optStr(v.interest.postedThrough) &&
+        optStr(v.interest.checkedAt)))
   );
 }
 

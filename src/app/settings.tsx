@@ -9,6 +9,7 @@ import { AppText } from '../components/ui/AppText';
 import { Icon } from '../components/ui/Icon';
 import { ListGroup, ListRow } from '../components/ui/ListGroup';
 import { OptionSheet } from '../components/ui/OptionSheet';
+import { describeInterestReminder, InterestReminderSheet } from '../components/InterestReminderSheet';
 import { ModalHeader } from '../components/ui/ModalHeader';
 import { formatRate, RateSheet } from '../components/subscriptions/RateSheet';
 import { useFxStore } from '../store/fxStore';
@@ -36,7 +37,7 @@ import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
 import type { ThemeMode, WeekStart } from '../types/models';
 
-type Sheet = 'currency' | 'defaultAccount' | 'restore' | 'rates' | null;
+type Sheet = 'currency' | 'defaultAccount' | 'restore' | 'rates' | 'interest' | null;
 
 export default function SettingsScreen() {
   const { colors } = useTheme();
@@ -262,6 +263,13 @@ export default function SettingsScreen() {
             value={notifications === null ? '' : notifications === 'granted' ? 'On' : notifications === 'denied' ? 'Off' : 'Not set'}
             onPress={() => void onNotificationsPress()}
           />
+          <ListRow
+            icon="trending-up-outline"
+            label="Interest reminders"
+            hint="When to check interest-earning cards against your bank app"
+            value={describeInterestReminder(s)}
+            onPress={() => setSheet('interest')}
+          />
         </ListGroup>
 
         <ListGroup title="Privacy & Security">
@@ -330,6 +338,7 @@ export default function SettingsScreen() {
         </AppText>
       </ScrollView>
 
+      <InterestReminderSheet visible={sheet === 'interest'} onClose={() => setSheet(null)} />
       <OptionSheet
         visible={sheet === 'currency'}
         title="Currency"

@@ -15,6 +15,10 @@ export const DEFAULT_SETTINGS: Settings = {
   appLockEnabled: false,
   lockOnBackground: true,
   showSubscriptionTotalPaid: false,
+  interestReminder: 'monthly',
+  interestReminderWeekday: 6,
+  interestReminderMonthDay: 'last',
+  interestReminderMinutes: 9 * 60,
 };
 
 interface SettingsState extends Settings {
@@ -34,6 +38,10 @@ function pickSettings(s: Settings): Settings {
     appLockEnabled: s.appLockEnabled,
     lockOnBackground: s.lockOnBackground,
     showSubscriptionTotalPaid: s.showSubscriptionTotalPaid,
+    interestReminder: s.interestReminder,
+    interestReminderWeekday: s.interestReminderWeekday,
+    interestReminderMonthDay: s.interestReminderMonthDay,
+    interestReminderMinutes: s.interestReminderMinutes,
   };
 }
 
