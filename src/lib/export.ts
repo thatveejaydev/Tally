@@ -165,6 +165,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 const optStr = (v: unknown) => v === undefined || isStr(v);
+const isDateString = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
 const KINDS: AccountKind[] = ['bank', 'ewallet', 'cash', 'credit', 'savings'];
 
 function validAccount(v: unknown): v is Account {
@@ -210,6 +211,8 @@ function validTransaction(v: unknown): v is Transaction {
     !Number.isNaN(Date.parse(v.date)) &&
     optStr(v.note) &&
     optStr(v.subscriptionId) &&
+    (v.subscriptionChargeDate === undefined ||
+      (v.type === 'expense' && isStr(v.subscriptionId) && isDateString(v.subscriptionChargeDate))) &&
     (v.subscriptionPrice === undefined || (isInt(v.subscriptionPrice) && v.subscriptionPrice >= 0)) &&
     optStr(v.interestMonth) &&
     (v.estimated === undefined || typeof v.estimated === 'boolean') &&
@@ -251,6 +254,9 @@ function validSubscription(v: unknown): v is Subscription {
     !Number.isNaN(Date.parse(v.anchorDate)) &&
     isInt(v.nextIndex) &&
     v.nextIndex >= 0 &&
+    (v.reopenedChargeDates === undefined ||
+      (Array.isArray(v.reopenedChargeDates) &&
+        v.reopenedChargeDates.every((date, i, dates) => isDateString(date) && (i === 0 || Date.parse(dates[i - 1]) < Date.parse(date))))) &&
     (v.status === 'active' || v.status === 'paused' || v.status === 'cancelled') &&
     typeof v.remindersEnabled === 'boolean' &&
     LEADS.includes(v.remindDaysBefore as number) &&

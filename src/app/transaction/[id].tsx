@@ -7,7 +7,7 @@ import { ModalHeader } from '../../components/ui/ModalHeader';
 import { useTransactionsStore } from '../../store/transactionsStore';
 
 export default function EditTransactionScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, action } = useLocalSearchParams<{ id: string; action?: string }>();
   const live = useTransactionsStore((s) => s.transactions.find((t) => t.id === id));
   // Keep the first snapshot so the form doesn't reset (or vanish mid-animation after a delete).
   const [snapshot] = useState(live);
@@ -20,5 +20,5 @@ export default function EditTransactionScreen() {
       </View>
     );
   }
-  return <TransactionForm key={tx.id} existing={tx} />;
+  return <TransactionForm key={tx.id} existing={tx} reopenOnMount={action === 'reopen'} />;
 }

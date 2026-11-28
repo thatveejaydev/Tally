@@ -44,12 +44,46 @@ export function SectionHeader({ section, perspectiveAccountId }: { section: Tran
   );
 }
 
+/**
+ * One row of a day section in a SectionList: draws its slice of the rounded card
+ * (top corners on the first row, bottom corners on the last) so a day reads as one group.
+ */
+export function SectionItem({
+  tx,
+  index,
+  count,
+  perspectiveAccountId,
+}: {
+  tx: Transaction;
+  index: number;
+  count: number;
+  perspectiveAccountId?: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={[
+        { backgroundColor: colors.surface, borderColor: colors.border },
+        styles.itemWrap,
+        index === 0 && styles.first,
+        index === count - 1 && styles.last,
+      ]}
+    >
+      {index > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
+      <SwipeableTransactionRow tx={tx} onPress={openTransaction} perspectiveAccountId={perspectiveAccountId} />
+    </View>
+  );
+}
+
 interface Props {
   transactions: Transaction[];
   perspectiveAccountId?: string;
 }
 
-/** Date-grouped transaction cards for use inside a ScrollView (short lists). */
+/**
+ * Date-grouped transaction cards for use inside a ScrollView. Renders every row, so only for
+ * short, capped lists (e.g. Overview's recent). Long lists: SectionList + SectionHeader/SectionItem.
+ */
 export function GroupedTransactions({ transactions, perspectiveAccountId }: Props) {
   const { colors } = useTheme();
   const sections = useMemo(() => groupByDay(transactions, dayLabel), [transactions]);
@@ -87,5 +121,8 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.sm,
   },
+  itemWrap: { borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  first: { borderTopWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+  last: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg },
   ...groupedStyles,
 });

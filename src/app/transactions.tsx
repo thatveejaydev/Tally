@@ -4,8 +4,7 @@ import { router } from 'expo-router';
 import { addMonths, format, startOfMonth, startOfYear } from 'date-fns';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountCard } from '../components/cards/AccountCard';
-import { openTransaction, SectionHeader } from '../components/transactions/GroupedTransactions';
-import { SwipeableTransactionRow } from '../components/transactions/SwipeableTransactionRow';
+import { SectionHeader, SectionItem } from '../components/transactions/GroupedTransactions';
 import { AppText } from '../components/ui/AppText';
 import { Chip } from '../components/ui/Chip';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -14,7 +13,7 @@ import { IconButton } from '../components/ui/IconButton';
 import { ModalHeader } from '../components/ui/ModalHeader';
 import { OptionSheet, type SheetOption } from '../components/ui/OptionSheet';
 import { TextField } from '../components/ui/TextField';
-import { radius, spacing } from '../constants/theme';
+import { spacing } from '../constants/theme';
 import { useSortedAccounts } from '../hooks/useBalances';
 import { useFilteredTransactions } from '../hooks/useFilteredTransactions';
 import { useTheme } from '../hooks/useTheme';
@@ -139,17 +138,7 @@ export default function AllTransactionsScreen() {
         contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 40 }]}
         renderSectionHeader={({ section }) => <SectionHeader section={section} perspectiveAccountId={accountId ?? undefined} />}
         renderItem={({ item, index, section }) => (
-          <View
-            style={[
-              { backgroundColor: colors.surface, borderColor: colors.border },
-              styles.itemWrap,
-              index === 0 && styles.first,
-              index === section.data.length - 1 && styles.last,
-            ]}
-          >
-            {index > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
-            <SwipeableTransactionRow tx={item} onPress={openTransaction} perspectiveAccountId={accountId ?? undefined} />
-          </View>
+          <SectionItem tx={item} index={index} count={section.data.length} perspectiveAccountId={accountId ?? undefined} />
         )}
         ListHeaderComponent={
           filtered.length > 0 ? (
@@ -201,8 +190,4 @@ const styles = StyleSheet.create({
   divider: { width: StyleSheet.hairlineWidth, height: 24, marginHorizontal: spacing.xs },
   listContent: { paddingHorizontal: spacing.xl },
   count: { marginTop: spacing.sm, marginLeft: spacing.xs },
-  itemWrap: { borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  first: { borderTopWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
-  last: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg },
-  sep: { height: StyleSheet.hairlineWidth, marginLeft: 70 },
 });

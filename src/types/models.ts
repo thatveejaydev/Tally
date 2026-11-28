@@ -58,6 +58,8 @@ export interface Transaction {
   note?: string;
   /** Set when this expense was recorded as a payment of a subscription. */
   subscriptionId?: string;
+  /** Original billing day for this payment, independent of when it was paid. */
+  subscriptionChargeDate?: string;
   /**
    * Subscription payments: the provider's price for this charge, in the subscription's
    * currency (e.g. 2000 = $20.00). `amount` is what the card was charged in the app currency.
@@ -105,8 +107,10 @@ export interface Subscription {
    * previous charge, so a subscription billed on the 31st returns to the 31st after short months.
    */
   anchorDate: string;
-  /** Index of the next charge that hasn't been paid or skipped yet. */
+  /** Index of the next unresolved charge on the regular schedule. */
   nextIndex: number;
+  /** Billing days reopened from payment history, in chronological order. */
+  reopenedChargeDates?: string[];
   status: SubscriptionStatus;
   remindersEnabled: boolean;
   remindDaysBefore: ReminderLead;

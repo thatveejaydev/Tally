@@ -16,6 +16,7 @@ export interface TransactionInput {
   note?: string;
   /** Expense only: the subscription this pays. */
   subscriptionId?: string;
+  subscriptionChargeDate?: string;
   /** With subscriptionId: the price of this charge in the subscription's currency. */
   subscriptionPrice?: number;
   /** Income only: interest month ('yyyy-MM'). */
@@ -60,6 +61,9 @@ export function normalizeTransactionInput(input: TransactionInput): TransactionI
     ...base,
     ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : null),
     ...(input.type === 'expense' && input.subscriptionId ? { subscriptionId: input.subscriptionId } : null),
+    ...(input.type === 'expense' && input.subscriptionId && input.subscriptionChargeDate
+      ? { subscriptionChargeDate: input.subscriptionChargeDate }
+      : null),
     ...(input.type === 'expense' && input.subscriptionId && input.subscriptionPrice !== undefined
       ? { subscriptionPrice: Math.abs(Math.round(input.subscriptionPrice)) }
       : null),
@@ -94,6 +98,7 @@ export const useTransactionsStore = create<TransactionsState>()(
                   // type still fits. Editing an interest estimate by hand makes it an actual amount.
                   ...normalizeTransactionInput({
                     subscriptionId: t.subscriptionId,
+                    subscriptionChargeDate: t.subscriptionChargeDate,
                     subscriptionPrice: t.subscriptionPrice,
                     interestMonth: t.interestMonth,
                     ...input,

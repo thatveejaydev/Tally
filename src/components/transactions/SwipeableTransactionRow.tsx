@@ -1,11 +1,13 @@
 import { useRef } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { deleteTransactionWithUndo } from '../../lib/transactionActions';
+import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import type { Transaction } from '../../types/models';
 import { AppText } from '../ui/AppText';
 import { Icon } from '../ui/Icon';
@@ -18,14 +20,17 @@ interface Props {
   perspectiveAccountId?: string;
 }
 
-/** Transaction row with swipe-left-to-delete (Undo toast) and enter/exit animations. */
+/** Swipe left to delete a transaction or reopen a subscription charge. */
 export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: Props) {
   const { colors } = useTheme();
   const ref = useRef<SwipeableMethods>(null);
+  const canReopen = useSubscriptionsStore((s) => tx.type === 'expense' && s.subscriptions.some((sub) => sub.id === tx.subscriptionId));
 
   const remove = () => {
     ref.current?.close();
-    deleteTransactionWithUndo(tx);
+    if (canReopen) {
+      router.push({ pathname: '/transaction/[id]', params: { id: tx.id, action: 'reopen' } });
+    } else deleteTransactionWithUndo(tx);
   };
 
   return (
@@ -37,7 +42,7 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: P
         overshootRight={false}
         onSwipeableWillOpen={() => haptic.selection()}
         renderRightActions={(progress) => (
-          <DeleteAction progress={progress} onPress={remove} color={colors.danger} textColor={colors.white} />
+          <SwipeAction progress={progress} onPress={remove} color={colors.danger} textColor={colors.white} reopen={canReopen} />
         )}
       >
         <TransactionRow tx={tx} onPress={onPress} perspectiveAccountId={perspectiveAccountId} />
@@ -50,16 +55,18 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: P
  * Hidden while the row is closed: otherwise its red background sits behind the row and
  * bleeds through the antialiased rounded corners of the card.
  */
-function DeleteAction({
+function SwipeAction({
   progress,
   onPress,
   color,
   textColor,
+  reopen,
 }: {
   progress: SharedValue<number>;
   onPress: () => void;
   color: string;
   textColor: string;
+  reopen: boolean;
 }) {
   const visible = useAnimatedStyle(() => ({ opacity: progress.value > 0.01 ? 1 : 0 }));
   return (
@@ -67,12 +74,12 @@ function DeleteAction({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel="Delete transaction"
+        accessibilityLabel={reopen ? 'Reopen charge' : 'Delete transaction'}
         style={[styles.action, { backgroundColor: color }]}
       >
-        <Icon name="trash" size={20} color={textColor} />
+        <Icon name={reopen ? 'arrow-undo' : 'trash'} size={20} color={textColor} />
         <AppText variant="micro" color={textColor}>
-          Delete
+          {reopen ? 'Reopen' : 'Delete'}
         </AppText>
       </Pressable>
     </Animated.View>

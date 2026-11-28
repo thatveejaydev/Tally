@@ -4,6 +4,7 @@ import type { Account, AccountInterest, AccountKind } from '../types/models';
 import { newId, nowISO } from '../lib/id';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { DEFAULT_CURRENCY } from '../lib/money';
+import { reorderSubset } from '../lib/reorder';
 import { useTransactionsStore } from './transactionsStore';
 import { useSettingsStore } from './settingsStore';
 import { useSubscriptionsStore } from './subscriptionsStore';
@@ -35,8 +36,11 @@ interface AccountsState {
   setInterestCheckedAt: (id: string, at: string) => void;
   /** Deletes the account AND every transaction that references it. Its subscriptions are paused. */
   deleteAccount: (id: string) => void;
-  /** Moves an account one slot up (-1) or down (+1) among accounts with the same archived state. */
-  moveAccount: (id: string, direction: -1 | 1) => void;
+  /**
+   * Puts the given accounts in this order, within the slots they already hold (e.g. only the
+   * active ones; archived accounts keep their place). Orders are renumbered 0…n-1.
+   */
+  reorderAccounts: (orderedIds: string[]) => void;
   replaceAll: (accounts: Account[]) => void;
 }
 
@@ -135,21 +139,10 @@ export const useAccountsStore = create<AccountsState>()(
         clearAccountReferences(id);
       },
 
-      moveAccount: (id, direction) => {
-        const all = sortAccounts(get().accounts);
-        const target = all.find((a) => a.id === id);
-        if (!target) return;
-        const peers = all.filter((a) => a.archived === target.archived);
-        const idx = peers.findIndex((a) => a.id === id);
-        const swapWith = peers[idx + direction];
-        if (!swapWith) return;
-        set((s) => ({
-          accounts: s.accounts.map((a) => {
-            if (a.id === target.id) return { ...a, order: swapWith.order };
-            if (a.id === swapWith.id) return { ...a, order: target.order };
-            return a;
-          }),
-        }));
+      reorderAccounts: (orderedIds) => {
+        const next = reorderSubset(sortAccounts(get().accounts), orderedIds);
+        const order = new Map(next.map((a, i) => [a.id, i]));
+        set((s) => ({ accounts: s.accounts.map((a) => ({ ...a, order: order.get(a.id) ?? a.order })) }));
       },
 
       replaceAll: (accounts) => set({ accounts }),

@@ -25,7 +25,7 @@ import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory } from '../../lib/interest';
 import { centavosToInput, CURRENCIES, currencySymbol, parseToCentavos } from '../../lib/money';
 import { ensureReminderPermission, openNotificationSettings } from '../../lib/reminders';
-import { cycleLabel, isInTrial, monthlyCost, nextChargeDate, subscriptionCurrency } from '../../lib/subscriptions';
+import { chargeDate, cycleLabel, isInTrial, monthlyCost, subscriptionCurrency } from '../../lib/subscriptions';
 import { useCategoriesStore } from '../../store/categoriesStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
@@ -77,7 +77,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   const foreign = currency !== home;
   const [cycle, setCycle] = useState<BillingCycle>(existing?.cycle ?? 'monthly');
   const [interval, setEvery] = useState(existing?.interval ?? 1);
-  const [nextDate, setNextDate] = useState<Date>(() => (existing ? nextChargeDate(existing) : new Date()));
+  const [nextDate, setNextDate] = useState<Date>(() => (existing ? chargeDate(existing, existing.nextIndex) : new Date()));
   const [accountId, setAccountId] = useState<string | undefined>(() => {
     if (existing && all.some((a) => a.id === existing.accountId)) return existing.accountId;
     const s = useSettingsStore.getState();

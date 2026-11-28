@@ -1,8 +1,9 @@
 /**
  * Pure subscription scheduling helpers (no React, no stores) so they can be unit tested.
  *
- * A subscription's charges are numbered 0, 1, 2… from its anchor date. `nextIndex` is the
- * first charge that hasn't been paid or skipped. A charge is "due" once its day has arrived;
+ * Regular charges are numbered 0, 1, 2… from the anchor date. `nextIndex` is the first
+ * unresolved regular charge. Reopened charges keep their original dates alongside the schedule.
+ * A charge is "due" once its day has arrived;
  * nothing is recorded until the user confirms it.
  */
 import { addMonths, addWeeks, differenceInCalendarDays, endOfDay, format, setHours, startOfDay, startOfMonth, subDays } from 'date-fns';
@@ -23,7 +24,19 @@ export function chargeDate(sub: Schedule, index: number): Date {
 }
 
 export function nextChargeDate(sub: Subscription): Date {
-  return chargeDate(sub, sub.nextIndex);
+  const scheduled = chargeDate(sub, sub.nextIndex);
+  const reopened = sub.reopenedChargeDates?.[0];
+  if (reopened && startOfDay(new Date(reopened)) < startOfDay(scheduled)) return new Date(reopened);
+  return scheduled;
+}
+
+/** Resolves just the oldest charge, merging any reopened date that matches the schedule. */
+export function resolveNextCharge(sub: Subscription): Pick<Subscription, 'nextIndex' | 'reopenedChargeDates'> {
+  const day = startOfDay(nextChargeDate(sub)).getTime();
+  return {
+    nextIndex: sub.nextIndex + Number(startOfDay(chargeDate(sub, sub.nextIndex)).getTime() === day),
+    reopenedChargeDates: sub.reopenedChargeDates?.filter((date) => startOfDay(new Date(date)).getTime() !== day),
+  };
 }
 
 /** First charge index whose calendar day is on or after `day`. */
@@ -37,16 +50,26 @@ export function firstIndexOnOrAfter(sub: Schedule, day: Date): number {
 /** Number of charges whose day has arrived but that haven't been paid or skipped. */
 export function pendingCount(sub: Subscription, now: Date = new Date()): number {
   if (sub.status !== 'active') return 0;
-  const limit = endOfDay(now).getTime();
-  let n = 0;
-  while (n < MAX_STEPS && chargeDate(sub, sub.nextIndex + n).getTime() <= limit) n++;
-  return n;
+  return unresolvedCountBefore(sub, endOfDay(now).getTime() + 1);
+}
+
+function unresolvedCountBefore(sub: Subscription, limit: number): number {
+  const days = new Set<number>();
+  for (let n = 0; n < MAX_STEPS; n++) {
+    const date = chargeDate(sub, sub.nextIndex + n);
+    if (!(date.getTime() < limit)) break;
+    days.add(startOfDay(date).getTime());
+  }
+  for (const value of sub.reopenedChargeDates ?? []) {
+    const date = new Date(value);
+    if (date.getTime() < limit) days.add(startOfDay(date).getTime());
+  }
+  return days.size;
 }
 
 export interface DueCharge {
   subscription: Subscription;
   /** The oldest unresolved charge. Resolving it reveals the next one. */
-  index: number;
   date: Date;
   /** Including this one. */
   pendingCount: number;
@@ -57,7 +80,7 @@ export function dueCharges(subs: readonly Subscription[], now: Date = new Date()
   const out: DueCharge[] = [];
   for (const s of subs) {
     const count = pendingCount(s, now);
-    if (count > 0) out.push({ subscription: s, index: s.nextIndex, date: nextChargeDate(s), pendingCount: count });
+    if (count > 0) out.push({ subscription: s, date: nextChargeDate(s), pendingCount: count });
   }
   return out.sort((a, b) => a.date.getTime() - b.date.getTime());
 }
@@ -312,15 +335,15 @@ export function monthForecast(
     if (s.status !== 'active') continue;
     const foreign = isForeign(s, home);
     const converted = toHome(s, s.amount, home, fx);
-    for (let i = s.nextIndex, n = 0; n < MAX_STEPS && chargeDate(s, i).getTime() < end; i++, n++) {
-      dueCount += 1;
-      if (converted === null) {
-        const cur = subscriptionCurrency(s, home);
-        rest.set(cur, (rest.get(cur) ?? 0) + s.amount);
-      } else {
-        dueTotal += converted;
-        if (foreign) estimated = true;
-      }
+    const count = unresolvedCountBefore(s, end);
+    if (count === 0) continue;
+    dueCount += count;
+    if (converted === null) {
+      const cur = subscriptionCurrency(s, home);
+      rest.set(cur, (rest.get(cur) ?? 0) + s.amount * count);
+    } else {
+      dueTotal += converted * count;
+      if (foreign) estimated = true;
     }
   }
 
@@ -474,16 +497,27 @@ export function plannedReminders(sub: Subscription, now: Date = new Date(), perS
   }
 
   // Start from the first charge that hasn't happened yet (already-due ones are shown in the app).
-  let index = Math.max(sub.nextIndex, firstIndexOnOrAfter(sub, now));
-  for (let k = 0; k < perSubscription; k++, index++) {
+  const first = Math.max(sub.nextIndex, firstIndexOnOrAfter(sub, now));
+  const dates = new Map<number, { date: Date; key: number | string }>();
+  const today = startOfDay(now).getTime();
+  for (const value of sub.reopenedChargeDates ?? []) {
+    const date = new Date(value);
+    const day = startOfDay(date).getTime();
+    if (day >= today) dates.set(day, { date, key: value });
+  }
+  for (let index = first; index < first + perSubscription; index++) {
     const date = chargeDate(sub, index);
+    dates.set(startOfDay(date).getTime(), { date, key: index });
+  }
+  const next = [...dates.values()].sort((a, b) => a.date.getTime() - b.date.getTime()).slice(0, perSubscription);
+  for (const { date, key } of next) {
     const dayOf = at(date);
-    if (dayOf > now) out.push({ id: `${sub.id}:${index}:due`, subscriptionId: sub.id, kind: 'due', fireAt: dayOf, chargeDate: date });
+    if (dayOf > now) out.push({ id: `${sub.id}:${key}:due`, subscriptionId: sub.id, kind: 'due', fireAt: dayOf, chargeDate: date });
     // The trial reminder already covers the day before the first post-trial charge.
     const coveredByTrial = trialEnd !== null && differenceInCalendarDays(date, trialEnd) === 0 && sub.remindDaysBefore === 1;
     if (sub.remindDaysBefore > 0 && !coveredByTrial) {
       const fireAt = at(subDays(date, sub.remindDaysBefore));
-      if (fireAt > now) out.push({ id: `${sub.id}:${index}:advance`, subscriptionId: sub.id, kind: 'advance', fireAt, chargeDate: date });
+      if (fireAt > now) out.push({ id: `${sub.id}:${key}:advance`, subscriptionId: sub.id, kind: 'advance', fireAt, chargeDate: date });
     }
   }
   return out;

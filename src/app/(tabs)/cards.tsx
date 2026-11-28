@@ -11,7 +11,8 @@ import { Icon } from '../../components/ui/Icon';
 import { IconButton } from '../../components/ui/IconButton';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
-import { FADE_IN, LAYOUT } from '../../constants/motion';
+import { SortableList } from '../../components/ui/SortableList';
+import { FADE_IN } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
 import { useSortedAccounts } from '../../hooks/useBalances';
 import { useTheme } from '../../hooks/useTheme';
@@ -32,6 +33,8 @@ export default function CardsScreen() {
   const { active, archived } = useSortedAccounts();
   const [reorder, setReorder] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const reorderAccounts = useAccountsStore((s) => s.reorderAccounts);
   const cardWidth = Math.min(width - spacing.xl * 2, 440);
 
   const [viewport, setViewport] = useState(0);
@@ -48,19 +51,32 @@ export default function CardsScreen() {
             <IconButton icon="checkmark" onPress={() => setReorder(false)} accessibilityLabel="Done reordering" background={colors.accent} color={colors.accentContrast} />
           }
         />
-        <Animated.FlatList
-          data={active}
-          keyExtractor={(a) => a.id}
-          contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]}
-          ItemSeparatorComponent={ReorderSeparator}
-          itemLayoutAnimation={LAYOUT}
-          ListHeaderComponent={
-            <AppText variant="caption" tone="subtle" style={styles.hint}>
-              Use the arrows to set the order of your cards.
-            </AppText>
-          }
-          renderItem={({ item: a, index: i }) => <ReorderRow account={a} isFirst={i === 0} isLast={i === active.length - 1} />}
-        />
+        {/* Scrolling pauses while a row is dragged so the two gestures don't fight. */}
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]} scrollEnabled={!dragging}>
+          <AppText variant="caption" tone="subtle" style={styles.hint}>
+            Drag the handle to set the order of your cards.
+          </AppText>
+          <View style={[styles.reorderGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <SortableList
+              items={active}
+              itemLabel={(a) => a.name}
+              separatorInset={96 + spacing.md * 2}
+              onDragChange={setDragging}
+              onReorder={(ids) => {
+                reorderAccounts(ids);
+                haptic.success();
+              }}
+              renderItem={(a) => (
+                <View style={styles.reorderRow}>
+                  <AccountCard account={a} size="mini" width={96} showBalance={false} />
+                  <AppText variant="bodyStrong" numberOfLines={1} style={styles.flex}>
+                    {a.name}
+                  </AppText>
+                </View>
+              )}
+            />
+          </View>
+        </ScrollView>
       </Screen>
     );
   }
@@ -154,41 +170,14 @@ export default function CardsScreen() {
   );
 }
 
-function ReorderSeparator() {
-  return <View style={styles.reorderGap} />;
-}
-
-function ReorderRow({ account, isFirst, isLast }: { account: Account; isFirst: boolean; isLast: boolean }) {
-  const { colors } = useTheme();
-  const move = useAccountsStore((s) => s.moveAccount);
-  return (
-    <View style={[styles.reorderRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <AccountCard account={account} size="mini" width={96} showBalance={false} />
-      <AppText variant="bodyStrong" numberOfLines={1} style={styles.flex}>
-        {account.name}
-      </AppText>
-      <IconButton icon="chevron-up" disabled={isFirst} onPress={() => move(account.id, -1)} accessibilityLabel={`Move ${account.name} up`} />
-      <IconButton icon="chevron-down" disabled={isLast} onPress={() => move(account.id, 1)} accessibilityLabel={`Move ${account.name} down`} />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { paddingHorizontal: spacing.xl },
   deck: { alignItems: 'center' },
   tapHint: { marginTop: spacing.md },
-  reorderGap: { height: spacing.sm },
   addBtn: { marginTop: spacing.lg },
   hint: { marginBottom: spacing.sm, marginLeft: spacing.xs },
-  reorderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.sm,
-    paddingRight: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
+  reorderGroup: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  reorderRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
   flex: { flex: 1 },
   archived: { marginTop: spacing.xxl, gap: spacing.md },
   archivedHeader: {

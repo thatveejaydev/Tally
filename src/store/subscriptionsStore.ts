@@ -5,7 +5,7 @@ import type { BillingCycle, ReminderLead, Subscription, SubscriptionStatus, Tran
 import { newId, nowISO } from '../lib/id';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { formatMoney } from '../lib/money';
-import { firstIndexOnOrAfter, isForeign, nextChargeDate, subscriptionCurrency, subscriptionTitle } from '../lib/subscriptions';
+import { chargeDate, firstIndexOnOrAfter, isForeign, nextChargeDate, resolveNextCharge, subscriptionCurrency, subscriptionTitle } from '../lib/subscriptions';
 import { useFxStore } from './fxStore';
 import { useSettingsStore } from './settingsStore';
 import { useTransactionsStore } from './transactionsStore';
@@ -50,6 +50,8 @@ export interface PaymentInput {
    * period before the schedule starts (e.g. "already paid" when adding a subscription).
    */
   advance?: boolean;
+  /** The charge the user saw when opening the payment form. */
+  expectedChargeDate?: string;
 }
 
 interface SubscriptionsState {
@@ -61,7 +63,9 @@ interface SubscriptionsState {
   /** Records the oldest unresolved charge as an expense and moves to the next one. */
   markPaid: (id: string, payment: PaymentInput) => Transaction | undefined;
   /** Moves past the oldest unresolved charge without recording anything. */
-  skipCharge: (id: string) => void;
+  skipCharge: (id: string, expectedChargeDate: string) => boolean;
+  reopenCharge: (id: string, date: Date) => string | undefined;
+  removeReopenedCharge: (id: string, date: string) => boolean;
   /** Payments already recorded stay in the transaction history. */
   deleteSubscription: (id: string) => void;
   /** Pauses subscriptions charged to a deleted card. Returns how many were affected. */
@@ -127,7 +131,7 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
             if (sub.id !== id) return sub;
             const base = clean(input);
             const scheduleChanged =
-              base.cycle !== sub.cycle || base.interval !== sub.interval || !isSameDay(input.nextChargeDate, nextChargeDate(sub));
+              base.cycle !== sub.cycle || base.interval !== sub.interval || !isSameDay(input.nextChargeDate, chargeDate(sub, sub.nextIndex));
             // A new schedule starts over from the chosen next billing date.
             const schedule = scheduleChanged
               ? { anchorDate: dayISO(input.nextChargeDate), nextIndex: 0 }
@@ -142,6 +146,7 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
             const next: Subscription = {
               ...base,
               ...schedule,
+              ...(sub.reopenedChargeDates?.length ? { reopenedChargeDates: sub.reopenedChargeDates } : null),
               ...(homeRate !== undefined ? { homeRate } : null),
               id: sub.id,
               status: sub.status,
@@ -164,7 +169,10 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
 
       markPaid: (id, payment) => {
         const sub = get().subscriptions.find((s) => s.id === id);
-        if (!sub) return undefined;
+        if (!sub || sub.status !== 'active') return undefined;
+        const billingDate = nextChargeDate(sub).toISOString();
+        if (payment.expectedChargeDate !== undefined && payment.expectedChargeDate !== billingDate) return undefined;
+        const resolution = payment.advance === false ? {} : resolveNextCharge(sub);
         const home = useSettingsStore.getState().currency;
         const foreign = isForeign(sub, home);
         const amount = Math.abs(Math.round(payment.amount));
@@ -180,6 +188,7 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
             ? `${subscriptionTitle(sub)} · ${formatMoney(price, { currency: subscriptionCurrency(sub, home) })}`
             : subscriptionTitle(sub),
           subscriptionId: sub.id,
+          ...(payment.advance === false ? null : { subscriptionChargeDate: billingDate }),
           subscriptionPrice: price,
         });
         // Teach Tally how much this card adds over the market rate.
@@ -189,7 +198,7 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
             x.id === id
               ? {
                   ...x,
-                  nextIndex: payment.advance === false ? x.nextIndex : x.nextIndex + 1,
+                  ...resolution,
                   // Remember the card used; it's usually where the next charge lands too.
                   accountId: payment.accountId,
                   ...(payment.updatePrice ? { amount: price } : null),
@@ -202,10 +211,38 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
         return tx;
       },
 
-      skipCharge: (id) =>
+      skipCharge: (id, expectedChargeDate) => {
+        const sub = get().subscriptions.find((s) => s.id === id);
+        if (!sub || sub.status !== 'active' || nextChargeDate(sub).toISOString() !== expectedChargeDate) return false;
+        const resolution = resolveNextCharge(sub);
         set((s) => ({
-          subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, nextIndex: x.nextIndex + 1, updatedAt: nowISO() } : x)),
-        })),
+          subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, ...resolution, updatedAt: nowISO() } : x)),
+        }));
+        return true;
+      },
+
+      reopenCharge: (id, date) => {
+        const sub = get().subscriptions.find((s) => s.id === id);
+        if (!sub || !Number.isFinite(date.getTime())) return undefined;
+        const reopened = sub.reopenedChargeDates ?? [];
+        if (reopened.some((value) => isSameDay(new Date(value), date))) return undefined;
+        const value = dayISO(date);
+        const reopenedChargeDates = [...reopened, value].sort();
+        set((s) => ({
+          subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, reopenedChargeDates, updatedAt: nowISO() } : x)),
+        }));
+        return value;
+      },
+
+      removeReopenedCharge: (id, date) => {
+        const sub = get().subscriptions.find((s) => s.id === id);
+        if (!sub?.reopenedChargeDates?.includes(date)) return false;
+        const reopenedChargeDates = sub.reopenedChargeDates.filter((value) => value !== date);
+        set((s) => ({
+          subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, reopenedChargeDates, updatedAt: nowISO() } : x)),
+        }));
+        return true;
+      },
 
       deleteSubscription: (id) => set((s) => ({ subscriptions: s.subscriptions.filter((x) => x.id !== id) })),
 

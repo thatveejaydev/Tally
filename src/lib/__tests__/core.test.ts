@@ -16,8 +16,10 @@ import {
   remindedCharges,
   impliedMarkup,
   monthForecast,
+  nextChargeDate,
   paymentHistory,
   plannedReminders,
+  resolveNextCharge,
   resolveRate,
   sortSubscriptions,
   subscriptionTitle,
@@ -168,6 +170,38 @@ test('a charge due today counts, tomorrow is upcoming', () => {
     upcomingCharges([dueToday, tomorrow], 7, today).map((u) => [u.subscription.id, u.daysAway]),
     [['b', 1]],
   );
+});
+
+test('reopened June is due again after July was paid, and resolving it leaves August next', () => {
+  const june = day(2026, 6, 30);
+  const august = day(2026, 8, 31);
+  const s = sub({ nextIndex: 7, reopenedChargeDates: [june.toISOString()] });
+  assert.equal(dueCharges([s], august)[0]!.date.getTime(), june.getTime());
+  assert.equal(pendingCount(s, august), 2);
+  assert.equal(monthForecast([s], [], 'PHP', undefined, august).due.count, 2);
+
+  const resolved = { ...s, ...resolveNextCharge(s) };
+  assert.equal(resolved.nextIndex, 7);
+  assert.equal(dueCharges([resolved], august)[0]!.date.getTime(), august.getTime());
+  assert.equal(pendingCount(resolved, august), 1);
+});
+
+test('reopening an advance payment preserves its future reminder', () => {
+  const date = day(2026, 6, 30);
+  const s = sub({ nextIndex: 6, reopenedChargeDates: [date.toISOString()] });
+  const today = day(2026, 6, 28);
+  assert.equal(pendingCount(s, today), 0);
+  assert.equal(upcomingCharges([s], 7, today)[0]!.date.getTime(), date.getTime());
+  assert.equal(plannedReminders(s, today, 1)[0]!.chargeDate.getTime(), date.getTime());
+});
+
+test('a reopened date matching the regular schedule is counted and resolved once', () => {
+  const date = day(2026, 6, 30);
+  const s = sub({ nextIndex: 5, reopenedChargeDates: [date.toISOString()] });
+  assert.equal(pendingCount(s, date), 1);
+  const resolved = { ...s, ...resolveNextCharge(s) };
+  assert.deepEqual(resolved.reopenedChargeDates, []);
+  assert.equal(nextChargeDate(resolved).getTime(), day(2026, 7, 31).getTime());
 });
 
 test('firstIndexOnOrAfter skips past charges (resuming a paused subscription)', () => {

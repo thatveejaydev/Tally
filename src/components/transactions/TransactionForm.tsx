@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { parseISO } from 'date-fns';
@@ -7,6 +7,7 @@ import { AmountInput } from '../AmountInput';
 import { AccountCard } from '../cards/AccountCard';
 import { CategoryGrid } from '../CategoryGrid';
 import { CategoryIcon } from '../CategoryIcon';
+import { DateField } from '../DateField';
 import { StickyFooter } from '../StickyFooter';
 import { AppText } from '../ui/AppText';
 import { BottomSheet } from '../ui/BottomSheet';
@@ -27,9 +28,11 @@ import { format, isFutureDay, isSameDay, withTimeOf, yesterdayAtNow } from '../.
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory } from '../../lib/interest';
 import { centavosToInput, parseToCentavos } from '../../lib/money';
+import { reopenPaymentWithUndo } from '../../lib/subscriptionActions';
 import { deleteTransactionWithUndo } from '../../lib/transactionActions';
 import { useCategoriesStore } from '../../store/categoriesStore';
 import { useSettingsStore } from '../../store/settingsStore';
+import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
 import type { Account, Transaction, TransactionType } from '../../types/models';
@@ -39,13 +42,14 @@ export const NOTE_MAX = 200;
 interface Props {
   /** Existing transaction → edit mode. */
   existing?: Transaction;
+  reopenOnMount?: boolean;
   /** Preselect an account (e.g. "Add" from a card's detail screen). */
   initialAccountId?: string;
   /** Preselect a type (e.g. from the home-screen widget). */
   initialType?: TransactionType;
 }
 
-type Sheet = 'from' | 'to' | 'category' | 'date' | 'note' | null;
+type Sheet = 'from' | 'to' | 'category' | 'date' | 'note' | 'reopen' | null;
 
 function pickDefaultAccount(active: Account[], preferred: (string | null | undefined)[]): string | undefined {
   for (const id of preferred) if (id && active.some((a) => a.id === id)) return id;
@@ -64,7 +68,7 @@ function dateLabel(d: Date): string {
  * Add / edit a transaction. Layout: type switch, a boxed amount, one details card (account,
  * category, date — each opens a sheet), the transfer fee for transfers, and a note row.
  */
-export function TransactionForm({ existing, initialAccountId, initialType }: Props) {
+export function TransactionForm({ existing, initialAccountId, initialType, reopenOnMount }: Props) {
   const { colors, isDark } = useTheme();
   const money = useMoney();
   const { active, all } = useSortedAccounts();
@@ -72,6 +76,8 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
   const categories = useCategoriesStore((s) => s.categories);
   const addTransaction = useTransactionsStore((s) => s.addTransaction);
   const updateTransaction = useTransactionsStore((s) => s.updateTransaction);
+  const subscriptionId = existing?.type === 'expense' ? existing.subscriptionId : undefined;
+  const subscription = useSubscriptionsStore((s) => subscriptionId ? s.subscriptions.find((sub) => sub.id === subscriptionId) : undefined);
   const weekStartsOn = useSettingsStore((s) => s.weekStartsOn);
   const isEdit = existing !== undefined;
 
@@ -92,8 +98,11 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
   const [date, setDate] = useState<Date>(() => (existing ? parseISO(existing.date) : new Date()));
   const [note, setNote] = useState(existing?.note ?? '');
   const [submitted, setSubmitted] = useState(false);
-  const [sheet, setSheet] = useState<Sheet>(null);
+  const [sheet, setSheet] = useState<Sheet>(reopenOnMount && subscription ? 'reopen' : null);
+  const [billingDate, setBillingDate] = useState(() => existing ? new Date(existing.subscriptionChargeDate ?? existing.date) : new Date());
+  const [reopenError, setReopenError] = useState(false);
   const [iosDate, setIosDate] = useState(date);
+  const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const typeColor = type === 'expense' ? colors.expense : type === 'income' ? colors.income : colors.transfer;
   const isTransfer = type === 'transfer';
@@ -197,10 +206,20 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
   const category = typeCategories.find((c) => c.id === categoryId);
   const fromName = from?.name ?? 'the source account';
 
+  /** Not enough cards to make a transfer: there is nothing to pick as the other side. */
+  const needsAnotherCard = isTransfer && toOptions.length === 0;
+
   const save = () => {
     setSubmitted(true);
     if (!valid || !accountId || amountCentavos === null) {
       haptic.error();
+      // Take the user to the first thing that's missing (same order as `errors`).
+      if (amountCentavos === null || amountCentavos <= 0) amountRef.current?.focus();
+      else if (!accountId || !selectable.some((a) => a.id === accountId)) {
+        if (selectable.length > 0) setSheet('from');
+      } else if (isTransfer) {
+        if (!toAccountId && toOptions.length > 0) setSheet('to');
+      } else if (!category) setSheet('category');
       return;
     }
     const input = {
@@ -219,10 +238,34 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
     router.back();
   };
 
-  const remove = () => {
+  const removeExpense = () => {
     if (!existing) return;
+    setSheet(null);
     router.back();
     deleteTransactionWithUndo(existing);
+  };
+
+  const remove = () => {
+    if (subscription) {
+      setReopenError(false);
+      setSheet('reopen');
+      return;
+    }
+    removeExpense();
+  };
+
+  const changeBillingDate = (value: Date) => {
+    setBillingDate(value);
+    setReopenError(false);
+  };
+
+  const reopen = () => {
+    if (!existing || !reopenPaymentWithUndo(existing.id, billingDate)) {
+      setReopenError(true);
+      return;
+    }
+    setSheet(null);
+    router.back();
   };
 
   const accountOptions = (list: Account[]) =>
@@ -242,7 +285,13 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
         title={isEdit ? 'Edit transaction' : 'New transaction'}
         right={
           isEdit ? (
-            <IconButton icon="trash-outline" onPress={remove} accessibilityLabel="Delete transaction" color={colors.danger} background={colors.dangerSoft} />
+            <IconButton
+              icon={subscription ? 'arrow-undo-outline' : 'trash-outline'}
+              onPress={remove}
+              accessibilityLabel={subscription ? 'Reopen charge' : 'Delete transaction'}
+              color={colors.danger}
+              background={colors.dangerSoft}
+            />
           ) : undefined
         }
       />
@@ -268,6 +317,7 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
         <AmountInput
           variant="large"
           label="Amount"
+          ref={amountRef}
           value={amount}
           onChangeText={setAmount}
           autoFocus={!isEdit}
@@ -337,6 +387,15 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
               {toError ?? categoryError}
             </AppText>
           ) : null}
+          {needsAnotherCard ? (
+            <View style={[styles.helper, { backgroundColor: colors.transferSoft }]}>
+              <Icon name="information-circle" size={16} color={colors.transfer} />
+              <AppText variant="caption" color={colors.transfer} style={styles.flex}>
+                You need another card to transfer to.
+              </AppText>
+              <Button label="Add card" size="sm" onPress={() => router.push('/card/new')} />
+            </View>
+          ) : null}
           {negativeWarning ? (
             <View style={[styles.helper, { backgroundColor: colors.warningSoft }]}>
               <Icon name="warning" size={16} color={colors.warning} />
@@ -371,6 +430,9 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
             onPress={() => setSheet('note')}
           />
         </View>
+        {subscription ? (
+          <Button label="Reopen charge" icon="arrow-undo-outline" variant="secondary" onPress={remove} />
+        ) : null}
       </ScrollView>
 
       <StickyFooter>
@@ -384,11 +446,40 @@ export function TransactionForm({ existing, initialAccountId, initialType }: Pro
           icon="checkmark"
           size="lg"
           color={typeColor}
-          disabled={!valid}
+          // Stays tappable when incomplete: the tap shows what's missing and opens it.
+          style={valid ? undefined : styles.incomplete}
           onPress={save}
           accessibilityHint={valid ? undefined : errors.join('. ')}
         />
       </StickyFooter>
+
+      <BottomSheet
+        visible={sheet === 'reopen' && subscription !== undefined}
+        title="Reopen charge"
+        message={existing?.subscriptionChargeDate
+          ? `Remove this expense and reopen the charge due ${format(billingDate, 'MMM d, yyyy')}?`
+          : 'Choose the original billing date. Tally will remove this expense and reopen that charge.'}
+        onClose={() => setSheet(null)}
+      >
+        {!existing?.subscriptionChargeDate && Platform.OS === 'ios' ? (
+          <DateTimePicker
+            value={billingDate}
+            mode="date"
+            display="compact"
+            themeVariant={isDark ? 'dark' : 'light'}
+            onValueChange={(_e, value) => changeBillingDate(value)}
+            accessibilityLabel="Original billing date"
+          />
+        ) : null}
+        {!existing?.subscriptionChargeDate && Platform.OS !== 'ios' ? (
+          <DateField value={billingDate} onChange={changeBillingDate} mode="upcoming" />
+        ) : null}
+        {reopenError ? (
+          <AppText variant="caption" tone="danger">This charge could not be reopened. Check whether it’s already in the subscription’s history or waiting for confirmation.</AppText>
+        ) : null}
+        <Button label="Reopen charge" variant="danger" onPress={reopen} />
+        <Button label="Delete expense only" variant="secondary" onPress={removeExpense} accessibilityHint="Keeps the subscription schedule as it is" />
+      </BottomSheet>
 
       {/* ── Sheets ── */}
       <OptionSheet
@@ -480,4 +571,5 @@ const styles = StyleSheet.create({
   swapBtn: { position: 'absolute', width: 38, height: 38, borderWidth: StyleSheet.hairlineWidth },
   helper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.md },
   categoryList: { maxHeight: 420 },
+  incomplete: { opacity: 0.5 },
 });
