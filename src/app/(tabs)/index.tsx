@@ -16,6 +16,7 @@ import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { greeting } from '../../lib/dates';
+import { haptic } from '../../lib/haptics';
 import { monthRange, summarize } from '../../lib/selectors';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
@@ -90,6 +91,10 @@ export default function OverviewScreen() {
               index={focusedIndex}
               onIndexChange={(i) => setFocused(active[i]?.id ?? null)}
               onPressCard={(a) => router.push({ pathname: '/card/[id]', params: { id: a.id } })}
+              onLongPressCard={(a) => {
+                haptic.medium();
+                router.push({ pathname: '/transaction/new', params: { accountId: a.id } });
+              }}
             />
           )}
         </View>

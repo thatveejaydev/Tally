@@ -77,6 +77,8 @@ export type ReminderLead = 0 | 1 | 3 | 7;
 export interface Subscription {
   id: string;
   name: string;
+  /** Tier or plan name, e.g. "Plus" (optional). */
+  plan?: string;
   /** Current price, in minor units of `currency`. */
   amount: number;
   /**

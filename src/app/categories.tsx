@@ -1,6 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import Animated from 'react-native-reanimated';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { StickyFooter } from '../components/StickyFooter';
 import { AppText } from '../components/ui/AppText';
@@ -12,6 +11,7 @@ import { ModalHeader } from '../components/ui/ModalHeader';
 import { OptionSheet } from '../components/ui/OptionSheet';
 import { PressableScale } from '../components/ui/PressableScale';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { SortableList } from '../components/ui/SortableList';
 import { TextField } from '../components/ui/TextField';
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../constants/categories';
 import { HIT_TARGET, radius, spacing } from '../constants/theme';
@@ -23,7 +23,6 @@ import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
 import type { Category, CategoryType } from '../types/models';
-import { FADE_IN, LAYOUT } from '../constants/motion';
 
 type Editing = { mode: 'new'; type: CategoryType } | { mode: 'edit'; category: Category } | null;
 
@@ -32,8 +31,11 @@ export default function CategoriesScreen() {
   const [type, setType] = useState<CategoryType>('expense');
   const [editing, setEditing] = useState<Editing>(null);
   const [moving, setMoving] = useState<Category | null>(null);
+  /** Scrolling is paused while a row is dragged so the two gestures don't fight. */
+  const [dragging, setDragging] = useState(false);
   const categories = useCategoriesStore((s) => s.categories);
   const deleteCategory = useCategoriesStore((s) => s.deleteCategory);
+  const reorderCategories = useCategoriesStore((s) => s.reorderCategories);
   const transactions = useTransactionsStore((s) => s.transactions);
 
   const usage = useMemo(() => {
@@ -98,34 +100,48 @@ export default function CategoriesScreen() {
           ]}
         />
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} scrollEnabled={!dragging}>
         {list.length === 0 ? (
           <EmptyState icon="pricetags-outline" title="No categories" message="Add one to start organizing." actionLabel="Add category" onAction={() => setEditing({ mode: 'new', type })} />
         ) : (
-          <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            {list.map((c, i) => (
-              <Animated.View key={c.id} entering={FADE_IN} layout={LAYOUT}>
-                {i > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
-                <Pressable
-                  onPress={() => setEditing({ mode: 'edit', category: c })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${c.name}, used ${usage.get(c.id) ?? 0} times`}
-                  style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
-                >
-                  <CategoryIcon icon={c.icon} color={c.color} size={38} />
-                  <View style={styles.flex}>
-                    <AppText variant="bodyStrong" numberOfLines={1}>
-                      {c.name}
-                    </AppText>
-                    <AppText variant="caption" tone="subtle">
-                      {usage.get(c.id) ?? 0} transactions
-                    </AppText>
-                  </View>
-                  <Icon name="chevron-forward" size={18} color={colors.textSubtle} />
-                </Pressable>
-              </Animated.View>
-            ))}
-          </View>
+          <>
+            <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <SortableList
+                key={type}
+                items={list}
+                itemLabel={(c) => c.name}
+                separatorInset={66}
+                onDragChange={(d) => setDragging(d)}
+                onReorder={(ids) => {
+                  reorderCategories(ids);
+                  haptic.success();
+                }}
+                renderItem={(c) => (
+                  <Pressable
+                    onPress={() => setEditing({ mode: 'edit', category: c })}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.name}, used ${usage.get(c.id) ?? 0} times`}
+                    style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
+                  >
+                    <CategoryIcon icon={c.icon} color={c.color} size={38} />
+                    <View style={styles.flex}>
+                      <AppText variant="bodyStrong" numberOfLines={1}>
+                        {c.name}
+                      </AppText>
+                      <AppText variant="caption" tone="subtle">
+                        {usage.get(c.id) ?? 0} transactions
+                      </AppText>
+                    </View>
+                  </Pressable>
+                )}
+              />
+            </View>
+            {list.length > 1 ? (
+              <AppText variant="caption" tone="subtle" style={styles.hint}>
+                Drag the handle to reorder. This order is used when picking a category.
+              </AppText>
+            ) : null}
+          </>
         )}
       </ScrollView>
 
@@ -309,8 +325,8 @@ const styles = StyleSheet.create({
   padded: { paddingHorizontal: spacing.xl, paddingBottom: spacing.md },
   content: { paddingHorizontal: spacing.xl, paddingBottom: 60 },
   group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  sep: { height: StyleSheet.hairlineWidth, marginLeft: 66 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: HIT_TARGET + 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingLeft: spacing.lg, paddingVertical: spacing.md, minHeight: HIT_TARGET + 12 },
+  hint: { marginTop: spacing.sm, marginHorizontal: spacing.xs },
   editor: { padding: spacing.xl, gap: spacing.md, paddingBottom: 40 },
   previewRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginBottom: spacing.sm },
   label: { marginLeft: spacing.xs, marginTop: spacing.sm },

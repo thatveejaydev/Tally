@@ -5,7 +5,7 @@ import { FADE_IN } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
 import { useDueCharges, useSubscriptionMoney, useToday, useUpcomingCharges } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
-import { relativeDay } from '../../lib/subscriptions';
+import { relativeDay, subscriptionTitle } from '../../lib/subscriptions';
 import type { Subscription } from '../../types/models';
 import { AppText } from '../ui/AppText';
 import { Icon } from '../ui/Icon';
@@ -66,12 +66,12 @@ export function UpcomingSubscriptions() {
               isDue ? openPayment(sub.id) : router.push({ pathname: '/subscription/[id]', params: { id: sub.id } })
             }
             accessibilityRole="button"
-            accessibilityLabel={`${sub.name}, ${price(sub)}, ${isDue ? `due ${when}, tap to confirm` : when}`}
+            accessibilityLabel={`${subscriptionTitle(sub)}, ${price(sub)}, ${isDue ? `due ${when}, tap to confirm` : when}`}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
           >
             <SubscriptionAvatar name={sub.name} size={32} />
             <AppText variant="body" numberOfLines={1} style={styles.flex}>
-              {sub.name}
+              {subscriptionTitle(sub)}
             </AppText>
             {isDue ? (
               <View style={[styles.dueTag, { backgroundColor: colors.warningSoft }]}>

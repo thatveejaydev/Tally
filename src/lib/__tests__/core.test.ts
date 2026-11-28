@@ -19,6 +19,7 @@ import {
   plannedReminders,
   resolveRate,
   sortSubscriptions,
+  subscriptionTitle,
   type FxSnapshot,
   toHome,
   totalMonthlyCost,
@@ -393,4 +394,26 @@ test('migrateLegacyAdjustment: moves old "Others" adjustments to the adjustment 
   // Other notes or categories are left alone.
   assert.equal(migrateLegacyAdjustment({ type: 'expense' as const, categoryId: 'exp-others', note: 'Snacks' }).categoryId, 'exp-others');
   assert.equal(migrateLegacyAdjustment({ type: 'expense' as const, categoryId: 'exp-food', note: 'Balance adjustment' }).categoryId, 'exp-food');
+});
+
+test('subscriptionTitle appends the plan only when set', () => {
+  assert.equal(subscriptionTitle({ name: 'ChatGPT', plan: 'Plus' }), 'ChatGPT Plus');
+  assert.equal(subscriptionTitle({ name: 'Netflix' }), 'Netflix');
+});
+
+test('reorderSubset reorders only the given ids, in their existing slots', async () => {
+  const { reorderSubset } = await import('../reorder.ts');
+  const all = [{ id: 'e1' }, { id: 'i1' }, { id: 'e2' }, { id: 'sys' }, { id: 'e3' }, { id: 'i2' }];
+  const out = reorderSubset(all, ['e3', 'e1', 'e2']).map((x) => x.id);
+  assert.deepEqual(out, ['e3', 'i1', 'e1', 'sys', 'e2', 'i2']);
+  // Unknown and duplicate ids are ignored.
+  assert.deepEqual(reorderSubset(all, ['i2', 'nope', 'i1', 'i2']).map((x) => x.id), ['e1', 'i2', 'e2', 'sys', 'e3', 'i1']);
+});
+
+test('movePositions shifts the rows between from and to', async () => {
+  const { movePositions, moveItem } = await import('../reorder.ts');
+  assert.deepEqual(movePositions({ a: 0, b: 1, c: 2, d: 3 }, 0, 2), { a: 2, b: 0, c: 1, d: 3 });
+  assert.deepEqual(movePositions({ a: 0, b: 1, c: 2, d: 3 }, 3, 1), { a: 0, b: 2, c: 3, d: 1 });
+  assert.deepEqual(moveItem(['a', 'b', 'c'], 2, 0), ['c', 'a', 'b']);
+  assert.deepEqual(moveItem(['a', 'b'], 0, 5), ['a', 'b']);
 });

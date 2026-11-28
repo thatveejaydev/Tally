@@ -16,7 +16,7 @@ import { getFxSnapshot } from '../store/fxStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { formatMoney } from './money';
-import { estimatedHomeAmount, isForeign, plannedReminders, REMINDER_HOUR, subscriptionCurrency, type PlannedReminder } from './subscriptions';
+import { estimatedHomeAmount, isForeign, plannedReminders, REMINDER_HOUR, subscriptionCurrency, subscriptionTitle, type PlannedReminder } from './subscriptions';
 import type { Subscription } from '../types/models';
 
 const CHANNEL_ID = 'subscriptions';
@@ -98,13 +98,13 @@ function describe(r: PlannedReminder, sub: Subscription): { title: string; body:
   switch (r.kind) {
     case 'trial':
       return {
-        title: `${sub.name} trial ends tomorrow`,
+        title: `${subscriptionTitle(sub)} trial ends tomorrow`,
         body: `You'll be charged ${price} on ${day}. Cancel before then if you don't want to keep it.`,
       };
     case 'advance':
-      return { title: `${sub.name} renews soon`, body: `${price} on ${day}.` };
+      return { title: `${subscriptionTitle(sub)} renews soon`, body: `${price} on ${day}.` };
     case 'due':
-      return { title: `${sub.name} is due today`, body: `${price}. Tap to confirm the payment in Tally.` };
+      return { title: `${subscriptionTitle(sub)} is due today`, body: `${price}. Tap to confirm the payment in Tally.` };
   }
 }
 

@@ -5,13 +5,15 @@ import type { BillingCycle, ReminderLead, Subscription, SubscriptionStatus, Tran
 import { newId, nowISO } from '../lib/id';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { formatMoney } from '../lib/money';
-import { firstIndexOnOrAfter, isForeign, nextChargeDate, subscriptionCurrency } from '../lib/subscriptions';
+import { firstIndexOnOrAfter, isForeign, nextChargeDate, subscriptionCurrency, subscriptionTitle } from '../lib/subscriptions';
 import { useFxStore } from './fxStore';
 import { useSettingsStore } from './settingsStore';
 import { useTransactionsStore } from './transactionsStore';
 
 export interface SubscriptionInput {
   name: string;
+  /** Optional tier or plan name; empty = none. */
+  plan?: string;
   /** Minor units of `currency`. */
   amount: number;
   currency: string;
@@ -76,8 +78,10 @@ function dayISO(d: Date): string {
 function clean(input: SubscriptionInput) {
   const note = input.note?.trim();
   const email = input.email?.trim().toLowerCase();
+  const plan = input.plan?.trim();
   return {
     name: input.name.trim() || 'Untitled',
+    ...(plan ? { plan } : null),
     amount: Math.abs(Math.round(input.amount)),
     currency: input.currency,
     accountId: input.accountId,
@@ -172,7 +176,9 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
           categoryId: sub.categoryId,
           date: payment.date,
           // Keep the original price in the history, e.g. "Netflix · $15.49".
-          note: foreign ? `${sub.name} · ${formatMoney(price, { currency: subscriptionCurrency(sub, home) })}` : sub.name,
+          note: foreign
+            ? `${subscriptionTitle(sub)} · ${formatMoney(price, { currency: subscriptionCurrency(sub, home) })}`
+            : subscriptionTitle(sub),
           subscriptionId: sub.id,
           subscriptionPrice: price,
         });

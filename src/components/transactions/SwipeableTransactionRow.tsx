@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
@@ -36,19 +36,8 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: P
         rightThreshold={56}
         overshootRight={false}
         onSwipeableWillOpen={() => haptic.selection()}
-        containerStyle={{ backgroundColor: colors.danger }}
-        renderRightActions={() => (
-          <Pressable
-            onPress={remove}
-            accessibilityRole="button"
-            accessibilityLabel="Delete transaction"
-            style={[styles.action, { backgroundColor: colors.danger }]}
-          >
-            <Icon name="trash" size={20} color={colors.white} />
-            <AppText variant="micro" color={colors.white}>
-              Delete
-            </AppText>
-          </Pressable>
+        renderRightActions={(progress) => (
+          <DeleteAction progress={progress} onPress={remove} color={colors.danger} textColor={colors.white} />
         )}
       >
         <TransactionRow tx={tx} onPress={onPress} perspectiveAccountId={perspectiveAccountId} />
@@ -57,6 +46,39 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: P
   );
 }
 
+/**
+ * Hidden while the row is closed: otherwise its red background sits behind the row and
+ * bleeds through the antialiased rounded corners of the card.
+ */
+function DeleteAction({
+  progress,
+  onPress,
+  color,
+  textColor,
+}: {
+  progress: SharedValue<number>;
+  onPress: () => void;
+  color: string;
+  textColor: string;
+}) {
+  const visible = useAnimatedStyle(() => ({ opacity: progress.value > 0.01 ? 1 : 0 }));
+  return (
+    <Animated.View style={visible}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel="Delete transaction"
+        style={[styles.action, { backgroundColor: color }]}
+      >
+        <Icon name="trash" size={20} color={textColor} />
+        <AppText variant="micro" color={textColor}>
+          Delete
+        </AppText>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
-  action: { width: 88, alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+  action: { flex: 1, width: 88, alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
 });

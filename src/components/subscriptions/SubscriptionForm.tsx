@@ -33,6 +33,7 @@ import { useUIStore } from '../../store/uiStore';
 import type { BillingCycle, ReminderLead, Subscription } from '../../types/models';
 
 export const SUBSCRIPTION_NAME_MAX = 40;
+export const SUBSCRIPTION_PLAN_MAX = 30;
 /** Loose check: something@something.tld (real validation is the provider's job). */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NOTE_MAX = 200;
@@ -69,6 +70,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   );
 
   const [name, setName] = useState(existing?.name ?? '');
+  const [plan, setPlan] = useState(existing?.plan ?? '');
   const home = useSettingsStore((s) => s.currency);
   const [amount, setAmount] = useState(existing ? centavosToInput(existing.amount) : '');
   const [currency, setCurrency] = useState(() => (existing ? subscriptionCurrency(existing, home) : home));
@@ -141,6 +143,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
     }
     const input = {
       name,
+      plan,
       amount: amountCentavos,
       currency,
       accountId,
@@ -244,6 +247,14 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
             autoFocus={!isEdit}
             autoCapitalize="words"
             error={submitted ? nameError : null}
+          />
+          <TextField
+            label="Plan (optional)"
+            value={plan}
+            onChangeText={setPlan}
+            placeholder="e.g. Plus, Pro, Family"
+            maxLength={SUBSCRIPTION_PLAN_MAX}
+            autoCapitalize="words"
           />
           <AmountInput
             label="Price per charge"

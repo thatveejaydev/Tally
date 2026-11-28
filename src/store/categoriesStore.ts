@@ -4,6 +4,7 @@ import type { Category, CategoryType } from '../types/models';
 import { DEFAULT_CATEGORIES, withSystemCategories } from '../constants/categories';
 import { newId } from '../lib/id';
 import { isAdjustmentCategory } from '../lib/interest';
+import { reorderSubset } from '../lib/reorder';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { useTransactionsStore } from './transactionsStore';
 import { useSubscriptionsStore } from './subscriptionsStore';
@@ -25,6 +26,8 @@ interface CategoriesState {
    * The hidden "Balance adjustment" categories and the last category of a type can't be deleted.
    */
   deleteCategory: (id: string, reassignTo?: string) => void;
+  /** Puts these categories in this order; all others keep their place. List order is display order everywhere. */
+  reorderCategories: (orderedIds: string[]) => void;
   replaceAll: (categories: Category[]) => void;
 }
 
@@ -69,6 +72,8 @@ export const useCategoriesStore = create<CategoriesState>()(
         }
         set((s) => ({ categories: s.categories.filter((c) => c.id !== id) }));
       },
+
+      reorderCategories: (orderedIds) => set((s) => ({ categories: reorderSubset(s.categories, orderedIds) })),
 
       replaceAll: (categories) => set({ categories: withSystemCategories(categories) }),
     }),

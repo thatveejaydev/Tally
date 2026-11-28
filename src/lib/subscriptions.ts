@@ -94,6 +94,11 @@ export function subscriptionCurrency(sub: Pick<Subscription, 'currency'>, home: 
   return sub.currency ?? home;
 }
 
+/** Name plus tier when set, e.g. "ChatGPT Plus". */
+export function subscriptionTitle(sub: Pick<Subscription, 'name' | 'plan'>): string {
+  return sub.plan ? `${sub.name} ${sub.plan}` : sub.name;
+}
+
 export function isForeign(sub: Pick<Subscription, 'currency'>, home: string): boolean {
   return subscriptionCurrency(sub, home) !== home;
 }

@@ -29,6 +29,7 @@ import {
   nextChargeDate,
   relativeDay,
   toHome,
+  subscriptionTitle,
 } from '../../lib/subscriptions';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useAccountsStore } from '../../store/accountsStore';
@@ -127,7 +128,7 @@ function Detail({ sub }: { sub: Subscription }) {
   return (
     <View style={styles.flex}>
       <ModalHeader
-        title={sub.name}
+        title={subscriptionTitle(sub)}
         leading="back"
         right={
           <IconButton

@@ -156,7 +156,18 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
       <ModalHeader
         title={account.name}
         leading="back"
-        right={<IconButton icon="ellipsis-horizontal" onPress={() => setMenuOpen(true)} accessibilityLabel="More actions" />}
+        right={
+          <View style={styles.headerActions}>
+            {account.archived ? null : (
+              <IconButton
+                icon="add"
+                onPress={() => router.push({ pathname: '/transaction/new', params: { accountId: account.id } })}
+                accessibilityLabel="Add transaction"
+              />
+            )}
+            <IconButton icon="ellipsis-horizontal" onPress={() => setMenuOpen(true)} accessibilityLabel="More actions" />
+          </View>
+        }
       />
       <OptionSheet
         visible={menuOpen}
@@ -333,6 +344,7 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   flex: { flex: 1 },
   content: { paddingHorizontal: spacing.xl, paddingBottom: 60 },
   cardWrap: { alignSelf: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },

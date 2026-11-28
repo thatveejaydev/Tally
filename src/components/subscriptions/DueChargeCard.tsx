@@ -4,7 +4,7 @@ import { radius, spacing } from '../../constants/theme';
 import { useSubscriptionMoney } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
 import { quickPay, skipWithUndo } from '../../lib/subscriptionActions';
-import { relativeDay, relativeDayInline, type DueCharge } from '../../lib/subscriptions';
+import { relativeDay, relativeDayInline, subscriptionTitle, type DueCharge } from '../../lib/subscriptions';
 import { isForeign } from '../../lib/subscriptions';
 import { useAccountsStore } from '../../store/accountsStore';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -37,14 +37,14 @@ export function DueChargeCard({ due, now }: { due: DueCharge; now: Date }) {
       <Pressable
         onPress={() => openPayment(sub.id)}
         accessibilityRole="button"
-        accessibilityLabel={`${sub.name}, ${price(sub)} due ${when}${more > 0 ? `, ${more} more after this` : ''}`}
+        accessibilityLabel={`${subscriptionTitle(sub)}, ${price(sub)} due ${when}${more > 0 ? `, ${more} more after this` : ''}`}
         accessibilityHint="Opens the payment to review before confirming"
         style={styles.row}
       >
         <SubscriptionAvatar name={sub.name} />
         <View style={styles.middle}>
           <AppText variant="bodyStrong" numberOfLines={1}>
-            {sub.name}
+            {subscriptionTitle(sub)}
           </AppText>
           <AppText variant="caption" tone="warning" numberOfLines={1}>
             Due {relativeDayInline(due.date, now)}

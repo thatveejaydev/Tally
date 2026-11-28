@@ -28,13 +28,15 @@ interface Props {
   index: number;
   onIndexChange: (index: number) => void;
   onPressCard: (account: Account) => void;
+  /** Long-press on the front card (e.g. quick-add a transaction to it). */
+  onLongPressCard?: (account: Account) => void;
 }
 
 /**
  * Swipeable stacked deck. The front card is fully visible, the next cards peek out
  * below it (offset, scaled down, dimmed). Swipe left/right to move through cards.
  */
-export function CardStack({ accounts, width, index, onIndexChange, onPressCard }: Props) {
+export function CardStack({ accounts, width, index, onIndexChange, onPressCard, onLongPressCard }: Props) {
   const height = width / CARD_RATIO;
   const n = accounts.length;
   const current = Math.max(0, Math.min(index, n - 1));
@@ -114,6 +116,7 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard }
                 height={height}
                 isFront={i === current}
                 onPress={() => onPressCard(a)}
+                onLongPress={onLongPressCard ? () => onLongPressCard(a) : undefined}
               />
             ))}
         </Animated.View>
@@ -131,6 +134,7 @@ function StackCard({
   height,
   isFront,
   onPress,
+  onLongPress,
 }: {
   account: Account;
   i: number;
@@ -139,6 +143,7 @@ function StackCard({
   height: number;
   isFront: boolean;
   onPress: () => void;
+  onLongPress?: () => void;
 }) {
   const { colors } = useTheme();
 
@@ -177,7 +182,14 @@ function StackCard({
       accessibilityElementsHidden={!isFront}
       importantForAccessibility={isFront ? 'auto' : 'no-hide-descendants'}
     >
-      <PressableScale onPress={onPress} scaleTo={0.98} hapticFeedback="light" accessibilityRole="button" accessibilityHint="Opens card details">
+      <PressableScale
+        onPress={onPress}
+        onLongPress={onLongPress}
+        scaleTo={0.98}
+        hapticFeedback="light"
+        accessibilityRole="button"
+        accessibilityHint={onLongPress ? 'Opens card details. Long-press to add a transaction.' : 'Opens card details'}
+      >
         <AccountCard account={account} width={width} />
       </PressableScale>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, { backgroundColor: colors.black, borderRadius: 20 }, dimStyle]} />

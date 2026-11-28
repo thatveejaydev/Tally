@@ -255,6 +255,7 @@ function validSubscription(v: unknown): v is Subscription {
     LEADS.includes(v.remindDaysBefore as number) &&
     optStr(v.trialEndsAt) &&
     optStr(v.email) &&
+    optStr(v.plan) &&
     optStr(v.note) &&
     isStr(v.createdAt) &&
     isStr(v.updatedAt)

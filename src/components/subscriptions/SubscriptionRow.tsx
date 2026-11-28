@@ -4,7 +4,7 @@ import { HIT_TARGET, radius, spacing } from '../../constants/theme';
 import { useMoney } from '../../hooks/useMoney';
 import { useHomeEstimate, useSubscriptionMoney } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
-import { cycleLabel, cycleSuffix, isInTrial, nextChargeDate, relativeDay } from '../../lib/subscriptions';
+import { cycleLabel, cycleSuffix, isInTrial, nextChargeDate, relativeDay, subscriptionTitle } from '../../lib/subscriptions';
 import { useAccountsStore } from '../../store/accountsStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { Subscription } from '../../types/models';
@@ -49,7 +49,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now
     <Pressable
       onPress={() => onPress(sub)}
       accessibilityRole="button"
-      accessibilityLabel={`${sub.name}, ${price(sub)} ${cycleLabel(sub.cycle, sub.interval)}, ${
+      accessibilityLabel={`${subscriptionTitle(sub)}, ${price(sub)} ${cycleLabel(sub.cycle, sub.interval)}, ${
         sub.status === 'active' ? `next charge ${when}` : when
       }${trial ? ', free trial' : ''}`}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.surfacePressed : colors.surface }]}
@@ -59,6 +59,11 @@ export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now
         <View style={styles.titleRow}>
           <AppText variant="bodyStrong" numberOfLines={1} style={styles.shrink} color={inactive ? colors.textMuted : colors.text}>
             {sub.name}
+            {sub.plan ? (
+              <AppText variant="caption" tone="subtle">
+                {` ${sub.plan}`}
+              </AppText>
+            ) : null}
           </AppText>
           {trial ? <StatusBadge label="Trial" tone="transfer" /> : null}
         </View>

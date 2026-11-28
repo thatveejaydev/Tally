@@ -27,6 +27,7 @@ import {
   pendingCount,
   relativeDayInline,
   subscriptionCurrency,
+  subscriptionTitle,
 } from '../../lib/subscriptions';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { Subscription } from '../../types/models';
@@ -124,7 +125,7 @@ function PayForm({ sub, focusAmount }: { sub: Subscription; focusAmount?: boolea
         <View style={[styles.padded, styles.hero]}>
           <SubscriptionAvatar name={sub.name} size={56} />
           <AppText variant="heading" align="center" numberOfLines={2}>
-            {sub.name}
+            {subscriptionTitle(sub)}
           </AppText>
           <AppText variant="caption" color={early ? colors.textMuted : colors.warning} align="center">
             {status}
