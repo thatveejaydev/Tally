@@ -22,16 +22,15 @@ export type CardPattern =
   | 'diagonal' // diagonal light bands
   | 'rings' // concentric rings
   | 'grid' // subtle dot grid
-  | 'arcs'; // big arcs from the top-left
+  | 'arcs' // big arcs from the top-left
+  | 'honeycomb' // hex grid fading in from the right, two accent cells
+  | 'facets'; // low-poly faceted shards on the right, one accent shard
 
+/** Type styling for the card name (the text itself is the account's nickname, as typed). */
 export interface WordmarkStyle {
-  /** Text rendered when no logo image exists. Defaults to displayName. */
-  text?: string;
   weight?: '500' | '600' | '700' | '800' | '900';
   italic?: boolean;
   letterSpacing?: number;
-  uppercase?: boolean;
-  lowercase?: boolean;
 }
 
 export interface Provider {
@@ -82,8 +81,8 @@ const DEFS: ProviderDef[] = [
     group: 'ewallet',
     colors: { primary: '#0B0B0D', secondary: '#00D26A', text: '#FFFFFF' },
     gradient: ['#1C1D22', '#0E0F12', '#050506'],
-    pattern: 'arcs',
-    wordmark: { weight: '800', lowercase: true, letterSpacing: -0.5 },
+    pattern: 'honeycomb',
+    wordmark: { weight: '800', letterSpacing: -0.5 },
     chip: false,
     keywords: ['paymaya'],
   },
@@ -95,7 +94,7 @@ const DEFS: ProviderDef[] = [
     colors: { primary: '#00B2B8', secondary: '#7CF3E7', text: '#FFFFFF' },
     gradient: ['#1BC6C2', '#00A3B4', '#007A93'],
     pattern: 'rings',
-    wordmark: { text: 'GoTyme', weight: '800' },
+    wordmark: { weight: '800' },
     chip: true,
     keywords: ['gotyme bank', 'go tyme'],
   },
@@ -144,7 +143,7 @@ const DEFS: ProviderDef[] = [
     colors: { primary: '#00843D', secondary: '#F6C200', text: '#FFFFFF' },
     gradient: ['#11A04F', '#00843D', '#005A28'],
     pattern: 'waves',
-    wordmark: { text: 'LANDBANK', weight: '800', letterSpacing: 1 },
+    wordmark: { weight: '800', letterSpacing: 1 },
     chip: true,
     keywords: ['lbp', 'land bank of the philippines'],
   },
@@ -155,7 +154,7 @@ const DEFS: ProviderDef[] = [
     group: 'bank',
     colors: { primary: '#0033A0', secondary: '#FDB913', text: '#FFFFFF' },
     gradient: ['#1446B8', '#0033A0', '#001E6B'],
-    pattern: 'arcs',
+    pattern: 'facets',
     wordmark: { weight: '900', letterSpacing: 1 },
     chip: true,
     keywords: ['banco de oro', 'bdo unibank'],
@@ -251,7 +250,7 @@ const DEFS: ProviderDef[] = [
     group: 'bank',
     colors: { primary: '#FF5B24', secondary: '#FFB08A', text: '#FFFFFF' },
     gradient: ['#FF7A3D', '#FF5B24', '#E23E0B'],
-    pattern: 'arcs',
+    pattern: 'rings',
     wordmark: { weight: '800' },
     chip: true,
     keywords: ['mari', 'sea'],
@@ -288,7 +287,7 @@ const DEFS: ProviderDef[] = [
     colors: { primary: '#6B2BD9', secondary: '#FF4FB8', text: '#FFFFFF' },
     gradient: ['#8A3FFC', '#6B2BD9', '#C2268E'],
     pattern: 'circles',
-    wordmark: { weight: '900', lowercase: true, letterSpacing: -0.5 },
+    wordmark: { weight: '900', letterSpacing: -0.5 },
     chip: true,
     keywords: ['tonik bank'],
   },
@@ -373,6 +372,25 @@ export const CUSTOM_GRADIENTS: [string, string][] = [
   ['#111827', '#000000'],
   ['#D4AF37', '#8C6D1F'],
 ];
+
+/** Patterns offered for Custom cards, in picker order. */
+export const CARD_PATTERNS: { value: CardPattern; label: string }[] = [
+  { value: 'rings', label: 'Rings' },
+  { value: 'facets', label: 'Facets' },
+  { value: 'honeycomb', label: 'Honeycomb' },
+  { value: 'circles', label: 'Circles' },
+  { value: 'waves', label: 'Waves' },
+  { value: 'diagonal', label: 'Bands' },
+  { value: 'grid', label: 'Dots' },
+  { value: 'arcs', label: 'Arcs' },
+  { value: 'none', label: 'Plain' },
+];
+
+const PATTERN_SET = new Set<string>(CARD_PATTERNS.map((p) => p.value));
+
+export function isCardPattern(v: string | undefined): v is CardPattern {
+  return v !== undefined && PATTERN_SET.has(v);
+}
 
 export const KIND_LABELS: Record<AccountKind, string> = {
   bank: 'Debit',

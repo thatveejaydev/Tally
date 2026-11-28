@@ -185,6 +185,7 @@ function validAccount(v: unknown): v is Account {
     optStr(v.customProviderName) &&
     (v.customGradient === undefined ||
       (Array.isArray(v.customGradient) && v.customGradient.length === 2 && v.customGradient.every(isStr))) &&
+    optStr(v.customPattern) &&
     (v.interest === undefined ||
       (isObj(v.interest) &&
         typeof v.interest.rate === 'number' &&

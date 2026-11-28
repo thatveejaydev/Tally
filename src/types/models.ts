@@ -23,6 +23,8 @@ export interface Account {
   customProviderName?: string;
   /** Only for providerId === 'custom': two gradient stops. */
   customGradient?: [string, string];
+  /** Only for providerId === 'custom': card art pattern (a CardPattern id; unknown values fall back to the default). */
+  customPattern?: string;
   /** Set when the account earns interest (savings, digital banks, e-wallet savings). */
   interest?: AccountInterest;
 }

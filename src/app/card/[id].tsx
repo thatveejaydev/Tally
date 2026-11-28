@@ -15,7 +15,7 @@ import { IconButton } from '../../components/ui/IconButton';
 import { ModalHeader } from '../../components/ui/ModalHeader';
 import { OptionSheet } from '../../components/ui/OptionSheet';
 import { PressableScale } from '../../components/ui/PressableScale';
-import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID } from '../../constants/providers';
+import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID, getProvider, isCardPattern } from '../../constants/providers';
 import { radius, shadow, spacing } from '../../constants/theme';
 import { useAccount, useAccountBalance } from '../../hooks/useBalances';
 import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
@@ -319,8 +319,8 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
     startingBalance: account.startingBalance === 0 ? '' : centavosToInput(Math.abs(account.startingBalance)),
     kind: account.kind,
     last4: account.last4 ?? '',
-    customProviderName: account.customProviderName ?? '',
     customGradient: account.customGradient ?? CUSTOM_GRADIENTS[1]!,
+    customPattern: isCardPattern(account.customPattern) ? account.customPattern : getProvider(CUSTOM_PROVIDER_ID).pattern,
     interestOn: account.interest !== undefined,
     interestRate: account.interest ? String(account.interest.rate) : '',
   }));
@@ -338,7 +338,7 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
       startingBalance: sign * (parseToCentavos(draft.startingBalance) ?? 0),
       kind: draft.kind,
       last4: draft.last4,
-      ...(isCustom ? { customProviderName: draft.customProviderName, customGradient: draft.customGradient } : null),
+      ...(isCustom ? { customGradient: draft.customGradient, customPattern: draft.customPattern } : null),
       interest: draftInterest(draft),
     });
     if (draftInterest(draft) && !account.interest) void ensureReminderPermission();

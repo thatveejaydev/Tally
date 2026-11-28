@@ -4,7 +4,10 @@ import type { Provider } from '../../constants/providers';
 
 interface Props {
   provider: Provider;
-  /** Overrides the wordmark text (used by Custom providers). */
+  /**
+   * The card's name, shown as typed in the brand's wordmark weight. When it is just the
+   * provider's name and a logo image exists, the logo is shown instead.
+   */
   text?: string;
   color: string;
   /** Logo height in pt. */
@@ -18,8 +21,10 @@ interface Props {
  */
 export function ProviderLogo({ provider, text, color, height, maxWidth }: Props) {
   const [failed, setFailed] = useState(false);
+  const trimmed = text?.trim() ?? '';
+  const isBrandName = trimmed === '' || trimmed.toLowerCase() === provider.displayName.toLowerCase();
 
-  if (provider.logo !== undefined && !failed && text === undefined) {
+  if (provider.logo !== undefined && !failed && isBrandName) {
     return (
       <Image
         source={provider.logo}
@@ -33,9 +38,8 @@ export function ProviderLogo({ provider, text, color, height, maxWidth }: Props)
   }
 
   const w = provider.wordmark ?? {};
-  let label = text ?? w.text ?? provider.displayName;
-  if (w.uppercase) label = label.toUpperCase();
-  if (w.lowercase) label = label.toLowerCase();
+  // Shown exactly as the user typed it (no brand casing), falling back to the provider name.
+  const label = trimmed || provider.displayName;
 
   return (
     <View style={[styles.wrap, { maxWidth, height }]}>

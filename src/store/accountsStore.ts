@@ -17,6 +17,7 @@ export interface AccountInput {
   last4?: string;
   customProviderName?: string;
   customGradient?: [string, string];
+  customPattern?: string;
   /** Interest settings; null turns interest tracking off. */
   interest?: InterestInput | null;
 }
@@ -88,6 +89,7 @@ export const useAccountsStore = create<AccountsState>()(
           ...(last4 ? { last4 } : null),
           ...(input.customProviderName ? { customProviderName: input.customProviderName.trim() } : null),
           ...(input.customGradient ? { customGradient: input.customGradient } : null),
+          ...(input.customPattern ? { customPattern: input.customPattern } : null),
           ...(input.interest ? { interest: nextInterest(undefined, input.interest) } : null),
         };
         set((s) => ({ accounts: [...s.accounts, account] }));

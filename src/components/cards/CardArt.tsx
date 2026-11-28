@@ -66,6 +66,44 @@ const GRID_COLUMNS = (() => {
   return cols;
 })();
 
+/** Pointy-top hexagon outline centred on (cx, cy). */
+function hex(cx: number, cy: number, r: number): string {
+  let d = '';
+  for (let k = 0; k < 6; k++) {
+    const a = (Math.PI / 180) * (60 * k - 90);
+    d += `${k ? 'L' : 'M'}${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
+  }
+  return `${d}Z`;
+}
+
+/**
+ * Honeycomb pattern: a hex grid anchored to the right edge, one path per column so it
+ * fades out toward the middle of the card.
+ */
+const HEX_R = 20;
+const HEX_W = Math.sqrt(3) * HEX_R;
+const hexCenter = (col: number, row: number) => ({ x: 320 - col * HEX_W - (row % 2 ? HEX_W / 2 : 0), y: row * 30 });
+const HEX_COLUMNS = (() => {
+  const cols: { opacity: number; d: string }[] = [];
+  for (let c = 0; c < 6; c++) {
+    let d = '';
+    for (let row = 0; row < 8; row++) {
+      const { x, y } = hexCenter(c, row);
+      d += hex(x, y, HEX_R);
+    }
+    cols.push({ opacity: 0.09 - c * 0.014, d });
+  }
+  return cols;
+})();
+const HEX_ACCENT_FILL = (() => {
+  const { x, y } = hexCenter(1, 2);
+  return hex(x, y, HEX_R - 3);
+})();
+const HEX_ACCENT_RING = (() => {
+  const { x, y } = hexCenter(0, 5);
+  return hex(x, y, HEX_R - 3);
+})();
+
 interface PatternProps {
   pattern: CardPattern;
   /** Brand accent used for highlights. */
@@ -123,9 +161,33 @@ function PatternShapes({ pattern, accent, ink }: PatternProps) {
     case 'arcs':
       return (
         <G fill="none">
-          <Path d="M-40 202 A 200 200 0 0 1 160 2" stroke={accent} strokeWidth={14} opacity={0.35} />
-          <Path d="M-10 202 A 170 170 0 0 1 160 32" stroke={hi} strokeWidth={1.5} opacity={0.14} />
+          {/* Concentric arcs (center 330,330) whose ends lie outside the card, so they sweep off the edges. */}
+          <Path d="M-37 230 A 380 380 0 0 1 182 -20" stroke={accent} strokeWidth={14} opacity={0.35} />
+          <Path d="M-6 230 A 350 350 0 0 1 229 -5" stroke={hi} strokeWidth={1.5} opacity={0.14} />
           <Circle cx={290} cy={180} r={80} fill={hi} opacity={0.05} />
+        </G>
+      );
+    case 'honeycomb':
+      return (
+        <G>
+          {HEX_COLUMNS.map((c, i) => (
+            <Path key={i} d={c.d} fill="none" stroke={hi} strokeWidth={0.8} opacity={c.opacity} />
+          ))}
+          <Path d={HEX_ACCENT_FILL} fill={accent} opacity={0.22} />
+          <Path d={HEX_ACCENT_RING} fill="none" stroke={accent} strokeWidth={1.2} opacity={0.3} />
+        </G>
+      );
+    case 'facets':
+      // Shards share edges (no overlap) so opacities stay even; all outer vertices sit on the card edge.
+      return (
+        <G>
+          <Path d="M170 0L230 0L260 110Z" fill={hi} opacity={0.05} />
+          <Path d="M230 0L320 0L260 110Z" fill={hi} opacity={0.09} />
+          <Path d="M320 0L320 90L260 110Z" fill={hi} opacity={0.03} />
+          <Path d="M260 110L320 90L320 202Z" fill={accent} opacity={0.28} />
+          <Path d="M260 110L320 202L200 202Z" fill={hi} opacity={0.07} />
+          <Path d="M170 0L260 110L200 202Z" fill={hi} opacity={0.04} />
+          <Line x1={170} y1={0} x2={200} y2={202} stroke={hi} strokeWidth={1} opacity={0.12} />
         </G>
       );
     case 'none':

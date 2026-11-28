@@ -30,8 +30,8 @@ function draftFor(p: Provider): CardDraft {
     startingBalance: '',
     kind: p.kind,
     last4: '',
-    customProviderName: '',
     customGradient: CUSTOM_GRADIENTS[1]!,
+    customPattern: p.pattern,
     interestOn: false,
     interestRate: '',
   };
@@ -57,7 +57,7 @@ export default function NewCardScreen() {
       kind: draft.kind,
       startingBalance: parseToCentavos(draft.startingBalance) ?? 0,
       last4: draft.last4,
-      ...(isCustom ? { customProviderName: draft.customProviderName, customGradient: draft.customGradient } : null),
+      ...(isCustom ? { customGradient: draft.customGradient, customPattern: draft.customPattern } : null),
       interest: draftInterest(draft),
     });
     if (account.interest) void ensureReminderPermission();
@@ -157,7 +157,7 @@ function ProviderPicker({ onPick }: { onPick: (p: Provider) => void }) {
                     style={[styles.tile, { width: tileWidth }]}
                   >
                     <AccountCard
-                      account={{ providerId: p.id, name: p.displayName, kind: p.kind, customProviderName: 'Custom' }}
+                      account={{ providerId: p.id, name: p.displayName, kind: p.kind }}
                       size="mini"
                       width={tileWidth}
                       showBalance={false}

@@ -1,7 +1,15 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { CASH_PROVIDER_ID, CUSTOM_PROVIDER_ID, getProvider, KIND_LABELS, type Provider } from '../../constants/providers';
+import {
+  CASH_PROVIDER_ID,
+  CUSTOM_PROVIDER_ID,
+  getProvider,
+  isCardPattern,
+  KIND_LABELS,
+  type CardPattern,
+  type Provider,
+} from '../../constants/providers';
 import { useAccountBalance } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { haptic } from '../../lib/haptics';
@@ -9,11 +17,11 @@ import { Icon, type IconName } from '../ui/Icon';
 import type { Account } from '../../types/models';
 import { CardArt, CARD_H, CARD_RATIO, CARD_W, Contactless, EmvChip } from './CardArt';
 import { ProviderLogo } from './ProviderLogo';
-import { WalletArt, WALLET_BODY_TOP, WALLET_FLAP_BOTTOM } from './WalletArt';
+import { WalletArt } from './WalletArt';
 
 /** The subset of an account needed to draw its card (lets the Add Card flow render a live preview). */
 export type CardDisplayData = Pick<Account, 'providerId' | 'name' | 'kind'> &
-  Partial<Pick<Account, 'id' | 'last4' | 'customProviderName' | 'customGradient' | 'archived'>>;
+  Partial<Pick<Account, 'id' | 'last4' | 'customProviderName' | 'customGradient' | 'customPattern' | 'archived'>>;
 
 interface Props {
   account: CardDisplayData;
@@ -48,7 +56,7 @@ interface ResolvedLook {
   gradient: [string, string, ...string[]];
   ink: string;
   accent: string;
-  wordmark?: string;
+  pattern: CardPattern;
 }
 
 export function resolveLook(account: CardDisplayData): ResolvedLook {
@@ -60,10 +68,16 @@ export function resolveLook(account: CardDisplayData): ResolvedLook {
       gradient: [a, b],
       ink: provider.colors.text,
       accent: a,
-      wordmark: account.customProviderName?.trim() || 'My Bank',
+      pattern: isCardPattern(account.customPattern) ? account.customPattern : provider.pattern,
     };
   }
-  return { provider, gradient: provider.gradient, ink: provider.colors.text, accent: provider.colors.secondary };
+  return {
+    provider,
+    gradient: provider.gradient,
+    ink: provider.colors.text,
+    accent: provider.colors.secondary,
+    pattern: provider.pattern,
+  };
 }
 
 /** Brand-styled card face. `size="mini"` is used in pickers and lists. */
@@ -88,7 +102,8 @@ export const AccountCard = memo(function AccountCard({
   const mini = size === 'mini';
   const radius = cardCornerRadius(size, width);
   const balanceText = money(value, { reveal: revealBalance, compact: mini });
-  const a11y = `${account.name}, ${look.wordmark ?? look.provider.displayName} ${KIND_LABELS[account.kind]}${
+  const brand = look.provider.id === CUSTOM_PROVIDER_ID ? '' : `${look.provider.displayName} `;
+  const a11y = `${account.name}, ${brand}${KIND_LABELS[account.kind]}${
     showBalance ? `, balance ${balanceText}` : ''
   }${account.archived ? ', archived' : ''}`;
 
@@ -97,7 +112,7 @@ export const AccountCard = memo(function AccountCard({
     return (
       <View style={[{ width, height }, style]} accessible accessibilityLabel={a11y}>
         <WalletArt />
-        <View style={[styles.row, styles.walletHeader, { top: (WALLET_BODY_TOP + 10) * s, paddingHorizontal: 20 * s }]}>
+        <View style={[styles.row, styles.walletHeader, { top: 18 * s, paddingHorizontal: 20 * s }]}>
           <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[styles.embossed, styles.flex, { color: look.ink, fontSize: 18 * s, fontWeight: '800' }]}>
             {account.name}
           </Text>
@@ -118,19 +133,15 @@ export const AccountCard = memo(function AccountCard({
         <View
           style={[
             StyleSheet.absoluteFill,
-            {
-              top: (WALLET_BODY_TOP + 12) * s,
-              paddingHorizontal: 20 * s,
-              paddingBottom: (mini ? 14 : 18) * s,
-              justifyContent: 'space-between',
-            },
+            { padding: (mini ? 16 : 20) * s, justifyContent: 'space-between' },
           ]}
         >
-          <View style={[styles.row, { height: (WALLET_FLAP_BOTTOM - WALLET_BODY_TOP - 24) * s }]}>
+          <View style={styles.row}>
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1}
-              style={[styles.embossed, { color: look.ink, fontSize: (mini ? 26 : 22) * s, fontWeight: '800' }]}
+              // Keep the name clear of the corner flap and snap.
+              style={[styles.embossed, { maxWidth: width * 0.55, color: look.ink, fontSize: (mini ? 26 : 24) * s, fontWeight: '800' }]}
             >
               {mini ? 'Cash' : account.name}
             </Text>
@@ -157,12 +168,12 @@ export const AccountCard = memo(function AccountCard({
         end={{ x: 1, y: 1 }}
         style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
       />
-      <CardArt pattern={look.provider.pattern} accent={look.accent} ink={look.ink} lite={mini} />
+      <CardArt pattern={look.pattern} accent={look.accent} ink={look.ink} lite={mini} />
       <View style={[StyleSheet.absoluteFill, { padding: (mini ? 16 : 20) * s, justifyContent: 'space-between' }]}>
         <View style={styles.row}>
           <ProviderLogo
             provider={look.provider}
-            text={look.wordmark}
+            text={account.name}
             color={look.ink}
             height={(mini ? 34 : 26) * s}
             maxWidth={width * (mini ? 0.8 : 0.55)}
@@ -199,7 +210,7 @@ export const AccountCard = memo(function AccountCard({
           mini={mini}
           s={s}
           ink={look.ink}
-          name={mini ? undefined : account.name}
+          name={undefined}
           balance={showBalance ? balanceText : undefined}
           last4={account.last4}
         />

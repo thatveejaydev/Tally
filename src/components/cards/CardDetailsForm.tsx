@@ -1,6 +1,14 @@
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID, getProvider, KIND_OPTIONS } from '../../constants/providers';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  CARD_PATTERNS,
+  CUSTOM_GRADIENTS,
+  CUSTOM_PROVIDER_ID,
+  getProvider,
+  KIND_OPTIONS,
+  type CardPattern,
+} from '../../constants/providers';
 import { radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
@@ -14,6 +22,7 @@ import { ListRow } from '../ui/ListGroup';
 import { PressableScale } from '../ui/PressableScale';
 import { TextField } from '../ui/TextField';
 import { AccountCard } from './AccountCard';
+import { CardArt, CARD_RATIO } from './CardArt';
 import { Icon } from '../ui/Icon';
 import { FADE_IN } from '../../constants/motion';
 
@@ -24,8 +33,8 @@ export interface CardDraft {
   startingBalance: string;
   kind: AccountKind;
   last4: string;
-  customProviderName: string;
   customGradient: [string, string];
+  customPattern: CardPattern;
   /** Interest tracking (not offered for cash or credit cards). */
   interestOn: boolean;
   /** Raw rate input, percent per year. */
@@ -48,14 +57,12 @@ export function draftErrors(d: CardDraft): {
   name?: string;
   startingBalance?: string;
   last4?: string;
-  customProviderName?: string;
   interestRate?: string;
 } {
   const e: ReturnType<typeof draftErrors> = {};
-  if (d.name.trim() === '') e.name = 'Give this card a nickname.';
+  if (d.name.trim() === '') e.name = d.providerId === CUSTOM_PROVIDER_ID ? 'Enter the bank or card name.' : 'Give this card a nickname.';
   if (d.startingBalance !== '' && parseToCentavos(d.startingBalance) === null) e.startingBalance = 'Enter a valid amount.';
   if (d.last4 !== '' && !/^\d{4}$/.test(d.last4)) e.last4 = 'Use exactly 4 digits, or leave it blank.';
-  if (d.providerId === CUSTOM_PROVIDER_ID && d.customProviderName.trim() === '') e.customProviderName = 'Enter the bank or brand name.';
   if (d.interestOn && canEarnInterest(d.kind) && parseRate(d.interestRate) === null) e.interestRate = 'Enter the yearly rate, e.g. 3.5.';
   return e;
 }
@@ -92,8 +99,8 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
             name: draft.name || provider.displayName,
             kind: draft.kind,
             ...(draft.last4.length === 4 ? { last4: draft.last4 } : null),
-            customProviderName: draft.customProviderName,
             customGradient: draft.customGradient,
+            customPattern: draft.customPattern,
           }}
           balance={parseToCentavos(draft.startingBalance) ?? 0}
           revealBalance
@@ -107,15 +114,6 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
       <View style={styles.fields}>
         {isCustom ? (
           <>
-            <TextField
-              label="Bank / brand name"
-              value={draft.customProviderName}
-              onChangeText={(t) => onChange({ customProviderName: t })}
-              placeholder="e.g. AUB, EastWest, Komo"
-              maxLength={24}
-              error={errors.customProviderName}
-              autoCapitalize="words"
-            />
             <View style={styles.block}>
               <AppText variant="caption" tone="muted" style={styles.label}>
                 Card color
@@ -144,6 +142,49 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
                 })}
               </View>
             </View>
+            <View style={styles.block}>
+              <AppText variant="caption" tone="muted" style={styles.label}>
+                Card design
+              </AppText>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.patterns}
+                style={styles.patternScroller}
+              >
+                {CARD_PATTERNS.map((p) => {
+                  const selected = p.value === draft.customPattern;
+                  return (
+                    <PressableScale
+                      key={p.value}
+                      onPress={() => {
+                        haptic.selection();
+                        onChange({ customPattern: p.value });
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${p.label} design`}
+                      accessibilityState={{ selected }}
+                      style={styles.patternItem}
+                    >
+                      <View style={[styles.patternRing, { borderColor: selected ? colors.text : colors.transparent }]}>
+                        <View style={styles.patternTile}>
+                          <LinearGradient
+                            colors={draft.customGradient}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={StyleSheet.absoluteFill}
+                          />
+                          <CardArt pattern={p.value} accent={draft.customGradient[0]} ink={colors.white} lite />
+                        </View>
+                      </View>
+                      <AppText variant="caption" weight={selected ? '600' : undefined} tone={selected ? 'default' : 'muted'}>
+                        {p.label}
+                      </AppText>
+                    </PressableScale>
+                  );
+                })}
+              </ScrollView>
+            </View>
           </>
         ) : null}
 
@@ -151,7 +192,7 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
           label="Nickname"
           value={draft.name}
           onChangeText={(t) => onChange({ name: t })}
-          placeholder={provider.displayName}
+          placeholder={isCustom ? 'e.g. AUB, EastWest, Komo' : provider.displayName}
           maxLength={28}
           error={errors.name}
           autoCapitalize="words"
@@ -162,7 +203,7 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
           value={draft.startingBalance}
           onChangeText={(t) => onChange({ startingBalance: t })}
           error={errors.startingBalance}
-          helper="The amount in this account before you started tracking. 0 is fine."
+          helper="Balance before tracking. 0 is fine."
         />
 
         {!isCash ? (
@@ -239,5 +280,11 @@ const styles = StyleSheet.create({
   swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   swatch: { width: 48, height: 48, borderRadius: radius.pill, borderWidth: 2.5, padding: 3 },
   swatchInner: { flex: 1, borderRadius: radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  // Bleed the row to the screen edges so tiles scroll edge to edge.
+  patternScroller: { marginHorizontal: -spacing.xl },
+  patterns: { paddingHorizontal: spacing.xl, gap: spacing.sm },
+  patternItem: { alignItems: 'center', gap: spacing.xs },
+  patternRing: { borderWidth: 2.5, borderRadius: 14, padding: 3 },
+  patternTile: { width: 96, height: 96 / CARD_RATIO, borderRadius: 9, overflow: 'hidden' },
   swatchHalf: { position: 'absolute', right: 0, bottom: 0, width: '50%', height: '100%' },
 });
