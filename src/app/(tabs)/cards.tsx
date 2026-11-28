@@ -30,7 +30,7 @@ function openCardScreen(a: Account) {
 export default function CardsScreen() {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
-  const { active, archived } = useSortedAccounts();
+  const { cards: active, archivedCards: archived } = useSortedAccounts();
   const [reorder, setReorder] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [dragging, setDragging] = useState(false);

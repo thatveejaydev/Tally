@@ -14,7 +14,7 @@ import { ModalHeader } from '../components/ui/ModalHeader';
 import { OptionSheet, type SheetOption } from '../components/ui/OptionSheet';
 import { TextField } from '../components/ui/TextField';
 import { spacing } from '../constants/theme';
-import { useSortedAccounts } from '../hooks/useBalances';
+import { useAccountLabeler, useSortedAccounts } from '../hooks/useBalances';
 import { useFilteredTransactions } from '../hooks/useFilteredTransactions';
 import { useTheme } from '../hooks/useTheme';
 import { dayLabel } from '../lib/dates';
@@ -73,6 +73,7 @@ export default function AllTransactionsScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { all } = useSortedAccounts();
+  const accountLabel = useAccountLabeler();
   const [query, setQuery] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [type, setType] = useState<TypeFilter>('all');
@@ -90,7 +91,7 @@ export default function AllTransactionsScreen() {
     { value: null, label: 'All cards', left: <Icon name="albums-outline" size={22} color={colors.text} /> },
     ...all.map((a) => ({
       value: a.id,
-      label: a.name,
+      label: accountLabel(a),
       description: a.archived ? 'Archived' : undefined,
       left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
     })),
@@ -122,7 +123,7 @@ export default function AllTransactionsScreen() {
           right={query ? <IconButton icon="close-circle" size={18} onPress={() => setQuery('')} accessibilityLabel="Clear search" background={colors.transparent} color={colors.textSubtle} /> : undefined}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} keyboardShouldPersistTaps="handled">
-          <Chip label={card ? card.name : 'All cards'} icon="card-outline" trailingIcon="chevron-down" selected={!!card} onPress={() => setSheet('card')} />
+          <Chip label={card ? accountLabel(card) : 'All cards'} icon="card-outline" trailingIcon="chevron-down" selected={!!card} onPress={() => setSheet('card')} />
           <Chip label={periodLabel(period)} icon="calendar-outline" trailingIcon="chevron-down" selected={period !== 'all'} onPress={() => setSheet('period')} />
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
           {(['all', 'expense', 'income', 'transfer'] as const).map((t) => (

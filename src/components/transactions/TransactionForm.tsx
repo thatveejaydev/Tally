@@ -20,7 +20,7 @@ import { OptionSheet } from '../ui/OptionSheet';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { TextField } from '../ui/TextField';
 import { radius, spacing } from '../../constants/theme';
-import { useBalances, useSortedAccounts } from '../../hooks/useBalances';
+import { useAccountLabeler, useBalances, useSortedAccounts } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
@@ -47,6 +47,8 @@ interface Props {
   initialAccountId?: string;
   /** Preselect a type (e.g. from the home-screen widget). */
   initialType?: TransactionType;
+  /** Transfers: preselect the "To" account (e.g. "Move between pockets"). */
+  initialToAccountId?: string;
 }
 
 type Sheet = 'from' | 'to' | 'category' | 'date' | 'note' | 'reopen' | null;
@@ -68,11 +70,12 @@ function dateLabel(d: Date): string {
  * Add / edit a transaction. Layout: type switch, a boxed amount, one details card (account,
  * category, date — each opens a sheet), the transfer fee for transfers, and a note row.
  */
-export function TransactionForm({ existing, initialAccountId, initialType, reopenOnMount }: Props) {
+export function TransactionForm({ existing, initialAccountId, initialToAccountId, initialType, reopenOnMount }: Props) {
   const { colors, isDark } = useTheme();
   const money = useMoney();
   const { active, all } = useSortedAccounts();
   const balances = useBalances();
+  const label = useAccountLabeler();
   const categories = useCategoriesStore((s) => s.categories);
   const addTransaction = useTransactionsStore((s) => s.addTransaction);
   const updateTransaction = useTransactionsStore((s) => s.updateTransaction);
@@ -91,7 +94,9 @@ export function TransactionForm({ existing, initialAccountId, initialType, reope
   const [toAccountId, setToAccountId] = useState<string | undefined>(() => {
     if (existing) return existing.toAccountId;
     // Opened straight into Transfer (widget/shortcut): preselect a different "To" account.
-    return initialType === 'transfer' ? active.find((a) => a.id !== accountId)?.id : undefined;
+    if (initialType !== 'transfer') return undefined;
+    if (initialToAccountId && initialToAccountId !== accountId && active.some((a) => a.id === initialToAccountId)) return initialToAccountId;
+    return active.find((a) => a.id !== accountId)?.id;
   });
   const [fee, setFee] = useState(existing?.transferFee ? centavosToInput(existing.transferFee) : '');
   const [categoryId, setCategoryId] = useState<string | undefined>(existing?.type !== 'transfer' ? existing?.categoryId : undefined);
@@ -197,14 +202,14 @@ export function TransactionForm({ existing, initialAccountId, initialType, reope
     const after = withoutThis - totalOut;
     const acc = all.find((a) => a.id === accountId);
     if (after < 0 && acc && acc.kind !== 'credit') {
-      negativeWarning = `${acc.name} will go negative (${money(after, { reveal: true })}).`;
+      negativeWarning = `${label(acc)} will go negative (${money(after, { reveal: true })}).`;
     }
   }
 
   const from = all.find((a) => a.id === accountId);
   const to = all.find((a) => a.id === toAccountId);
   const category = typeCategories.find((c) => c.id === categoryId);
-  const fromName = from?.name ?? 'the source account';
+  const fromName = label(from, 'the source account');
 
   /** Not enough cards to make a transfer: there is nothing to pick as the other side. */
   const needsAnotherCard = isTransfer && toOptions.length === 0;
@@ -271,9 +276,16 @@ export function TransactionForm({ existing, initialAccountId, initialType, reope
   const accountOptions = (list: Account[]) =>
     list.map((a) => ({
       value: a.id,
-      label: a.name,
+      label: label(a),
       description: money(balances[a.id] ?? 0, { reveal: true }),
-      left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
+      // Pockets sit indented under their card.
+      left: a.parentId ? (
+        <View style={styles.pocketLeft}>
+          <AccountCard account={a} size="mini" width={42} showBalance={false} />
+        </View>
+      ) : (
+        <AccountCard account={a} size="mini" width={56} showBalance={false} />
+      ),
     }));
 
   const sep = <View style={[styles.sep, { backgroundColor: colors.separator }]} />;
@@ -332,7 +344,7 @@ export function TransactionForm({ existing, initialAccountId, initialType, reope
           <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {isTransfer ? (
               <>
-                <ListRow icon="arrow-up-circle-outline" iconColor={colors.transfer} label="From" value={from?.name ?? 'Choose'} onPress={() => setSheet('from')} />
+                <ListRow icon="arrow-up-circle-outline" iconColor={colors.transfer} label="From" value={label(from, 'Choose')} onPress={() => setSheet('from')} />
                 {/* Swap sits on the line between From and To. */}
                 <View style={styles.swapLine} pointerEvents="box-none">
                   <View style={[styles.swapRule, { backgroundColor: colors.separator }]} />
@@ -351,7 +363,7 @@ export function TransactionForm({ existing, initialAccountId, initialType, reope
                   icon="arrow-down-circle-outline"
                   iconColor={colors.transfer}
                   label="To"
-                  value={to?.name ?? 'Choose'}
+                  value={label(to, 'Choose')}
                   onPress={() => setSheet('to')}
                 />
               </>
@@ -360,7 +372,7 @@ export function TransactionForm({ existing, initialAccountId, initialType, reope
                 <ListRow
                   icon="wallet-outline"
                   label={type === 'income' ? 'Received in' : 'Paid from'}
-                  value={from?.name ?? 'Choose'}
+                  value={label(from, 'Choose')}
                   onPress={() => setSheet('from')}
                 />
                 {sep}
@@ -560,6 +572,7 @@ export function TransactionForm({ existing, initialAccountId, initialType, reope
 }
 
 const styles = StyleSheet.create({
+  pocketLeft: { width: 56, alignItems: 'flex-end' },
   flex: { flex: 1 },
   content: { paddingTop: spacing.sm, paddingHorizontal: spacing.xl, paddingBottom: spacing.xxxl, gap: spacing.xl },
   section: { gap: spacing.sm },

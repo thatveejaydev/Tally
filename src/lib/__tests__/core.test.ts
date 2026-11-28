@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeBalances, computeTotalBalance, transactionEffectOnAccount } from '../balance.ts';
+import { accountLabel, groupBalance, movableIntoPockets, sanitizePocketLinks, spendableSplit, withPocketsGrouped } from '../pockets.ts';
 import { balanceAt, interestFor, interestReminderDue, interestReminderTimes, interestScheduleOf, isAdjustmentCategory, lastInterestReminder, type InterestSchedule, migrateLegacyAdjustment, monthProjection, pendingEstimates, periodsDue, planInterestTotal, planInterestUpdate } from '../interest.ts';
 import { parseToCentavos, sanitizeAmountInput, centavosToInput, formatCentavosPlain } from '../money.ts';
 import {
@@ -518,4 +519,46 @@ test('movePositions shifts the rows between from and to', async () => {
   assert.deepEqual(movePositions({ a: 0, b: 1, c: 2, d: 3 }, 3, 1), { a: 0, b: 2, c: 3, d: 1 });
   assert.deepEqual(moveItem(['a', 'b', 'c'], 2, 0), ['c', 'a', 'b']);
   assert.deepEqual(moveItem(['a', 'b'], 0, 5), ['a', 'b']);
+});
+
+// ── Pockets ──
+
+function pa(id: string, extra: Partial<Account> = {}): Account {
+  return { id, providerId: 'maya', name: id, kind: 'ewallet', startingBalance: 0, currency: 'PHP', order: 0, archived: false, createdAt: '2026-01-01T00:00:00.000Z', ...extra };
+}
+
+test('withPocketsGrouped puts pockets right after their card', () => {
+  const list = [pa('maya', { order: 0 }), pa('bpi', { order: 1, providerId: 'bpi' }), pa('sav', { order: 2, parentId: 'maya' }), pa('goal', { order: 3, parentId: 'maya' })];
+  assert.deepEqual(withPocketsGrouped(list).map((a) => a.id), ['maya', 'sav', 'goal', 'bpi']);
+  // An orphaned pocket stays visible as a top-level entry.
+  assert.deepEqual(withPocketsGrouped([pa('x', { parentId: 'gone' })]).map((a) => a.id), ['x']);
+});
+
+test('accountLabel names pockets and the main balance', () => {
+  const accounts = [pa('m', { name: 'Maya', mainPocketName: 'Wallet' }), pa('s', { name: 'Savings', parentId: 'm' }), pa('b', { name: 'BPI' })];
+  assert.equal(accountLabel(accounts[1]!, accounts), 'Maya · Savings');
+  assert.equal(accountLabel(accounts[0]!, accounts), 'Maya · Wallet');
+  assert.equal(accountLabel(accounts[2]!, accounts), 'BPI');
+  // Archived pockets don't make the card show its main pocket name.
+  const archivedOnly = [accounts[0]!, { ...accounts[1]!, archived: true }];
+  assert.equal(accountLabel(archivedOnly[0]!, archivedOnly), 'Maya');
+});
+
+test('groupBalance and spendableSplit', () => {
+  const accounts = [pa('m'), pa('s', { parentId: 'm', spendable: false }), pa('old', { parentId: 'm', archived: true }), pa('b', { providerId: 'bpi' })];
+  const balances = { m: 800, s: 2500, old: 99, b: 1000 };
+  assert.equal(groupBalance('m', accounts, balances), 3300);
+  assert.deepEqual(spendableSplit(accounts, balances), { spendable: 1800, saved: 2500 });
+  assert.equal(computeTotalBalance(accounts, balances), 4300);
+});
+
+test('movableIntoPockets: same provider, top-level, no pockets of its own', () => {
+  const accounts = [pa('m'), pa('m2'), pa('m3'), pa('p', { parentId: 'm3' }), pa('b', { providerId: 'bpi' }), pa('ar', { archived: true })];
+  assert.deepEqual(movableIntoPockets(accounts, accounts[0]!).map((a) => a.id), ['m2']);
+  assert.deepEqual(movableIntoPockets([pa('c', { providerId: 'cash' }), pa('c2', { providerId: 'cash' })], pa('c', { providerId: 'cash' })), []);
+});
+
+test('sanitizePocketLinks drops links it cannot honor', () => {
+  const out = sanitizePocketLinks([pa('m'), pa('ok', { parentId: 'm' }), pa('nested', { parentId: 'ok' }), pa('lost', { parentId: 'nope' }), pa('self', { parentId: 'self' })]);
+  assert.deepEqual(out.map((a) => a.parentId), [undefined, 'm', undefined, undefined, undefined]);
 });

@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { FADE_IN } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
+import { useAccountLabeler } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { interestReminderDue, interestScheduleOf, pendingEstimates } from '../../lib/interest';
@@ -50,6 +51,7 @@ export function useInterestNudgeItems() {
 export function InterestNudge() {
   const { colors } = useTheme();
   const money = useMoney();
+  const label = useAccountLabeler();
   const items = useInterestNudgeItems();
   if (items.length === 0) return null;
 
@@ -69,12 +71,12 @@ export function InterestNudge() {
           key={account.id}
           onPress={() => router.push({ pathname: '/card/balance', params: { id: account.id } })}
           accessibilityRole="button"
-          accessibilityLabel={`${account.name}${estimate > 0 ? `, estimated interest ${money(estimate, { reveal: true })}` : ''}, update balance`}
+          accessibilityLabel={`${label(account)}${estimate > 0 ? `, estimated interest ${money(estimate, { reveal: true })}` : ''}, update balance`}
           style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
         >
           <AccountCard account={account} size="mini" width={44} showBalance={false} />
           <AppText variant="body" numberOfLines={1} style={styles.flex}>
-            {account.name}
+            {label(account)}
           </AppText>
           {estimate > 0 ? (
             <AppText variant="bodyStrong" tone="income" tabular>

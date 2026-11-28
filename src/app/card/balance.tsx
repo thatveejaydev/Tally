@@ -13,7 +13,7 @@ import { ModalHeader } from '../../components/ui/ModalHeader';
 import { OptionSheet } from '../../components/ui/OptionSheet';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { radius, spacing } from '../../constants/theme';
-import { useBalances, useSortedAccounts } from '../../hooks/useBalances';
+import { useAccountLabeler, useBalances, useSortedAccounts } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
@@ -57,6 +57,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
   const { colors } = useTheme();
   const money = useMoney();
   const balances = useBalances();
+  const label = useAccountLabeler();
   const transactions = useTransactionsStore((s) => s.transactions);
   const [amount, setAmount] = useState('');
   const [picking, setPicking] = useState(false);
@@ -88,7 +89,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
     }
     if (diff === 0 && estimates.length === 0) {
       haptic.success();
-      useUIStore.getState().showToast({ message: `${account.name} already matches`, tone: 'success' });
+      useUIStore.getState().showToast({ message: `${label(account)} already matches`, tone: 'success' });
       router.back();
       return;
     }
@@ -99,7 +100,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
       result.adjustment !== 0 ? `Adjustment ${money(result.adjustment, { reveal: true, signed: true })}` : null,
     ].filter(Boolean);
     useUIStore.getState().showToast({
-      message: `${account.name} updated${parts.length > 0 ? ` · ${parts.join(' · ')}` : ''}`,
+      message: `${label(account)} updated${parts.length > 0 ? ` · ${parts.join(' · ')}` : ''}`,
       tone: 'success',
     });
     router.back();
@@ -129,7 +130,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
         <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <ListRow
             left={<AccountCard account={account} size="mini" width={48} showBalance={false} />}
-            label={account.name}
+            label={label(account)}
             hint={`Tally shows ${money(tallyBalance, { reveal: true })}${estimates.length > 0 ? `, incl. ≈ ${money(estimatedTotal, { reveal: true })} estimated interest` : ''}`}
             onPress={accounts.length > 1 ? () => setPicking(true) : undefined}
           />
@@ -192,7 +193,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
         selected={account.id}
         options={accounts.map((a) => ({
           value: a.id,
-          label: a.name,
+          label: label(a),
           description: [money(balances[a.id] ?? 0, { reveal: true }), a.interest ? `${a.interest.rate}% interest` : null].filter(Boolean).join(' · '),
           left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
         }))}

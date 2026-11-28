@@ -105,6 +105,7 @@ export default function RootLayout() {
             <Stack.Screen name="card/new" options={modal} />
             <Stack.Screen name="card/[id]" />
             <Stack.Screen name="card/balance" options={modal} />
+            <Stack.Screen name="card/pocket" options={modal} />
             <Stack.Screen name="categories" />
             <Stack.Screen name="transactions" />
             <Stack.Screen name="settings" />

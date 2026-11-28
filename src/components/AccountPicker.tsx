@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { radius, spacing } from '../constants/theme';
 import { useMoney } from '../hooks/useMoney';
-import { useBalances } from '../hooks/useBalances';
+import { useAccountLabeler, useBalances } from '../hooks/useBalances';
 import { useTheme } from '../hooks/useTheme';
 import type { Account } from '../types/models';
 import { AccountCard, cardCornerRadius, MINI_CARD_WIDTH } from './cards/AccountCard';
@@ -34,6 +34,7 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
   const { colors } = useTheme();
   const money = useMoney();
   const balances = useBalances();
+  const nameOf = useAccountLabeler();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const ring = color ?? colors.accent;
   const selectedIndex = accounts.findIndex((a) => a.id === selectedId);
@@ -79,11 +80,12 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
             hapticFeedback="selection"
             accessibilityRole="radio"
             accessibilityState={{ selected }}
-            accessibilityLabel={`${a.name}, ${money(balances[a.id] ?? 0)}`}
+            accessibilityLabel={`${nameOf(a)}, ${money(balances[a.id] ?? 0)}`}
             style={styles.item}
           >
             <View style={[styles.ring, { borderColor: selected ? ring : colors.transparent }]}>
-              <AccountCard account={a} size="mini" width={MINI_CARD_WIDTH} style={!selected ? styles.dim : undefined} />
+              {/* Own balance, not the card total: picking a card picks its main pocket. */}
+              <AccountCard account={a} size="mini" width={MINI_CARD_WIDTH} balance={balances[a.id] ?? 0} style={!selected ? styles.dim : undefined} />
               {selected ? (
                 <View style={[styles.check, { backgroundColor: ring, borderColor: colors.background }]}>
                   <Icon name="checkmark" size={14} color={colors.white} />
@@ -97,7 +99,7 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
               numberOfLines={1}
               style={{ width: MINI_CARD_WIDTH, paddingHorizontal: 4 }}
             >
-              {a.name}
+              {nameOf(a)}
             </AppText>
           </PressableScale>
         );

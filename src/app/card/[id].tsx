@@ -3,6 +3,7 @@ import { Alert, KeyboardAvoidingView, SectionList, StyleSheet, useWindowDimensio
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { AccountCard } from '../../components/cards/AccountCard';
+import { PocketsSection } from '../../components/cards/PocketsSection';
 import { CardDetailsForm, draftErrors, draftInterest, type CardDraft } from '../../components/cards/CardDetailsForm';
 import { StickyFooter } from '../../components/StickyFooter';
 import { SubscriptionRow } from '../../components/subscriptions/SubscriptionRow';
@@ -17,7 +18,7 @@ import { OptionSheet } from '../../components/ui/OptionSheet';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID, getProvider, isCardPattern } from '../../constants/providers';
 import { radius, shadow, spacing } from '../../constants/theme';
-import { useAccount, useAccountBalance } from '../../hooks/useBalances';
+import { useAccount, useAccountBalance, useAccountLabeler } from '../../hooks/useBalances';
 import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
@@ -25,6 +26,8 @@ import { transactionEffectOnAccount } from '../../lib/balance';
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory, monthProjection } from '../../lib/interest';
 import { centavosToInput, parseToCentavos } from '../../lib/money';
+import { pocketsEnabled, pocketsOf } from '../../lib/pockets';
+import { useTransactionsStore } from '../../store/transactionsStore';
 import { ensureReminderPermission } from '../../lib/reminders';
 import { dayLabel } from '../../lib/dates';
 import { groupByDay, inRange, monthRange } from '../../lib/selectors';
@@ -58,6 +61,16 @@ export default function CardDetailScreen() {
 
 function CardOverview({ account, onEdit }: { account: Account; onEdit: () => void }) {
   const { colors } = useTheme();
+  const label = useAccountLabeler();
+  const isPocket = account.parentId !== undefined;
+  const allAccounts = useAccountsStore((s) => s.accounts);
+  const allTransactions = useTransactionsStore((s) => s.transactions);
+  const pocketIds = useMemo(
+    () => (isPocket ? [] : allAccounts.filter((a) => a.parentId === account.id).map((a) => a.id)),
+    [allAccounts, account.id, isPocket],
+  );
+  const title = isPocket ? label(account) : account.name;
+  const noun = isPocket ? 'pocket' : 'card';
   const { width } = useWindowDimensions();
   const money = useMoney();
   const balance = useAccountBalance(account.id);
@@ -96,7 +109,9 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
     setArchived(account.id, next);
     haptic.success();
     useUIStore.getState().showToast({
-      message: next ? `${account.name} archived` : `${account.name} restored`,
+      message: next
+        ? `${title} archived${pocketIds.length > 0 ? ' with its pockets' : ''}`
+        : `${title} restored`,
       actionLabel: 'Undo',
       onAction: () => useAccountsStore.getState().setArchived(account.id, !next),
     });
@@ -105,25 +120,28 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
   const doDelete = () => {
     deleteAccount(account.id);
     haptic.warning();
-    useUIStore.getState().showToast({ message: `${account.name} deleted`, tone: 'danger' });
+    useUIStore.getState().showToast({ message: `${title} deleted`, tone: 'danger' });
     router.back();
   };
 
   const confirmDelete = () => {
     haptic.warning();
-    const n = transactions.length;
+    const ids = new Set([account.id, ...pocketIds]);
+    const n = allTransactions.filter((t) => ids.has(t.accountId) || (t.toAccountId !== undefined && ids.has(t.toAccountId))).length;
+    const pocketsNote =
+      pocketIds.length > 0 ? ` Its ${pocketIds.length} pocket${pocketIds.length === 1 ? '' : 's'} will be deleted too.` : '';
     if (n === 0) {
-      Alert.alert('Delete card?', `"${account.name}" will be removed. This can't be undone.${subsNote}`, [
+      Alert.alert(`Delete ${noun}?`, `"${title}" will be removed.${pocketsNote} This can't be undone.${subsNote}`, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: doDelete },
       ]);
       return;
     }
     Alert.alert(
-      'Delete card and its transactions?',
-      `"${account.name}" has ${n} transaction${n === 1 ? '' : 's'}. Deleting it will permanently delete ${
+      `Delete ${noun} and its transactions?`,
+      `"${title}"${pocketIds.length > 0 ? ' and its pockets have' : ' has'} ${n} transaction${n === 1 ? '' : 's'}.${pocketsNote} Deleting it will permanently delete ${
         n === 1 ? 'it' : 'all of them'
-      } too, including transfers to or from other cards, which changes those cards' balances.${subsNote}\n\nTip: Archive instead to hide the card but keep its history.`,
+      } too, including transfers to or from other cards, which changes those cards' balances.${subsNote}\n\nTip: Archive instead to hide the ${noun} but keep its history.`,
       [
         { text: 'Cancel', style: 'cancel' },
         ...(account.archived ? [] : [{ text: 'Archive instead', onPress: toggleArchive }]),
@@ -131,7 +149,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
           text: 'Delete everything',
           style: 'destructive' as const,
           onPress: () =>
-            Alert.alert('Are you absolutely sure?', `This permanently deletes "${account.name}" and ${n} transaction${n === 1 ? '' : 's'}.`, [
+            Alert.alert('Are you absolutely sure?', `This permanently deletes "${title}" and ${n} transaction${n === 1 ? '' : 's'}.`, [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Delete permanently', style: 'destructive', onPress: doDelete },
             ]),
@@ -145,10 +163,19 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
 
   const openMatch = () => router.push({ pathname: '/card/balance', params: { id: account.id } });
 
-  const onMenu = (v: 'match' | 'edit' | 'archive' | 'delete') => {
+  const detach = () => {
+    useAccountsStore.getState().detachPocket(account.id);
+    haptic.success();
+    useUIStore.getState().showToast({ message: `${title} is now its own card`, tone: 'success' });
+  };
+
+  const onMenu = (v: 'match' | 'edit' | 'detach' | 'archive' | 'delete') => {
     setMenuOpen(false);
     if (v === 'match') openMatch();
-    else if (v === 'edit') onEdit();
+    else if (v === 'edit') {
+      if (isPocket) router.push({ pathname: '/card/pocket', params: { id: account.id } });
+      else onEdit();
+    } else if (v === 'detach') detach();
     else if (v === 'archive') toggleArchive();
     else confirmDelete();
   };
@@ -156,7 +183,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
   return (
     <View style={styles.flex}>
       <ModalHeader
-        title={account.name}
+        title={title}
         leading="back"
         right={
           <View style={styles.headerActions}>
@@ -173,21 +200,31 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
       />
       <OptionSheet
         visible={menuOpen}
-        title={account.name}
+        title={title}
         options={[
           ...(account.archived
             ? []
             : [{ value: 'match' as const, label: 'Match bank balance', left: <Icon name="refresh" size={22} color={colors.text} /> }]),
-          { value: 'edit' as const, label: 'Edit card', left: <Icon name="create-outline" size={22} color={colors.text} /> },
+          { value: 'edit' as const, label: `Edit ${noun}`, left: <Icon name="create-outline" size={22} color={colors.text} /> },
+          ...(isPocket
+            ? [
+                {
+                  value: 'detach' as const,
+                  label: 'Move out to its own card',
+                  description: 'Keeps its balance and history',
+                  left: <Icon name="exit-outline" size={22} color={colors.text} />,
+                },
+              ]
+            : []),
           {
             value: 'archive' as const,
             label: account.archived ? 'Unarchive' : 'Archive',
-            description: account.archived ? undefined : 'Hide it but keep its history',
+            description: account.archived ? undefined : pocketIds.length > 0 ? 'Hide it and its pockets, keep history' : 'Hide it but keep its history',
             left: <Icon name={account.archived ? 'arrow-undo-outline' : 'archive-outline'} size={22} color={colors.text} />,
           },
           {
             value: 'delete' as const,
-            label: 'Delete card and history…',
+            label: `Delete ${noun} and history…`,
             description: 'Permanently removes its transactions too',
             left: <Icon name="trash-outline" size={22} color={colors.danger} />,
           },
@@ -233,6 +270,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
               <Stat label="In this month" value={money(month.inflow)} tone="income" tile />
               <Stat label="Out this month" value={money(month.outflow)} tone="expense" tile />
             </View>
+            {!isPocket && pocketsEnabled(account, allAccounts) ? <PocketsSection account={account} /> : null}
             {account.interest ? (
               <View style={[styles.interest, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <AppText variant="caption" tone="muted" style={styles.flex}>
@@ -312,6 +350,8 @@ function Stat({ label, value, strong, tone, tile }: { label: string; value: stri
 
 function EditCard({ account, onDone }: { account: Account; onDone: () => void }) {
   const update = useAccountsStore((s) => s.updateAccount);
+  const accounts = useAccountsStore((s) => s.accounts);
+  const pocketCount = useMemo(() => pocketsOf(accounts, account.id).length, [accounts, account.id]);
   const [showErrors, setShowErrors] = useState(false);
   const [draft, setDraft] = useState<CardDraft>(() => ({
     providerId: account.providerId,
@@ -323,6 +363,7 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
     customPattern: isCardPattern(account.customPattern) ? account.customPattern : getProvider(CUSTOM_PROVIDER_ID).pattern,
     interestOn: account.interest !== undefined,
     interestRate: account.interest ? String(account.interest.rate) : '',
+    pocketsOn: pocketsEnabled(account, useAccountsStore.getState().accounts),
   }));
 
   const save = () => {
@@ -340,6 +381,7 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
       last4: draft.last4,
       ...(isCustom ? { customGradient: draft.customGradient, customPattern: draft.customPattern } : null),
       interest: draftInterest(draft),
+      pocketsEnabled: draft.pocketsOn || pocketCount > 0,
     });
     if (draftInterest(draft) && !account.interest) void ensureReminderPermission();
     haptic.success();
@@ -350,7 +392,12 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
   return (
     <KeyboardAvoidingView style={styles.flex} behavior="padding">
       <ModalHeader title="Edit card" leading="close" onClose={onDone} />
-      <CardDetailsForm draft={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} showErrors={showErrors} />
+      <CardDetailsForm
+        draft={draft}
+        onChange={(p) => setDraft((d) => ({ ...d, ...p }))}
+        showErrors={showErrors}
+        pocketCount={account.parentId ? 0 : pocketCount}
+      />
       <StickyFooter>
         <Button label="Save changes" icon="checkmark" size="lg" onPress={save} />
       </StickyFooter>

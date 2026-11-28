@@ -5,6 +5,7 @@ import { newId, nowISO } from '../lib/id';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { DEFAULT_CURRENCY } from '../lib/money';
 import { reorderSubset } from '../lib/reorder';
+import { canHavePockets, isPocket } from '../lib/pockets';
 import { useTransactionsStore } from './transactionsStore';
 import { useSettingsStore } from './settingsStore';
 import { useSubscriptionsStore } from './subscriptionsStore';
@@ -20,6 +21,16 @@ export interface AccountInput {
   customPattern?: string;
   /** Interest settings; null turns interest tracking off. */
   interest?: InterestInput | null;
+  mainPocketName?: string;
+  spendable?: boolean;
+  pocketsEnabled?: boolean;
+}
+
+export interface PocketInput {
+  name: string;
+  startingBalance: number;
+  spendable: boolean;
+  interest?: InterestInput | null;
 }
 
 export interface InterestInput {
@@ -30,12 +41,19 @@ interface AccountsState {
   accounts: Account[];
   addAccount: (input: AccountInput) => Account;
   updateAccount: (id: string, patch: Partial<AccountInput>) => void;
+  /** Archiving a card archives its pockets too; restoring a pocket restores its card. */
   setArchived: (id: string, archived: boolean) => void;
+  /** Adds a pocket inside `parentId`. Returns undefined if that account can't hold pockets. */
+  addPocket: (parentId: string, input: PocketInput) => Account | undefined;
+  /** Turns an existing top-level card into a pocket of `parentId` (history is kept). */
+  moveIntoPocket: (id: string, parentId: string) => void;
+  /** Turns a pocket back into its own card, named "<card> <pocket>" with the card's look. */
+  detachPocket: (id: string) => void;
   /** Records the last month that has an interest entry. */
   setInterestPostedThrough: (id: string, month: string) => void;
   /** Records that the balance was just matched against the bank (clears the interest reminder). */
   setInterestCheckedAt: (id: string, at: string) => void;
-  /** Deletes the account AND every transaction that references it. Its subscriptions are paused. */
+  /** Deletes the account (and its pockets) AND every transaction that references them. Their subscriptions are paused. */
   deleteAccount: (id: string) => void;
   /**
    * Puts the given accounts in this order, within the slots they already hold (e.g. only the
@@ -91,6 +109,9 @@ export const useAccountsStore = create<AccountsState>()(
           ...(input.customGradient ? { customGradient: input.customGradient } : null),
           ...(input.customPattern ? { customPattern: input.customPattern } : null),
           ...(input.interest ? { interest: nextInterest(undefined, input.interest) } : null),
+          ...(input.mainPocketName?.trim() ? { mainPocketName: input.mainPocketName.trim() } : null),
+          ...(input.spendable === false ? { spendable: false } : null),
+          ...(input.pocketsEnabled ? { pocketsEnabled: true } : null),
         };
         set((s) => ({ accounts: [...s.accounts, account] }));
         return account;
@@ -105,6 +126,19 @@ export const useAccountsStore = create<AccountsState>()(
             if (interest === null) delete next.interest;
             else if (interest) next.interest = nextInterest(a.interest, interest);
             if (patch.name !== undefined) next.name = patch.name.trim() || a.name;
+            if ('mainPocketName' in patch) {
+              const m = patch.mainPocketName?.trim();
+              if (m) next.mainPocketName = m;
+              else delete next.mainPocketName;
+            }
+            if ('pocketsEnabled' in patch) {
+              if (patch.pocketsEnabled) next.pocketsEnabled = true;
+              else delete next.pocketsEnabled;
+            }
+            if ('spendable' in patch) {
+              if (patch.spendable === false) next.spendable = false;
+              else delete next.spendable;
+            }
             if (patch.startingBalance !== undefined) next.startingBalance = Math.round(patch.startingBalance);
             if ('last4' in patch) {
               const l4 = cleanLast4(patch.last4);
@@ -116,8 +150,74 @@ export const useAccountsStore = create<AccountsState>()(
         })),
 
       setArchived: (id, archived) => {
-        set((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, archived } : a)) }));
-        if (archived) clearAccountReferences(id);
+        const target = get().accounts.find((a) => a.id === id);
+        if (!target) return;
+        // A card's pockets follow it; restoring a pocket of an archived card restores the card.
+        const affected = new Set([id]);
+        if (!isPocket(target)) {
+          for (const a of get().accounts) if (a.parentId === id) affected.add(a.id);
+        } else if (!archived && target.parentId) {
+          affected.add(target.parentId);
+        }
+        set((s) => ({ accounts: s.accounts.map((a) => (affected.has(a.id) ? { ...a, archived } : a)) }));
+        if (archived) for (const a of affected) clearAccountReferences(a);
+      },
+
+      addPocket: (parentId, input) => {
+        const parent = get().accounts.find((a) => a.id === parentId);
+        if (!parent || !canHavePockets(parent)) return undefined;
+        const pocket = get().addAccount({
+          providerId: parent.providerId,
+          name: input.name,
+          kind: input.spendable ? parent.kind : 'savings',
+          startingBalance: input.startingBalance,
+          interest: input.interest,
+          spendable: input.spendable,
+        });
+        set((s) => ({
+          accounts: s.accounts.map((a) =>
+            a.id === pocket.id ? { ...a, parentId } : a.id === parentId ? { ...a, pocketsEnabled: true } : a,
+          ),
+        }));
+        return { ...pocket, parentId };
+      },
+
+      moveIntoPocket: (id, parentId) => {
+        const accounts = get().accounts;
+        const parent = accounts.find((a) => a.id === parentId);
+        const target = accounts.find((a) => a.id === id);
+        if (!parent || !target || id === parentId || !canHavePockets(parent) || isPocket(target)) return;
+        if (accounts.some((a) => a.parentId === id)) return; // one level only
+        set((s) => ({
+          accounts: s.accounts.map((a) => {
+            if (a.id === parentId) return { ...a, pocketsEnabled: true };
+            if (a.id !== id) return a;
+            const { mainPocketName: _m, pocketsEnabled: _e, ...rest } = a;
+            return { ...rest, name: pocketNameFrom(a.name, parent.name), parentId, archived: parent.archived };
+          }),
+        }));
+      },
+
+      detachPocket: (id) => {
+        const accounts = get().accounts;
+        const pocket = accounts.find((a) => a.id === id);
+        const parent = pocket?.parentId ? accounts.find((a) => a.id === pocket.parentId) : undefined;
+        const maxOrder = accounts.reduce((m, a) => Math.max(m, a.order), -1);
+        set((s) => ({
+          accounts: s.accounts.map((a) => {
+            if (a.id !== id) return a;
+            const { parentId: _p, ...rest } = a;
+            if (!parent) return rest;
+            return {
+              ...rest,
+              providerId: parent.providerId,
+              name: `${parent.name} ${a.name}`.slice(0, 28),
+              order: maxOrder + 1,
+              ...(parent.customGradient ? { customGradient: parent.customGradient } : null),
+              ...(parent.customPattern ? { customPattern: parent.customPattern } : null),
+            };
+          }),
+        }));
       },
 
       setInterestPostedThrough: (id, month) =>
@@ -135,10 +235,15 @@ export const useAccountsStore = create<AccountsState>()(
         })),
 
       deleteAccount: (id) => {
-        useTransactionsStore.getState().removeByAccount(id);
-        useSubscriptionsStore.getState().pauseByAccount(id);
-        set((s) => ({ accounts: s.accounts.filter((a) => a.id !== id) }));
-        clearAccountReferences(id);
+        // Deleting a card deletes its pockets as well.
+        const ids = [id, ...get().accounts.filter((a) => a.parentId === id).map((a) => a.id)];
+        for (const x of ids) {
+          useTransactionsStore.getState().removeByAccount(x);
+          useSubscriptionsStore.getState().pauseByAccount(x);
+        }
+        const gone = new Set(ids);
+        set((s) => ({ accounts: s.accounts.filter((a) => !gone.has(a.id)) }));
+        for (const x of ids) clearAccountReferences(x);
       },
 
       reorderAccounts: (orderedIds) => {
@@ -157,6 +262,17 @@ export const useAccountsStore = create<AccountsState>()(
     },
   ),
 );
+
+/** "Maya savings" moved into "Maya" → "Savings" (the card name is shown next to it anyway). */
+function pocketNameFrom(name: string, parentName: string): string {
+  const n = name.trim();
+  const p = parentName.trim();
+  if (p && n.toLowerCase().startsWith(`${p.toLowerCase()} `)) {
+    const rest = n.slice(p.length).trim();
+    if (rest) return rest.charAt(0).toUpperCase() + rest.slice(1);
+  }
+  return n;
+}
 
 /** Clears settings that point at an account that is no longer usable. */
 function clearAccountReferences(id: string): void {

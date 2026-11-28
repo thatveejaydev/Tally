@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -10,9 +10,11 @@ import {
   type CardPattern,
   type Provider,
 } from '../../constants/providers';
-import { useAccountBalance } from '../../hooks/useBalances';
+import { useBalances } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { haptic } from '../../lib/haptics';
+import { groupBalance, mainPocketName, pocketsOf } from '../../lib/pockets';
+import { useAccountsStore } from '../../store/accountsStore';
 import { Icon, type IconName } from '../ui/Icon';
 import type { Account } from '../../types/models';
 import { CardArt, CARD_H, CARD_RATIO, CARD_W, Contactless, EmvChip } from './CardArt';
@@ -21,7 +23,12 @@ import { WalletArt } from './WalletArt';
 
 /** The subset of an account needed to draw its card (lets the Add Card flow render a live preview). */
 export type CardDisplayData = Pick<Account, 'providerId' | 'name' | 'kind'> &
-  Partial<Pick<Account, 'id' | 'last4' | 'customProviderName' | 'customGradient' | 'customPattern' | 'archived'>>;
+  Partial<
+    Pick<Account, 'id' | 'last4' | 'customProviderName' | 'customGradient' | 'customPattern' | 'archived' | 'parentId' | 'mainPocketName'>
+  >;
+
+/** Most pocket chips drawn on a full card; the rest collapse into "+N". */
+const MAX_POCKET_CHIPS = 3;
 
 interface Props {
   account: CardDisplayData;
@@ -92,20 +99,41 @@ export const AccountCard = memo(function AccountCard({
   headerBalance = false,
   footerAction,
 }: Props) {
-  const derived = useAccountBalance(account.id);
+  const accounts = useAccountsStore((st) => st.accounts);
+  const balances = useBalances();
   const money = useMoney();
+  // A pocket is drawn with its card's look and name; its own balance stays its own.
+  const parent = account.parentId ? accounts.find((a) => a.id === account.parentId) : undefined;
+  const face: CardDisplayData = parent
+    ? { ...parent, id: account.id, kind: account.kind, last4: undefined, archived: account.archived }
+    : account;
+  const pockets = useMemo(
+    () => (account.id && !account.parentId ? pocketsOf(accounts, account.id).filter((p) => !p.archived) : []),
+    [accounts, account.id, account.parentId],
+  );
+  const derived = account.id ? (pockets.length > 0 ? groupBalance(account.id, accounts, balances) : (balances[account.id] ?? 0)) : 0;
   const value = balance ?? derived;
   const height = width / CARD_RATIO;
   const s = width / CARD_W; // scale factor from design space
-  const look = resolveLook(account);
+  const look = resolveLook(face);
   const isCash = look.provider.id === CASH_PROVIDER_ID;
   const mini = size === 'mini';
   const radius = cardCornerRadius(size, width);
   const balanceText = money(value, { reveal: revealBalance, compact: mini });
   const brand = look.provider.id === CUSTOM_PROVIDER_ID ? '' : `${look.provider.displayName} `;
-  const a11y = `${account.name}, ${brand}${KIND_LABELS[account.kind]}${
-    showBalance ? `, balance ${balanceText}` : ''
-  }${account.archived ? ', archived' : ''}`;
+  const title = parent ? `${parent.name} ${account.name}` : account.name;
+  const pocketChips =
+    showBalance && !mini && !headerBalance && pockets.length > 0 && account.id
+      ? [
+          { label: mainPocketName(account), value: balances[account.id] ?? 0 },
+          ...pockets.map((p) => ({ label: p.name, value: balances[p.id] ?? 0 })),
+        ]
+      : [];
+  const chipText = pocketChips.slice(0, MAX_POCKET_CHIPS).map((c) => ({ label: c.label, value: money(c.value, { reveal: revealBalance, compact: true }) }));
+  const moreChips = pocketChips.length - chipText.length;
+  const a11y = `${title}, ${brand}${KIND_LABELS[account.kind]}${
+    showBalance ? `, ${pockets.length > 0 ? 'total ' : ''}balance ${balanceText}` : ''
+  }${pocketChips.map((c) => `, ${c.label} ${money(c.value, { reveal: revealBalance })}`).join('')}${account.archived ? ', archived' : ''}`;
 
   if (isCash && headerBalance && !mini) {
     // Only the wallet's top edge shows in a stack: put the name and balance right there.
@@ -173,7 +201,7 @@ export const AccountCard = memo(function AccountCard({
         <View style={styles.row}>
           <ProviderLogo
             provider={look.provider}
-            text={account.name}
+            text={face.name}
             color={look.ink}
             height={(mini ? 34 : 26) * s}
             maxWidth={width * (mini ? 0.8 : 0.55)}
@@ -212,7 +240,9 @@ export const AccountCard = memo(function AccountCard({
           ink={look.ink}
           name={undefined}
           balance={showBalance ? balanceText : undefined}
-          last4={account.last4}
+          last4={face.last4}
+          pockets={chipText}
+          morePockets={moreChips}
         />
       </View>
       {account.archived ? <View style={[StyleSheet.absoluteFill, styles.archivedVeil, { borderRadius: radius }]} /> : null}
@@ -240,6 +270,8 @@ function CardFooter({
   balance,
   last4,
   action,
+  pockets,
+  morePockets = 0,
 }: {
   mini: boolean;
   s: number;
@@ -248,6 +280,9 @@ function CardFooter({
   balance: string | undefined;
   last4: string | undefined;
   action?: CardFooterAction;
+  /** Pocket chips above the balance (full cards with pockets). */
+  pockets?: { label: string; value: string }[];
+  morePockets?: number;
 }) {
   const showLast4 = !!last4 && !mini;
   return (
@@ -257,6 +292,25 @@ function CardFooter({
           <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={{ color: hexA(ink, 0.8), fontSize: 13 * s, fontWeight: '600' }}>
             {name}
           </Text>
+        ) : null}
+        {pockets && pockets.length > 0 ? (
+          <View style={[styles.pocketRow, { gap: 5 * s, marginBottom: 4 * s }]}>
+            {pockets.map((p, i) => (
+              <View key={i} style={[styles.pocketChip, { backgroundColor: hexA(ink, 0.16), paddingHorizontal: 8 * s, height: 20 * s }]}>
+                <Text numberOfLines={1} maxFontSizeMultiplier={1} style={{ color: ink, fontSize: 10.5 * s, fontWeight: '700' }}>
+                  <Text style={{ color: hexA(ink, 0.7), fontWeight: '600' }}>{p.label} </Text>
+                  {p.value}
+                </Text>
+              </View>
+            ))}
+            {morePockets > 0 ? (
+              <View style={[styles.pocketChip, { backgroundColor: hexA(ink, 0.16), paddingHorizontal: 7 * s, height: 20 * s }]}>
+                <Text maxFontSizeMultiplier={1} style={{ color: ink, fontSize: 10.5 * s, fontWeight: '700' }}>
+                  +{morePockets}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         ) : null}
         {balance !== undefined ? (
           <Text
@@ -350,5 +404,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 1,
   },
   archivedVeil: { backgroundColor: 'rgba(0,0,0,0.35)' },
+  pocketRow: { flexDirection: 'row', flexWrap: 'nowrap', overflow: 'hidden' },
+  pocketChip: { borderRadius: 999, justifyContent: 'center', flexShrink: 1 },
   walletHeader: { position: 'absolute', left: 0, right: 0, gap: 8 },
 });

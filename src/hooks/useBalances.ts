@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { computeBalances, computeTotalBalance } from '../lib/balance';
+import { accountLabel, spendableSplit, withPocketsGrouped } from '../lib/pockets';
 import { sortAccounts, useAccountsStore } from '../store/accountsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import type { Account, Transaction } from '../types/models';
@@ -35,13 +36,43 @@ export function useTotalBalance(): number {
   return useMemo(() => computeTotalBalance(accounts, balances), [accounts, balances]);
 }
 
-/** Accounts in manual order, split into active and archived. */
-export function useSortedAccounts(): { active: Account[]; archived: Account[]; all: Account[] } {
+/**
+ * Accounts in manual order, each card followed by its pockets, split into active and archived.
+ * `cards` / `archivedCards` leave pockets out (they're drawn inside their card).
+ */
+export function useSortedAccounts(): {
+  active: Account[];
+  archived: Account[];
+  all: Account[];
+  cards: Account[];
+  archivedCards: Account[];
+} {
   const accounts = useAccountsStore((s) => s.accounts);
   return useMemo(() => {
-    const all = sortAccounts(accounts);
-    return { all, active: all.filter((a) => !a.archived), archived: all.filter((a) => a.archived) };
+    const all = withPocketsGrouped(sortAccounts(accounts));
+    const active = all.filter((a) => !a.archived);
+    const archived = all.filter((a) => a.archived);
+    return {
+      all,
+      active,
+      archived,
+      cards: active.filter((a) => a.parentId === undefined),
+      archivedCards: archived.filter((a) => a.parentId === undefined),
+    };
   }, [accounts]);
+}
+
+/** Spendable vs. set-aside totals (non-spendable pockets such as savings). */
+export function useSpendableSplit(): { spendable: number; saved: number } {
+  const accounts = useAccountsStore((s) => s.accounts);
+  const balances = useBalances();
+  return useMemo(() => spendableSplit(accounts, balances), [accounts, balances]);
+}
+
+/** Labels for pickers and rows: "Maya · Savings" for pockets (see `accountLabel`). */
+export function useAccountLabeler(): (a: Account | undefined, fallback?: string) => string {
+  const accounts = useAccountsStore((s) => s.accounts);
+  return useMemo(() => (a, fallback = '') => (a ? accountLabel(a, accounts) : fallback), [accounts]);
 }
 
 export function useAccount(id: string | undefined): Account | undefined {

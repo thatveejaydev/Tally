@@ -18,7 +18,7 @@ import { OptionSheet } from '../ui/OptionSheet';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { TextField } from '../ui/TextField';
 import { radius, spacing } from '../../constants/theme';
-import { useSortedAccounts } from '../../hooks/useBalances';
+import { useAccountLabeler, useSortedAccounts } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
@@ -59,6 +59,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   const { colors, isDark } = useTheme();
   const money = useMoney();
   const { active, all } = useSortedAccounts();
+  const accountLabel = useAccountLabeler();
   const categories = useCategoriesStore((s) => s.categories);
   const weekStartsOn = useSettingsStore((s) => s.weekStartsOn);
   const isEdit = existing !== undefined;
@@ -278,7 +279,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
             <View style={[styles.sep, { backgroundColor: colors.separator }]} />
             <ListRow label={dateLabel} value={format(nextDate, 'MMM d, yyyy')} onPress={openDate} />
             <View style={[styles.sep, { backgroundColor: colors.separator }]} />
-            <ListRow label="Pay from" value={account?.name ?? 'Choose a card'} onPress={() => setSheet('account')} />
+            <ListRow label="Pay from" value={accountLabel(account, 'Choose a card')} onPress={() => setSheet('account')} />
           </View>
           {submitted && accountError ? (
             <AppText variant="caption" tone="danger" style={styles.heading}>
@@ -344,7 +345,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
                   error={submitted || paid !== '' ? paidError : null}
                   helper={
                     paidCentavos
-                      ? `Recorded today as an expense from ${account?.name ?? 'the selected card'}${foreign ? `, in ${home}` : ''}.`
+                      ? `Recorded today as an expense from ${accountLabel(account, 'the selected card')}${foreign ? `, in ${home}` : ''}.`
                       : `Already paid for this period? Enter what you were charged${foreign ? ` in ${home}` : ''} to record it as an expense.`
                   }
                   accessibilityLabel="Amount already paid, optional"
@@ -402,7 +403,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
         selected={accountId}
         options={selectable.map((a) => ({
           value: a.id,
-          label: a.name,
+          label: accountLabel(a),
           left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
         }))}
         onSelect={(v) => {

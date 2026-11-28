@@ -39,6 +39,8 @@ export interface CardDraft {
   interestOn: boolean;
   /** Raw rate input, percent per year. */
   interestRate: string;
+  /** "Has pockets": separate balances inside this card (not offered for cash). */
+  pocketsOn: boolean;
 }
 
 /** Parses "3.5" / "3.5%" to 3.5; null when it isn't a usable rate. */
@@ -73,10 +75,12 @@ interface Props {
   showErrors: boolean;
   /** Label for the balance field. */
   balanceLabel?: string;
+  /** Number of pockets the card already has; the toggle can't be turned off while it has any. */
+  pocketCount?: number;
 }
 
 /** Card details form with a live preview at the top. */
-export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'Starting balance' }: Props) {
+export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'Starting balance', pocketCount = 0 }: Props) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const previewWidth = Math.min(width - spacing.xl * 2, 420);
@@ -260,6 +264,23 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
                 </>
               ) : null}
             </View>
+          </View>
+        ) : null}
+
+        {!isCash ? (
+          <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <ListRow
+              icon="layers-outline"
+              label="Has pockets"
+              hint={
+                pocketCount > 0
+                  ? `Has ${pocketCount} pocket${pocketCount === 1 ? '' : 's'}. Move out or delete ${pocketCount === 1 ? 'it' : 'them'} to turn this off.`
+                  : 'Separate balances inside this account, like Maya Savings.'
+              }
+              switchValue={draft.pocketsOn || pocketCount > 0}
+              onSwitchChange={(v) => onChange({ pocketsOn: v })}
+              disabled={pocketCount > 0}
+            />
           </View>
         ) : null}
       </View>

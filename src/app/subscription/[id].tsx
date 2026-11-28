@@ -14,6 +14,7 @@ import { IconButton } from '../../components/ui/IconButton';
 import { ModalHeader } from '../../components/ui/ModalHeader';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { radius, spacing } from '../../constants/theme';
+import { useAccountLabeler } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useFx, useSubscription, useSubscriptionMoney, useToday } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
@@ -65,6 +66,7 @@ function Detail({ sub }: { sub: Subscription }) {
   const homePerMonth = foreign ? toHome(sub, monthlyCost(sub), home, fx) : null;
   const today = useToday();
   const account = useAccountsStore((s) => s.accounts.find((a) => a.id === sub.accountId));
+  const accountLabel = useAccountLabeler();
   const category = useCategoriesStore((s) => s.categories.find((c) => c.id === sub.categoryId));
   const transactions = useTransactionsStore((s) => s.transactions);
   const payments = useMemo(() => sortNewestFirst(transactions.filter((t) => t.subscriptionId === sub.id)), [transactions, sub.id]);
@@ -197,7 +199,7 @@ function Detail({ sub }: { sub: Subscription }) {
           </View>
           <Divider />
           <View style={styles.statRow}>
-            <Stat label="Charged to" value={account ? `${account.name}${account.archived ? ' (archived)' : ''}` : 'No card'} />
+            <Stat label="Charged to" value={account ? `${accountLabel(account)}${account.archived ? ' (archived)' : ''}` : 'No card'} />
             <Stat label="Category" value={category?.name ?? 'Uncategorized'} />
           </View>
           <Divider />

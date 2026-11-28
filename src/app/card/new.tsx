@@ -34,6 +34,7 @@ function draftFor(p: Provider): CardDraft {
     customPattern: p.pattern,
     interestOn: false,
     interestRate: '',
+    pocketsOn: false,
   };
 }
 
@@ -59,6 +60,7 @@ export default function NewCardScreen() {
       last4: draft.last4,
       ...(isCustom ? { customGradient: draft.customGradient, customPattern: draft.customPattern } : null),
       interest: draftInterest(draft),
+      pocketsEnabled: draft.pocketsOn && draft.kind !== 'cash',
     });
     if (account.interest) void ensureReminderPermission();
     haptic.success();

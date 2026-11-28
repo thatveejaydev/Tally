@@ -27,6 +27,17 @@ export interface Account {
   customPattern?: string;
   /** Set when the account earns interest (savings, digital banks, e-wallet savings). */
   interest?: AccountInterest;
+  /**
+   * Pocket of another account (e.g. Maya Savings inside Maya). Pockets are drawn inside the
+   * parent's card and use its look; one level deep only.
+   */
+  parentId?: string;
+  /** The card holds pockets ("Has pockets" toggle). A card that already has pockets counts as on. */
+  pocketsEnabled?: boolean;
+  /** Parent accounts only: name of its own balance once it has pockets, e.g. "Wallet". */
+  mainPocketName?: string;
+  /** false = set aside (not counted as spendable money). Missing = spendable. */
+  spendable?: boolean;
 }
 
 export interface AccountInterest {

@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { HIT_TARGET, spacing } from '../../constants/theme';
+import { useAccountLabeler } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { monthLabel } from '../../lib/interest';
@@ -26,6 +27,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
   const category = useCategoriesStore((s) => (tx.categoryId ? s.categories.find((c) => c.id === tx.categoryId) : undefined));
   const from = useAccountsStore((s) => s.accounts.find((a) => a.id === tx.accountId));
   const to = useAccountsStore((s) => (tx.toAccountId ? s.accounts.find((a) => a.id === tx.toAccountId) : undefined));
+  const label = useAccountLabeler();
 
   const isTransfer = tx.type === 'transfer';
   const fee = tx.transferFee ?? 0;
@@ -34,14 +36,14 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
   let subtitle: string;
   if (isTransfer) {
     title = category && tx.categoryId ? category.name : 'Transfer';
-    subtitle = `${from?.name ?? 'Deleted'} → ${to?.name ?? 'Deleted'}`;
+    subtitle = `${label(from, 'Deleted')} → ${label(to, 'Deleted')}`;
   } else {
     title = category?.name ?? 'Uncategorized';
     subtitle = tx.note?.trim()
       ? tx.note.trim()
       : tx.interestMonth
         ? `${tx.estimated ? 'Estimate · ' : ''}${monthLabel(tx.interestMonth)}`
-        : (from?.name ?? 'Deleted account');
+        : label(from, 'Deleted account');
   }
 
   let amountText: string;

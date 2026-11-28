@@ -22,7 +22,8 @@ import { backupDueFrom, backupNotifyAt } from './backupReminder';
 import { interestReminderTimes, interestScheduleOf } from './interest';
 import { formatMoney } from './money';
 import { estimatedHomeAmount, isForeign, plannedReminders, REMINDER_HOUR, subscriptionCurrency, subscriptionTitle, type PlannedReminder } from './subscriptions';
-import type { Subscription } from '../types/models';
+import type { Account, Subscription } from '../types/models';
+import { accountLabel } from './pockets';
 
 const CHANNEL_ID = 'subscriptions';
 const INTEREST_CHANNEL_ID = 'interest';
@@ -135,12 +136,14 @@ interface InterestNudge {
 
 /** Reminders on the schedule from Settings (weekly or month-end, 9 AM) while any account tracks interest. */
 function interestNudges(now: Date): InterestNudge[] {
-  const accounts = useAccountsStore.getState().accounts.filter((a) => !a.archived && a.interest);
+  const all = useAccountsStore.getState().accounts;
+  const accounts = all.filter((a) => !a.archived && a.interest);
   if (accounts.length === 0) return [];
+  const name = (a: Account) => accountLabel(a, all);
   const names =
     accounts.length <= 3
-      ? accounts.map((a) => a.name).join(', ').replace(/, ([^,]*)$/, ' and $1')
-      : `${accounts.slice(0, 2).map((a) => a.name).join(', ')} and ${accounts.length - 2} more`;
+      ? accounts.map(name).join(', ').replace(/, ([^,]*)$/, ' and $1')
+      : `${accounts.slice(0, 2).map(name).join(', ')} and ${accounts.length - 2} more`;
   const url = accounts.length === 1 ? `/card/balance?id=${accounts[0]!.id}` : '/card/balance';
   const sch = interestScheduleOf(useSettingsStore.getState());
   return interestReminderTimes(sch, now, INTEREST_AHEAD[sch.freq]).map((fireAt) => ({

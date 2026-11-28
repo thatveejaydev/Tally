@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS, getSettingsSnapshot, useSettingsStore } from '../stor
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
+import { accountLabel, sanitizePocketLinks } from './pockets';
 import type { Account, AccountKind, BackupFile, BillingCycle, Category, Settings, Subscription, Transaction } from '../types/models';
 import { centavosToInput } from './money';
 
@@ -35,7 +36,8 @@ function csvCell(v: string): string {
 }
 
 export function buildTransactionsCSV(): string {
-  const accounts = new Map(useAccountsStore.getState().accounts.map((a) => [a.id, a.name]));
+  const allAccounts = useAccountsStore.getState().accounts;
+  const accounts = new Map(allAccounts.map((a) => [a.id, accountLabel(a, allAccounts)]));
   const categories = new Map(useCategoriesStore.getState().categories.map((c) => [c.id, c.name]));
   const currency = useSettingsStore.getState().currency;
   const subscriptions = new Map(useSubscriptionsStore.getState().subscriptions.map((s) => [s.id, s.name]));
@@ -186,6 +188,10 @@ function validAccount(v: unknown): v is Account {
     (v.customGradient === undefined ||
       (Array.isArray(v.customGradient) && v.customGradient.length === 2 && v.customGradient.every(isStr))) &&
     optStr(v.customPattern) &&
+    optStr(v.parentId) &&
+    optStr(v.mainPocketName) &&
+    (v.pocketsEnabled === undefined || typeof v.pocketsEnabled === 'boolean') &&
+    (v.spendable === undefined || typeof v.spendable === 'boolean') &&
     (v.interest === undefined ||
       (isObj(v.interest) &&
         typeof v.interest.rate === 'number' &&
@@ -312,7 +318,7 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
       app: 'tally',
       schemaVersion: 2,
       exportedAt: isStr(data.exportedAt) ? data.exportedAt : new Date().toISOString(),
-      accounts: accounts as Account[],
+      accounts: sanitizePocketLinks(accounts as Account[]),
       transactions: transactions as Transaction[],
       categories: cats,
       subscriptions: subscriptions as Subscription[],

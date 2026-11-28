@@ -16,7 +16,7 @@ import { useFxStore } from '../store/fxStore';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { spacing } from '../constants/theme';
 import { getVersionInfo, useAppUpdates, type UpdateStatus } from '../hooks/useAppUpdates';
-import { useSortedAccounts } from '../hooks/useBalances';
+import { useAccountLabeler, useSortedAccounts } from '../hooks/useBalances';
 import { useTheme } from '../hooks/useTheme';
 import { listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../lib/autoBackup';
 import {
@@ -43,6 +43,7 @@ export default function SettingsScreen() {
   const { colors } = useTheme();
   const s = useSettingsStore();
   const { active } = useSortedAccounts();
+  const accountLabel = useAccountLabeler();
   const txCount = useTransactionsStore((st) => st.transactions.length);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState<'json' | 'csv' | 'import' | 'restore' | null>(null);
@@ -393,7 +394,7 @@ export default function SettingsScreen() {
         selected={s.defaultAccountId}
         options={[
           { value: null, label: 'Last used account', description: 'Remembers your most recent choice', left: <Icon name="time-outline" size={22} color={colors.textMuted} /> },
-          ...active.map((a) => ({ value: a.id, label: a.name, left: <AccountCard account={a} size="mini" width={56} showBalance={false} /> })),
+          ...active.map((a) => ({ value: a.id, label: accountLabel(a), left: <AccountCard account={a} size="mini" width={56} showBalance={false} /> })),
         ]}
         onSelect={(v) => {
           s.update({ defaultAccountId: v });

@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { HIT_TARGET, radius, spacing } from '../../constants/theme';
+import { useAccountLabeler } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useHomeEstimate, useSubscriptionMoney } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
@@ -40,6 +41,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now
   const foreign = useSettingsStore((s) => (sub.currency ?? s.currency) !== s.currency);
   const estimate = foreign && sub.status === 'active' ? estimateOf(sub) : null;
   const account = useAccountsStore((s) => s.accounts.find((a) => a.id === sub.accountId));
+  const accountLabel = useAccountLabeler();
   const today = now ?? new Date();
   const inactive = sub.status !== 'active';
   const trial = !inactive && isInTrial(sub, today);
@@ -69,7 +71,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now
         </View>
         <AppText variant="caption" tone="muted" numberOfLines={1}>
           {/* The billing cycle is already in the price suffix (/mo, /yr). */}
-          {hideAccount ? cycleLabel(sub.cycle, sub.interval) : account?.name ?? 'No card'}
+          {hideAccount ? cycleLabel(sub.cycle, sub.interval) : accountLabel(account, 'No card')}
         </AppText>
       </View>
       <View style={styles.right}>

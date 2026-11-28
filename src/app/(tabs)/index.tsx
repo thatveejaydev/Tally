@@ -11,7 +11,7 @@ import { IconButton } from '../../components/ui/IconButton';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { Screen, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
 import { radius, spacing } from '../../constants/theme';
-import { useSortedAccounts, useTotalBalance } from '../../hooks/useBalances';
+import { useSortedAccounts, useSpendableSplit, useTotalBalance } from '../../hooks/useBalances';
 import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
@@ -29,8 +29,9 @@ export default function OverviewScreen() {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const money = useMoney();
-  const { active } = useSortedAccounts();
+  const { cards: active } = useSortedAccounts();
   const total = useTotalBalance();
+  const split = useSpendableSplit();
   const hidden = useUIStore((s) => s.balancesHidden);
   const toggleHidden = useUIStore((s) => s.toggleBalancesHidden);
   const focusedId = useUIStore((s) => s.focusedAccountId);
@@ -72,6 +73,11 @@ export default function OverviewScreen() {
               <AppText variant="hero" tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} accessibilityLabel={`Total balance ${money(total)}`}>
                 {money(total)}
               </AppText>
+              {split.saved !== 0 ? (
+                <AppText variant="caption" tone="subtle" numberOfLines={1}>
+                  {`Spendable ${money(split.spendable)} · Set aside ${money(split.saved)}`}
+                </AppText>
+              ) : null}
             </Animated.View>
           </View>
           <View style={styles.headerActions}>
