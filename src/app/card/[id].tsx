@@ -186,16 +186,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
         title={title}
         leading="back"
         right={
-          <View style={styles.headerActions}>
-            {account.archived ? null : (
-              <IconButton
-                icon="add"
-                onPress={() => router.push({ pathname: '/transaction/new', params: { accountId: account.id } })}
-                accessibilityLabel="Add transaction"
-              />
-            )}
-            <IconButton icon="ellipsis-horizontal" onPress={() => setMenuOpen(true)} accessibilityLabel="More actions" />
-          </View>
+          <IconButton icon="ellipsis-horizontal" onPress={() => setMenuOpen(true)} accessibilityLabel="More actions" />
         }
       />
       <OptionSheet
@@ -245,16 +236,32 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
         ListHeaderComponent={
           <View>
             <Animated.View entering={FADE_IN} style={[styles.cardWrap, shadow(colors, 3), { borderRadius: 20 }]}>
-              <AccountCard
-                account={account}
-                width={cardWidth}
-                footerAction={
-                  account.archived
-                    ? undefined
-                    : { label: 'Match bank', icon: 'refresh', onPress: openMatch, accessibilityLabel: 'Match bank balance' }
-                }
-              />
+              {/* Pockets are listed below, so the card just labels its total. */}
+              <AccountCard account={account} width={cardWidth} pocketSummary="label" />
             </Animated.View>
+
+            {account.archived ? null : (
+              <View style={styles.actions}>
+                <Button
+                  label="Add transaction"
+                  icon="add"
+                  size="sm"
+                  smallLabel
+                  style={styles.flex}
+                  onPress={() => router.push({ pathname: '/transaction/new', params: { accountId: account.id } })}
+                />
+                <Button
+                  label="Match bank"
+                  icon="refresh"
+                  variant="secondary"
+                  size="sm"
+                  smallLabel
+                  accessibilityHint="Match this balance to your bank app"
+                  style={[styles.flex, styles.outline, { borderColor: colors.border }]}
+                  onPress={openMatch}
+                />
+              </View>
+            )}
 
             {account.archived ? (
               <View style={[styles.banner, { backgroundColor: colors.warningSoft }]}>
@@ -266,9 +273,10 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
             ) : null}
 
 
-            <View style={styles.statRow}>
-              <Stat label="In this month" value={money(month.inflow)} tone="income" tile />
-              <Stat label="Out this month" value={money(month.outflow)} tone="expense" tile />
+            <View style={[styles.statRow, styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Stat label="In this month" value={money(month.inflow)} tone="income" />
+              <View style={[styles.statDivider, { backgroundColor: colors.separator }]} />
+              <Stat label="Out this month" value={money(month.outflow)} tone="expense" />
             </View>
             {!isPocket && pocketsEnabled(account, allAccounts) ? <PocketsSection account={account} /> : null}
             {account.interest ? (
@@ -406,7 +414,9 @@ function EditCard({ account, onDone }: { account: Account; onDone: () => void })
 }
 
 const styles = StyleSheet.create({
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  actions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+  outline: { backgroundColor: 'transparent', borderWidth: 1 },
+  statDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', marginHorizontal: spacing.md },
   flex: { flex: 1 },
   content: { paddingHorizontal: spacing.xl, paddingBottom: 60 },
   cardWrap: { alignSelf: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },

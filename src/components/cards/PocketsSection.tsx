@@ -16,36 +16,50 @@ import { Icon } from '../ui/Icon';
 import { PressableScale } from '../ui/PressableScale';
 import { TextField } from '../ui/TextField';
 
-/** Card details: the card's own balance and each pocket, plus add / move-between actions. */
+/** Card details: the card's own balance and each pocket, with an "Add pocket" link in the header. */
 export function PocketsSection({ account }: { account: Account }) {
   const { colors } = useTheme();
   const money = useMoney();
   const balances = useBalances();
   const accounts = useAccountsStore((s) => s.accounts);
   const pockets = useMemo(() => pocketsOf(accounts, account.id), [accounts, account.id]);
-  const activePockets = pockets.filter((p) => !p.archived);
   const [renaming, setRenaming] = useState(false);
   const [mainName, setMainName] = useState('');
 
   const addPocket = () => router.push({ pathname: '/card/pocket', params: { parentId: account.id } });
 
+  const header = (
+    <View style={styles.header}>
+      <AppText variant="heading" accessibilityRole="header" style={styles.flex}>
+        Pockets
+      </AppText>
+      {account.archived ? null : (
+        <PressableScale
+          onPress={addPocket}
+          hapticFeedback="selection"
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Add pocket"
+          style={styles.addLink}
+        >
+          <Icon name="add" size={18} color={colors.accent} />
+          <AppText variant="bodyStrong" tone="accent">
+            Add pocket
+          </AppText>
+        </PressableScale>
+      )}
+    </View>
+  );
+
   if (pockets.length === 0) {
     if (account.archived) return null;
     return (
-      <PressableScale
-        onPress={addPocket}
-        accessibilityRole="button"
-        accessibilityLabel="Add pocket"
-        style={[styles.addEmpty, { borderColor: colors.border }]}
-      >
-        <Icon name="add-circle-outline" size={20} color={colors.accent} />
-        <View style={styles.flex}>
-          <AppText variant="bodyStrong">Add pocket</AppText>
-          <AppText variant="caption" tone="subtle">
-            Separate balances in this account, like savings.
-          </AppText>
-        </View>
-      </PressableScale>
+      <View style={styles.wrap}>
+        {header}
+        <AppText variant="caption" tone="subtle" style={styles.emptyHint}>
+          No pockets yet. Add one for separate balances in this account, like savings.
+        </AppText>
+      </View>
     );
   }
 
@@ -88,9 +102,7 @@ export function PocketsSection({ account }: { account: Account }) {
 
   return (
     <View style={styles.wrap}>
-      <AppText variant="micro" tone="subtle" style={styles.title} accessibilityRole="header">
-        POCKETS
-      </AppText>
+      {header}
       <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         {rows.map((r, i) => (
           <View key={r.key}>
@@ -102,8 +114,8 @@ export function PocketsSection({ account }: { account: Account }) {
               accessibilityLabel={`${r.name}, ${money(r.balance)}. ${r.a11y}`}
               style={[styles.row, r.archived && styles.dim]}
             >
-              <View style={[styles.badge, { backgroundColor: colors.accentSoft }]}>
-                <AppText variant="bodyStrong" tone="accent">
+              <View style={[styles.badge, { backgroundColor: colors.surfaceAlt }]}>
+                <AppText variant="bodyStrong">
                   {r.name.charAt(0).toUpperCase()}
                 </AppText>
               </View>
@@ -123,27 +135,6 @@ export function PocketsSection({ account }: { account: Account }) {
           </View>
         ))}
       </View>
-      {account.archived ? null : (
-        <View style={styles.actions}>
-          <Button label="Add pocket" icon="add" variant="secondary" size="sm" onPress={addPocket} style={styles.flex} />
-          {activePockets.length > 0 ? (
-            <Button
-              label="Move money"
-              icon="swap-horizontal"
-              variant="secondary"
-              size="sm"
-              style={styles.flex}
-              onPress={() =>
-                router.push({
-                  pathname: '/transaction/new',
-                  params: { type: 'transfer', accountId: account.id, toAccountId: activePockets[0]!.id },
-                })
-              }
-            />
-          ) : null}
-        </View>
-      )}
-
       <BottomSheet visible={renaming} title="Rename balance" message={`The name of ${account.name}'s own balance, next to its pockets.`} onClose={() => setRenaming(false)}>
         <TextField value={mainName} onChangeText={setMainName} placeholder="e.g. Wallet" maxLength={20} autoCapitalize="words" autoFocus />
         <Button label="Save" icon="checkmark" onPress={saveRename} disabled={mainName.trim() === ''} />
@@ -155,21 +146,12 @@ export function PocketsSection({ account }: { account: Account }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   wrap: { marginTop: spacing.lg, gap: spacing.sm },
-  title: { marginLeft: spacing.xs },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.xs },
+  addLink: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36 },
+  emptyHint: { marginLeft: spacing.xs },
   group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   sep: { height: StyleSheet.hairlineWidth, marginLeft: 60 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   dim: { opacity: 0.5 },
   badge: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  actions: { flexDirection: 'row', gap: spacing.sm },
-  addEmpty: {
-    marginTop: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-  },
 });

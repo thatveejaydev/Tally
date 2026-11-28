@@ -47,6 +47,11 @@ interface Props {
    * card visible when another card sits on top of it.
    */
   headerBalance?: boolean;
+  /**
+   * Cards with pockets: 'chips' shows each pocket's balance above the total; 'label' just says
+   * "Total balance" (card details, where the pockets are listed right below).
+   */
+  pocketSummary?: 'chips' | 'label';
   /** Small frosted button in the chip row (beside the balance on the cash wallet), full size only. */
   footerAction?: CardFooterAction;
 }
@@ -98,6 +103,7 @@ export const AccountCard = memo(function AccountCard({
   showBalance = true,
   headerBalance = false,
   footerAction,
+  pocketSummary = 'chips',
 }: Props) {
   const accounts = useAccountsStore((st) => st.accounts);
   const balances = useBalances();
@@ -123,7 +129,7 @@ export const AccountCard = memo(function AccountCard({
   const brand = look.provider.id === CUSTOM_PROVIDER_ID ? '' : `${look.provider.displayName} `;
   const title = parent ? `${parent.name} ${account.name}` : account.name;
   const pocketChips =
-    showBalance && !mini && !headerBalance && pockets.length > 0 && account.id
+    showBalance && !mini && !headerBalance && pocketSummary === 'chips' && pockets.length > 0 && account.id
       ? [
           { label: mainPocketName(account), value: balances[account.id] ?? 0 },
           ...pockets.map((p) => ({ label: p.name, value: balances[p.id] ?? 0 })),
@@ -238,7 +244,7 @@ export const AccountCard = memo(function AccountCard({
           mini={mini}
           s={s}
           ink={look.ink}
-          name={undefined}
+          name={showBalance && !mini && pocketSummary === 'label' && pockets.length > 0 ? 'Total balance' : undefined}
           balance={showBalance ? balanceText : undefined}
           last4={face.last4}
           pockets={chipText}

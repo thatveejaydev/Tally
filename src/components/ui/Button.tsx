@@ -19,6 +19,8 @@ interface Props {
   accessibilityHint?: string;
   /** Override background (e.g. type color on the Save button). */
   color?: string;
+  /** Smaller label and icon at the same height (e.g. paired action buttons). */
+  smallLabel?: boolean;
 }
 
 export function Button({
@@ -32,6 +34,7 @@ export function Button({
   style,
   accessibilityHint,
   color,
+  smallLabel = false,
 }: Props) {
   const { colors } = useTheme();
   const palette: Record<Variant, { bg: string; fg: string; border?: string }> = {
@@ -63,8 +66,8 @@ export function Button({
         <ActivityIndicator color={p.fg} />
       ) : (
         <View style={styles.row}>
-          {icon ? <Icon name={icon} size={size === 'sm' ? 16 : 20} color={p.fg} /> : null}
-          <AppText variant={size === 'lg' ? 'subheading' : 'bodyStrong'} color={p.fg}>
+          {icon ? <Icon name={icon} size={smallLabel ? 15 : size === 'sm' ? 16 : 20} color={p.fg} /> : null}
+          <AppText variant={smallLabel ? 'caption' : size === 'lg' ? 'subheading' : 'bodyStrong'} weight={smallLabel ? '600' : undefined} color={p.fg}>
             {label}
           </AppText>
         </View>

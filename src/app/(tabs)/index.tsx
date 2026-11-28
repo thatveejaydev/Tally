@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
@@ -11,7 +11,7 @@ import { IconButton } from '../../components/ui/IconButton';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { Screen, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
 import { radius, spacing } from '../../constants/theme';
-import { useSortedAccounts, useSpendableSplit, useTotalBalance } from '../../hooks/useBalances';
+import { useSortedAccounts, useTotalBalance } from '../../hooks/useBalances';
 import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
@@ -22,6 +22,7 @@ import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
 import { FADE_IN, enterUp } from '../../constants/motion';
 import { RemindersButton } from '../../components/RemindersButton';
+import { BalanceBreakdownSheet } from '../../components/BalanceBreakdownSheet';
 
 const RECENT_LIMIT = 20;
 
@@ -31,7 +32,7 @@ export default function OverviewScreen() {
   const money = useMoney();
   const { cards: active } = useSortedAccounts();
   const total = useTotalBalance();
-  const split = useSpendableSplit();
+  const [breakdown, setBreakdown] = useState(false);
   const hidden = useUIStore((s) => s.balancesHidden);
   const toggleHidden = useUIStore((s) => s.toggleBalancesHidden);
   const focusedId = useUIStore((s) => s.focusedAccountId);
@@ -70,14 +71,22 @@ export default function OverviewScreen() {
               </PressableScale>
             </View>
             <Animated.View key={hidden ? 'h' : 'v'} entering={FADE_IN}>
-              <AppText variant="hero" tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} accessibilityLabel={`Total balance ${money(total)}`}>
-                {money(total)}
-              </AppText>
-              {split.saved !== 0 ? (
-                <AppText variant="caption" tone="subtle" numberOfLines={1}>
-                  {`Spendable ${money(split.spendable)} · Set aside ${money(split.saved)}`}
+              <PressableScale
+                onPress={() => setBreakdown(true)}
+                hapticFeedback="selection"
+                scaleTo={0.98}
+                accessibilityRole="button"
+                accessibilityLabel={`Total balance ${money(total)}`}
+                accessibilityHint="Shows spendable and set-aside money"
+                style={styles.totalRow}
+              >
+                <AppText variant="hero" tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={styles.shrink}>
+                  {money(total)}
                 </AppText>
-              ) : null}
+                <View style={[styles.totalChevron, { backgroundColor: colors.surface }]}>
+                  <Icon name="chevron-forward" size={16} color={colors.textMuted} />
+                </View>
+              </PressableScale>
             </Animated.View>
           </View>
           <View style={styles.headerActions}>
@@ -85,6 +94,8 @@ export default function OverviewScreen() {
             <IconButton icon="settings-outline" onPress={() => router.push('/settings')} accessibilityLabel="Settings" />
           </View>
         </View>
+
+        <BalanceBreakdownSheet visible={breakdown} total={total} onClose={() => setBreakdown(false)} />
 
         {/* Card stack */}
         <View style={styles.stack}>
@@ -196,6 +207,9 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', gap: spacing.sm },
   totalLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.md },
   eye: { padding: 2 },
+  totalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start', maxWidth: '100%' },
+  shrink: { flexShrink: 1 },
+  totalChevron: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   stack: { alignItems: 'center', marginTop: spacing.lg },
   emptyCard: { borderRadius: radius.xl, borderWidth: 1.5, borderStyle: 'dashed' },
   summaryRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.xl, marginTop: spacing.lg },
