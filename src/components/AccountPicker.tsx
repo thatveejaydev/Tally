@@ -58,7 +58,9 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
       const right = left + viewWidth.current;
       const visible = viewWidth.current > 0 && x - spacing.sm >= left && x + width + spacing.sm <= right;
       if (first ? selectedIndex === 0 : visible) return;
-      scrollRef.current?.scrollTo({ x: Math.max(0, x - spacing.xl), animated: !first });
+      const target = Math.max(0, x - spacing.xl);
+      offsetX.current = target;
+      scrollRef.current?.scrollTo({ x: target, animated: !first });
     }, first ? 50 : 0);
     return () => clearTimeout(t);
   }, [selectedId, selectedIndex]);
@@ -83,8 +85,9 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
       keyboardShouldPersistTaps="handled"
-      scrollEventThrottle={16}
-      onScroll={(e) => { offsetX.current = e.nativeEvent.contentOffset.x; }}
+      // Only where scrolling stops: no JS events while the row is moving.
+      onScrollEndDrag={(e) => { offsetX.current = e.nativeEvent.contentOffset.x; }}
+      onMomentumScrollEnd={(e) => { offsetX.current = e.nativeEvent.contentOffset.x; }}
       onLayout={(e) => { viewWidth.current = e.nativeEvent.layout.width; }}
     >
       {accounts.map((a) => {

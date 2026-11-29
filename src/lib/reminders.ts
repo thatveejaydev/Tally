@@ -21,7 +21,7 @@ import { useTransactionsStore } from '../store/transactionsStore';
 import { backupDueFrom, backupNotifyAt } from './backupReminder';
 import { interestReminderTimes, interestScheduleOf } from './interest';
 import { formatMoney } from './money';
-import { estimatedHomeAmount, isForeign, plannedReminders,subscriptionCurrency, subscriptionTitle, type PlannedReminder } from './subscriptions';
+import { estimatedHomeAmount, isForeign, plannedReminders, subscriptionCurrency, subscriptionTitle, type PlannedReminder } from './subscriptions';
 import type { Account, Subscription } from '../types/models';
 import { accountLabel } from './pockets';
 
@@ -178,46 +178,71 @@ function backupNudge(now: Date): InterestNudge | null {
 
 let syncing: Promise<void> | null = null;
 let again = false;
+/** Signature of the last schedule written to the OS; an identical plan skips the native calls. */
+let lastSignature: string | null = null;
+
+interface Planned {
+  id: string;
+  fireAt: Date;
+  title: string;
+  body: string;
+  url: string;
+  channelId: string;
+}
+
+/** Everything that should be scheduled right now, soonest subscription reminders first. */
+function buildSchedule(now: Date): Planned[] {
+  const subs = useSubscriptionsStore.getState().subscriptions;
+  const byId = new Map(subs.map((s) => [s.id, s]));
+  const hour = useSettingsStore.getState().reminderHour;
+  const out: Planned[] = [];
+  const planned = subs
+    .flatMap((s) => plannedReminders(s, now, undefined, hour))
+    .sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime())
+    .slice(0, MAX_SCHEDULED - INTEREST_AHEAD - 1);
+  for (const r of planned) {
+    const sub = byId.get(r.subscriptionId);
+    if (sub) out.push({ id: r.id, fireAt: r.fireAt, ...describe(r, sub), url: urlFor(r), channelId: CHANNEL_ID });
+  }
+  for (const n of interestNudges(now)) out.push({ ...n, channelId: INTEREST_CHANNEL_ID });
+  const backup = backupNudge(now);
+  if (backup) out.push({ ...backup, channelId: BACKUP_CHANNEL_ID });
+  return out;
+}
+
+function signatureOf(schedule: Planned[]): string {
+  return JSON.stringify(schedule.map((p) => [p.id, p.fireAt.getTime(), p.title, p.body, p.url, p.channelId]));
+}
 
 async function syncNow(): Promise<void> {
   if (Platform.OS === 'web') return;
   await configureNotifications();
-  if ((await getReminderPermission()) !== 'granted') return;
+  if ((await getReminderPermission()) !== 'granted') {
+    lastSignature = null;
+    return;
+  }
 
-  const now = new Date();
-  const subs = useSubscriptionsStore.getState().subscriptions;
-  const byId = new Map(subs.map((s) => [s.id, s]));
-  const planned = subs
-    .flatMap((s) => plannedReminders(s, now, undefined, useSettingsStore.getState().reminderHour))
-    .sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime())
-    .slice(0, MAX_SCHEDULED - INTEREST_AHEAD - 1);
+  const schedule = buildSchedule(new Date());
+  const signature = signatureOf(schedule);
+  // Same plan as last time and the OS still holds exactly those reminders: nothing to do.
+  // (Runs on every foreground and data change, so this skips dozens of native calls.)
+  if (signature === lastSignature) {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const ids = new Set(scheduled.map((n) => n.identifier));
+    if (ids.size === schedule.length && schedule.every((p) => ids.has(p.id))) return;
+  }
 
+  lastSignature = null;
   // Tally schedules nothing else, so replacing everything keeps it simple and never leaves stale reminders.
   await Notifications.cancelAllScheduledNotificationsAsync();
-  for (const r of planned) {
-    const sub = byId.get(r.subscriptionId);
-    if (!sub) continue;
+  for (const p of schedule) {
     await Notifications.scheduleNotificationAsync({
-      identifier: r.id,
-      content: { ...describe(r, sub), data: { url: urlFor(r) }, sound: true },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: r.fireAt, channelId: CHANNEL_ID },
+      identifier: p.id,
+      content: { title: p.title, body: p.body, data: { url: p.url }, sound: true },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: p.fireAt, channelId: p.channelId },
     });
   }
-  for (const n of interestNudges(now)) {
-    await Notifications.scheduleNotificationAsync({
-      identifier: n.id,
-      content: { title: n.title, body: n.body, data: { url: n.url }, sound: true },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: n.fireAt, channelId: INTEREST_CHANNEL_ID },
-    });
-  }
-  const backup = backupNudge(now);
-  if (backup) {
-    await Notifications.scheduleNotificationAsync({
-      identifier: backup.id,
-      content: { title: backup.title, body: backup.body, data: { url: backup.url }, sound: true },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: backup.fireAt, channelId: BACKUP_CHANNEL_ID },
-    });
-  }
+  lastSignature = signature;
 }
 
 /** Rebuilds the reminder schedule (coalesces overlapping calls). Never throws. */

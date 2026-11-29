@@ -4,6 +4,7 @@ import * as Updates from 'expo-updates';
 import Constants from 'expo-constants';
 import { format } from 'date-fns';
 import { haptic } from '../lib/haptics';
+import { flushStorage } from '../lib/storage';
 import { useUIStore } from '../store/uiStore';
 
 export type UpdateStatus = 'idle' | 'checking' | 'downloading' | 'ready' | 'upToDate' | 'error';
@@ -23,7 +24,8 @@ export function getVersionInfo(): AppVersionInfo {
 }
 
 function restart(): void {
-  Updates.reloadAsync().catch((e: unknown) => {
+  // Writes are batched (lib/storage); save anything still queued before the JS reloads.
+  flushStorage().then(() => Updates.reloadAsync()).catch((e: unknown) => {
     Alert.alert('Restart failed', e instanceof Error ? e.message : 'Close and reopen the app to apply the update.');
   });
 }

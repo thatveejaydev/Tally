@@ -26,9 +26,19 @@ export function dayLabel(iso: string): string {
   return format(d, 'MMM d, yyyy');
 }
 
+/** dayKey results by ISO string: formatting is slow and long histories regroup on every change. */
+const dayKeys = new Map<string, string>();
+const DAY_KEYS_MAX = 50_000;
+
 /** Stable local-day key used for grouping: "2026-11-24". */
 export function dayKey(iso: string): string {
-  return format(parseISO(iso), 'yyyy-MM-dd');
+  let key = dayKeys.get(iso);
+  if (key === undefined) {
+    if (dayKeys.size >= DAY_KEYS_MAX) dayKeys.clear();
+    key = format(parseISO(iso), 'yyyy-MM-dd');
+    dayKeys.set(iso, key);
+  }
+  return key;
 }
 
 /** An hour of the day (0-23) as "9 AM" / "12 PM" / "6 PM". */

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { addMonths, format, startOfMonth, startOfYear } from 'date-fns';
@@ -90,7 +90,9 @@ export default function AllTransactionsScreen() {
   const [categoryId, setCategoryId] = useState<string | null>(params.categoryId ?? null);
   const category = useCategoriesStore((s) => (categoryId ? s.categories.find((c) => c.id === categoryId) : undefined));
   const [sheet, setSheet] = useState<'card' | 'period' | null>(null);
-  const list = useFilteredTransactions({ accountId, query });
+  // Typing stays responsive: the full-history filter runs on the deferred query.
+  const deferredQuery = useDeferredValue(query);
+  const list = useFilteredTransactions({ accountId, query: deferredQuery });
   const filtered = useMemo(() => {
     const range = periodRange(period);
     return list.filter(

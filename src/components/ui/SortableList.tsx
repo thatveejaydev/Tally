@@ -172,7 +172,8 @@ function SortableRow({ id, index, count, positions, activeId, rowHeight, onLayou
   const rowStyle = useAnimatedStyle(() => {
     const active = activeId.get() === id;
     return {
-      top: top.get(),
+      // A transform, not `top`: moving the row doesn't re-run layout on every drag frame.
+      transform: [{ translateY: top.get() }],
       zIndex: active ? 10 : 0,
       // Lift the dragged row off the list.
       elevation: active ? 6 : 0,
@@ -214,6 +215,7 @@ function SortableRow({ id, index, count, positions, activeId, rowHeight, onLayou
 const styles = StyleSheet.create({
   row: {
     position: 'absolute',
+    top: 0,
     left: 0,
     right: 0,
     flexDirection: 'row',

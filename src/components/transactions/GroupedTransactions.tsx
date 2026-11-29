@@ -70,13 +70,13 @@ export function SectionItem({
       ]}
     >
       {index > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
-      <SwipeableTransactionRow tx={tx} onPress={openTransaction} perspectiveAccountId={perspectiveAccountId} />
+      <SwipeableTransactionRow tx={tx} onPress={openTransaction} perspectiveAccountId={perspectiveAccountId} fadeIn={false} />
     </View>
   );
 }
 
 interface Props {
-  transactions: Transaction[];
+  transactions: readonly Transaction[];
   perspectiveAccountId?: string;
 }
 

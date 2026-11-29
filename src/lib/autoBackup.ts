@@ -22,6 +22,19 @@ function backupDir(): Directory {
   return new Directory(Paths.document, 'auto-backups');
 }
 
+function todayFileName(): string {
+  return `${PREFIX}${format(new Date(), DATE_FMT)}.json`;
+}
+
+/** True when today's snapshot is already on disk. */
+function hasTodaySnapshot(): boolean {
+  try {
+    return new File(backupDir(), todayFileName()).exists;
+  } catch {
+    return false;
+  }
+}
+
 export interface AutoBackupEntry {
   /** Day the snapshot was taken. */
   date: Date;
@@ -52,7 +65,7 @@ export async function writeAutoBackup(): Promise<void> {
   try {
     const dir = backupDir();
     dir.create({ idempotent: true, intermediates: true });
-    const file = new File(dir, `${PREFIX}${format(new Date(), DATE_FMT)}.json`);
+    const file = new File(dir, todayFileName());
     file.create({ overwrite: true });
     await file.write(JSON.stringify(backup));
     for (const old of listAutoBackups().slice(KEEP_DAYS)) old.file.delete();
@@ -95,7 +108,9 @@ export function startAutoBackup(): () => void {
   const appState = AppState.addEventListener('change', (state) => {
     if (state !== 'active' && timer) flush();
   });
-  schedule(); // make sure today has a snapshot
+  // Make sure today has a snapshot. Later changes reschedule above, so a launch with today's
+  // file already saved skips serializing and rewriting everything.
+  if (!hasTodaySnapshot()) schedule();
 
   return () => {
     unsubs.forEach((u) => u());

@@ -12,8 +12,24 @@ export interface DateRange {
   end: Date;
 }
 
+/**
+ * Parsed `tx.date` in ms, cached per transaction object. Parsing ISO strings is by far the most
+ * expensive part of the range selectors, and store transactions are never mutated (edits
+ * replace the object), so each one is parsed once.
+ */
+const timeCache = new WeakMap<Transaction, number>();
+
+export function txTime(tx: Transaction): number {
+  let t = timeCache.get(tx);
+  if (t === undefined) {
+    t = parseISO(tx.date).getTime();
+    timeCache.set(tx, t);
+  }
+  return t;
+}
+
 export function inRange(tx: Transaction, range: DateRange): boolean {
-  const t = parseISO(tx.date).getTime();
+  const t = txTime(tx);
   return t >= range.start.getTime() && t < range.end.getTime();
 }
 
@@ -34,15 +50,30 @@ export interface PeriodSummary {
  * Balance adjustments are corrections, not real income or spending, so they're left out.
  */
 export function summarize(transactions: readonly Transaction[], range: DateRange): PeriodSummary {
+  const start = range.start.getTime();
+  const end = range.end.getTime();
   let income = 0;
   let expenses = 0;
   for (const tx of transactions) {
-    if (!inRange(tx, range) || isAdjustmentCategory(tx.categoryId)) continue;
+    const t = txTime(tx);
+    if (t < start || t >= end || isAdjustmentCategory(tx.categoryId)) continue;
     if (tx.type === 'income') income += tx.amount;
     else if (tx.type === 'expense') expenses += tx.amount;
     else expenses += tx.transferFee ?? 0;
   }
   return { income, expenses, net: income - expenses };
+}
+
+/** Sum of `value(tx)` over the transactions in a range. */
+export function sumInRange(transactions: readonly Transaction[], range: DateRange, value: (tx: Transaction) => number): number {
+  const start = range.start.getTime();
+  const end = range.end.getTime();
+  let sum = 0;
+  for (const tx of transactions) {
+    const t = txTime(tx);
+    if (t >= start && t < end) sum += value(tx);
+  }
+  return sum;
 }
 
 export interface CategoryTotal {
@@ -75,20 +106,64 @@ export interface MonthTotal extends PeriodSummary {
   label: string;
 }
 
-/** Last `count` months (oldest first), including the month of `until`. */
+/** Start of each of `count` consecutive months ending with the month of `until`, plus the end of the last one. */
+function monthBounds(count: number, until: Date): Date[] {
+  const first = startOfMonth(addMonths(until, -(count - 1)));
+  return Array.from({ length: count + 1 }, (_, i) => addMonths(first, i));
+}
+
+/** Index of the month bucket `t` falls in, or -1 outside them all. `bounds` are ascending ms. */
+function bucketOf(bounds: readonly number[], t: number): number {
+  if (t < bounds[0]! || t >= bounds[bounds.length - 1]!) return -1;
+  let i = 0;
+  while (t >= bounds[i + 1]!) i++;
+  return i;
+}
+
+/**
+ * Per-month sums of `value(tx)` for the last `count` months (oldest first), including the
+ * month of `until`. One pass over the transactions.
+ */
+export function sumByMonth(
+  transactions: readonly Transaction[],
+  count: number,
+  until: Date,
+  value: (tx: Transaction) => number,
+): number[] {
+  const bounds = monthBounds(count, until).map((d) => d.getTime());
+  const out = new Array<number>(count).fill(0);
+  for (const tx of transactions) {
+    const i = bucketOf(bounds, txTime(tx));
+    if (i >= 0) out[i]! += value(tx);
+  }
+  return out;
+}
+
+/** Last `count` months (oldest first), including the month of `until`. One pass over the transactions. */
 export function totalsByMonth(
   transactions: readonly Transaction[],
   count: number,
   until: Date = new Date(),
 ): MonthTotal[] {
-  const out: MonthTotal[] = [];
-  const first = startOfMonth(addMonths(until, -(count - 1)));
-  for (let i = 0; i < count; i++) {
-    const start = addMonths(first, i);
-    const s = summarize(transactions, { start, end: addMonths(start, 1) });
-    out.push({ ...s, month: format(start, 'yyyy-MM'), label: format(start, 'MMM') });
+  const starts = monthBounds(count, until);
+  const bounds = starts.map((d) => d.getTime());
+  const income = new Array<number>(count).fill(0);
+  const expenses = new Array<number>(count).fill(0);
+  for (const tx of transactions) {
+    if (isAdjustmentCategory(tx.categoryId)) continue;
+    const i = bucketOf(bounds, txTime(tx));
+    if (i < 0) continue;
+    if (tx.type === 'income') income[i]! += tx.amount;
+    else if (tx.type === 'expense') expenses[i]! += tx.amount;
+    else expenses[i]! += tx.transferFee ?? 0;
   }
-  return out;
+  return starts.slice(0, count).map((start, i) => ({
+    income: income[i]!,
+    expenses: expenses[i]!,
+    net: income[i]! - expenses[i]!,
+    month: format(start, 'yyyy-MM'),
+    label: format(start, 'MMM'),
+  }));
 }
 
 /** Sorts newest first (by date, then createdAt). Returns a new array. */
@@ -97,6 +172,17 @@ export function sortNewestFirst(transactions: readonly Transaction[]): Transacti
     if (a.date !== b.date) return a.date < b.date ? 1 : -1;
     return a.createdAt < b.createdAt ? 1 : -1;
   });
+}
+
+/**
+ * `sortNewestFirst`, memoized on the input array. Store arrays are immutable, so every screen
+ * listing the same store snapshot shares one sort. Treat the result as read-only.
+ */
+let sortedCache: { input: readonly Transaction[]; output: Transaction[] } | null = null;
+
+export function sortedNewestFirst(transactions: readonly Transaction[]): readonly Transaction[] {
+  if (sortedCache?.input !== transactions) sortedCache = { input: transactions, output: sortNewestFirst(transactions) };
+  return sortedCache.output;
 }
 
 export interface TransactionSection {

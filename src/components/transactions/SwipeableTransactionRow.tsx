@@ -18,23 +18,31 @@ interface Props {
   tx: Transaction;
   onPress: (tx: Transaction) => void;
   perspectiveAccountId?: string;
+  /**
+   * Fade the row in on mount (default). Virtualized lists turn this off: their rows mount
+   * while scrolling, so the fade would replay on every row scrolled into view.
+   */
+  fadeIn?: boolean;
 }
 
 /** Swipe left to delete. Subscription payments open the choice: reopen the charge or delete the expense only. */
-export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: Props) {
+export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId, fadeIn = true }: Props) {
   const { colors } = useTheme();
   const ref = useRef<SwipeableMethods>(null);
-  const canReopen = useSubscriptionsStore((s) => tx.type === 'expense' && s.subscriptions.some((sub) => sub.id === tx.subscriptionId));
-
   const remove = () => {
     ref.current?.close();
+    // Read at swipe time, so rows don't subscribe to the subscriptions store just for this.
+    const canReopen =
+      tx.type === 'expense' &&
+      tx.subscriptionId !== undefined &&
+      useSubscriptionsStore.getState().subscriptions.some((sub) => sub.id === tx.subscriptionId);
     if (canReopen) {
       router.push({ pathname: '/transaction/[id]', params: { id: tx.id, action: 'reopen' } });
     } else deleteTransactionWithUndo(tx);
   };
 
   return (
-    <Animated.View entering={FADE_IN} exiting={FADE_OUT} layout={LAYOUT}>
+    <Animated.View entering={fadeIn ? FADE_IN : undefined} exiting={FADE_OUT} layout={LAYOUT}>
       <ReanimatedSwipeable
         ref={ref}
         friction={1.6}

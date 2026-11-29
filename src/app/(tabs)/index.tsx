@@ -13,6 +13,7 @@ import { Screen, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
 import { radius, spacing } from '../../constants/theme';
 import { useSortedAccounts, useTotalBalance } from '../../hooks/useBalances';
 import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
+import { useFocusedValue } from '../../hooks/useFocusedValue';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { greeting } from '../../lib/dates';
@@ -37,13 +38,14 @@ export default function OverviewScreen() {
   const toggleHidden = useUIStore((s) => s.toggleBalancesHidden);
   const focusedId = useUIStore((s) => s.focusedAccountId);
   const setFocused = useUIStore((s) => s.setFocusedAccountId);
-  const transactions = useTransactionsStore((s) => s.transactions);
+  // Held while Overview is hidden (another tab, or a form on top), so it re-renders once on return.
+  const transactions = useFocusedValue(useTransactionsStore((s) => s.transactions));
 
   const cardWidth = Math.min(width - spacing.xl * 2, 440);
   const focusedIndex = Math.max(0, active.findIndex((a) => a.id === focusedId));
 
   const month = useMemo(() => summarize(transactions, monthRange()), [transactions]);
-  const recent = useFilteredTransactions({ accountId: null, limit: RECENT_LIMIT });
+  const recent = useFocusedValue(useFilteredTransactions({ accountId: null, limit: RECENT_LIMIT }));
   const openMonth = (type: 'income' | 'expense') =>
     router.push({ pathname: '/transactions', params: { type, period: `m:${format(new Date(), 'yyyy-MM')}` } });
 

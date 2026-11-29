@@ -13,24 +13,30 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { radius, spacing } from '../../constants/theme';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
-import { inRange, monthRange, summarize, totalsByCategory, totalsByMonth } from '../../lib/selectors';
+import { monthRange, sumByMonth, sumInRange, summarize, totalsByCategory, totalsByMonth } from '../../lib/selectors';
 import { totalMonthlyCost } from '../../lib/subscriptions';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useFx } from '../../hooks/useSubscriptions';
+import { useFocusedValue } from '../../hooks/useFocusedValue';
 import { useCategoriesStore } from '../../store/categoriesStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
+import type { Transaction } from '../../types/models';
 
 type Kind = 'expense' | 'income';
 
 const TREND_MONTHS = 6;
 
+/** Amount of a subscription payment, 0 for everything else. */
+const subscriptionPaid = (t: Transaction) => (t.type === 'expense' && t.subscriptionId !== undefined ? t.amount : 0);
+
 export default function AnalyticsScreen() {
   const { colors } = useTheme();
   const money = useMoney();
-  const transactions = useTransactionsStore((s) => s.transactions);
+  // Held while the tab is hidden, so data changes don't recompute charts off-screen.
+  const transactions = useFocusedValue(useTransactionsStore((s) => s.transactions));
   const categories = useCategoriesStore((s) => s.categories);
-  const subscriptions = useSubscriptionsStore((s) => s.subscriptions);
+  const subscriptions = useFocusedValue(useSubscriptionsStore((s) => s.subscriptions));
   const [kind, setKind] = useState<Kind>('expense');
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
 
@@ -61,20 +67,15 @@ export default function AnalyticsScreen() {
   }, [transactions, categories, kind, month]);
   // Subscription payments per trend month, and the selected month's share of spending.
   const subBars: BarDatum[] = useMemo(() => {
-    const paid = transactions.filter((t) => t.type === 'expense' && t.subscriptionId !== undefined);
-    return trend.map((m) => {
-      const start = new Date(`${m.month}-01T00:00:00`);
-      const value = paid.filter((t) => inRange(t, monthRange(start))).reduce((sum, t) => sum + t.amount, 0);
-      return { key: m.month, label: m.label, a11yLabel: format(start, 'MMMM yyyy'), value };
-    });
-  }, [transactions, trend]);
-  const subSpent = useMemo(
-    () =>
-      transactions
-        .filter((t) => t.type === 'expense' && t.subscriptionId !== undefined && inRange(t, monthRange(month)))
-        .reduce((sum, t) => sum + t.amount, 0),
-    [transactions, month],
-  );
+    const values = sumByMonth(transactions, TREND_MONTHS, new Date(windowEndMs), subscriptionPaid);
+    return trend.map((m, i) => ({
+      key: m.month,
+      label: m.label,
+      a11yLabel: format(new Date(`${m.month}-01T00:00:00`), 'MMMM yyyy'),
+      value: values[i] ?? 0,
+    }));
+  }, [transactions, trend, windowEndMs]);
+  const subSpent = useMemo(() => sumInRange(transactions, monthRange(month), subscriptionPaid), [transactions, month]);
   const home = useSettingsStore((s) => s.currency);
   const fx = useFx();
   const runRate = totalMonthlyCost(subscriptions, home, fx).total;

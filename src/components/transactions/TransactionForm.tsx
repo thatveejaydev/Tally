@@ -24,6 +24,7 @@ import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { format, isFutureDay, isSameDay, withTimeOf, yesterdayAtNow } from '../../lib/dates';
+import { afterDismiss } from '../../lib/deferred';
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory } from '../../lib/interest';
 import { centavosToInput, currencySymbol, parseToCentavos } from '../../lib/money';
@@ -38,6 +39,8 @@ import { useUIStore } from '../../store/uiStore';
 import type { Account, Transaction, TransactionType } from '../../types/models';
 
 export const NOTE_MAX = 200;
+/** About the modal dismiss animation (Android fade_from_bottom ~210 ms). */
+const COMMIT_DELAY_MS = 250;
 
 interface Props {
   /** Existing transaction → edit mode. */
@@ -272,13 +275,17 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
       note,
       ...(isTransfer ? { toAccountId, transferFee: feeCentavos ?? 0 } : { categoryId }),
     };
-    if (isEdit && existing) updateTransaction(existing.id, input);
-    else addTransaction(input);
     // Don't remember set-aside pockets as the go-to account.
     if (from && isSpendable(from)) useSettingsStore.getState().update({ lastUsedAccountId: accountId });
     haptic.success();
     useUIStore.getState().showToast({ message: isEdit ? 'Transaction updated' : 'Transaction saved', tone: 'success' });
     router.back();
+    // Record it once the modal is mostly closed: the screens underneath (balances, lists, charts)
+    // then re-render after the dismiss animation instead of competing with it.
+    afterDismiss(() => {
+      if (isEdit && existing) updateTransaction(existing.id, input);
+      else addTransaction(input);
+    }, COMMIT_DELAY_MS);
   };
 
   const removeExpense = () => {
