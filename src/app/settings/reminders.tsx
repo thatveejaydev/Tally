@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { SettingsPage, SettingsRow, SettingsSection } from '../../components/settings/SettingsList';
+import { OptionSheet, type SheetOption } from '../../components/ui/OptionSheet';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { hourLabel } from '../../lib/dates';
 import { ensureReminderPermission, getReminderPermission, openNotificationSettings, type ReminderPermission } from '../../lib/reminders';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { InterestReminderMonthDay } from '../../types/models';
 
+/** 6 AM to 10 PM. */
+const HOUR_OPTIONS: SheetOption<number>[] = Array.from({ length: 17 }, (_, i) => ({ value: i + 6, label: hourLabel(i + 6) }));
+
 export default function RemindersSettingsScreen() {
   const s = useSettingsStore();
   const interestOn = s.interestReminder !== 'off';
+  const [timeSheet, setTimeSheet] = useState(false);
   const [notifications, setNotifications] = useState<ReminderPermission | null>(null);
 
   // Re-check when returning from the system settings screen.
@@ -42,9 +48,16 @@ export default function RemindersSettingsScreen() {
           onPress={() => void onNotificationsPress()}
         />
         <SettingsRow
+          icon="time-outline"
+          label="Reminder time"
+          hint="When reminders go off each day"
+          value={hourLabel(s.reminderHour)}
+          onPress={() => setTimeSheet(true)}
+        />
+        <SettingsRow
           icon="trending-up-outline"
           label="Interest reminders"
-          hint={interestOn ? 'Match your interest-earning cards with your bank app, at 9:00 AM' : 'Off'}
+          hint={interestOn ? 'Match your interest-earning cards with your bank app' : 'Off'}
           switchValue={interestOn}
           onSwitchChange={(v) => s.update({ interestReminder: v ? 'monthly' : 'off' })}
           below={
@@ -62,6 +75,18 @@ export default function RemindersSettingsScreen() {
           }
         />
       </SettingsSection>
+      <OptionSheet
+        visible={timeSheet}
+        title="Reminder time"
+        message="Applies to subscription, interest and backup reminders."
+        options={HOUR_OPTIONS}
+        selected={s.reminderHour}
+        onSelect={(v) => {
+          s.update({ reminderHour: v });
+          setTimeSheet(false);
+        }}
+        onClose={() => setTimeSheet(false)}
+      />
     </SettingsPage>
   );
 }

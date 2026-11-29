@@ -15,6 +15,7 @@ import { IconButton } from '../ui/IconButton';
 import { ListRow } from '../ui/ListGroup';
 import { ModalHeader } from '../ui/ModalHeader';
 import { OptionSheet } from '../ui/OptionSheet';
+import { PressableScale } from '../ui/PressableScale';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { TextField } from '../ui/TextField';
 import { radius, spacing } from '../../constants/theme';
@@ -24,6 +25,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory } from '../../lib/interest';
 import { centavosToInput, CURRENCIES, currencySymbol, parseToCentavos } from '../../lib/money';
+import { hourLabel } from '../../lib/dates';
 import { ensureReminderPermission, openNotificationSettings } from '../../lib/reminders';
 import { chargeDate, cycleLabel, isInTrial, monthlyCost, subscriptionCurrency } from '../../lib/subscriptions';
 import { useCategoriesStore } from '../../store/categoriesStore';
@@ -48,7 +50,14 @@ const UNIT: Record<BillingCycle, [string, string]> = {
   yearly: ['year', 'years'],
 };
 
-type Sheet = 'currency' | 'repeats' | 'date' | 'account' | 'reminders' | null;
+type Sheet = 'currency' | 'repeats' | 'date' | 'account' | null;
+
+const REMINDER_LEADS: { value: ReminderLead; label: string }[] = [
+  { value: 0, label: 'Same day' },
+  { value: 1, label: '1 day' },
+  { value: 3, label: '3 days' },
+  { value: 7, label: '1 week' },
+];
 
 /**
  * Add / edit a subscription. Layout: name + price up top, a "Billing" list (repeats, next
@@ -94,6 +103,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   // Free trials aren't offered in the form anymore; an existing trial is kept as is.
   const [isTrial] = useState(existing ? isInTrial(existing) : false);
   const [remindersEnabled, setRemindersEnabled] = useState(existing?.remindersEnabled ?? true);
+  const reminderHour = useSettingsStore((s) => s.reminderHour);
   const [lead, setLead] = useState<ReminderLead>(existing?.remindDaysBefore ?? 1);
   const [note, setNote] = useState(existing?.note ?? '');
   const [email, setEmail] = useState(existing?.email ?? '');
@@ -212,8 +222,8 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   const reminderSummary = !remindersEnabled
     ? 'Off'
     : lead === 0
-      ? 'On the billing day at 9:00 AM'
-      : `On billing day and ${lead === 7 ? '1 week' : `${lead} day${lead === 1 ? '' : 's'}`} before`;
+      ? `On the billing day at ${hourLabel(reminderHour)}`
+      : `Billing day + ${lead === 7 ? '1 week' : `${lead} day${lead === 1 ? '' : 's'}`} before at ${hourLabel(reminderHour)}`;
   const dateLabel = isTrial ? 'Trial ends' : 'Next charge';
   const summary =
     amountCentavos !== null && amountCentavos > 0
@@ -282,8 +292,54 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
         </View>
 
         {/* Reminders */}
-        <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <ListRow icon="notifications-outline" label="Reminders" hint={reminderSummary} onPress={() => setSheet('reminders')} />
+        <View style={[styles.reminderCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={styles.reminderHead}>
+            <View style={styles.flex}>
+              <AppText variant="bodyStrong">Reminders</AppText>
+              <AppText variant="caption" tone="subtle">
+                {reminderSummary}
+              </AppText>
+            </View>
+            <Switch
+              value={remindersEnabled}
+              onValueChange={(v) => {
+                haptic.selection();
+                setRemindersEnabled(v);
+              }}
+              trackColor={{ true: colors.accent, false: colors.surfaceAlt }}
+              thumbColor={colors.white}
+              ios_backgroundColor={colors.surfaceAlt}
+              accessibilityLabel="Reminders"
+            />
+          </View>
+          {remindersEnabled ? (
+            <View style={styles.leadRow} accessibilityRole="radiogroup" accessibilityLabel="Reminder timing">
+              {REMINDER_LEADS.map(({ value, label }) => {
+                const selected = lead === value;
+                return (
+                  <PressableScale
+                    key={value}
+                    onPress={() => setLead(value)}
+                    hapticFeedback="selection"
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={label}
+                    style={[
+                      styles.leadChip,
+                      {
+                        backgroundColor: colors.surfaceAlt,
+                        borderColor: selected ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <AppText variant="caption" weight="600" color={selected ? colors.accent : colors.textMuted} numberOfLines={1}>
+                      {label}
+                    </AppText>
+                  </PressableScale>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
 
         {/* Optional details (collapsed by default) */}
@@ -462,29 +518,6 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
         <Button label="Done" onPress={() => setSheet(null)} />
       </BottomSheet>
 
-      <BottomSheet visible={sheet === 'reminders'} title="Reminders" message="Notifications arrive at 9:00 AM." onClose={() => setSheet(null)}>
-        <ToggleRow label="Remind me on the billing day" value={remindersEnabled} onChange={setRemindersEnabled} />
-        {remindersEnabled ? (
-          <>
-            <AppText variant="caption" tone="muted" style={styles.heading}>
-              Also remind me before
-            </AppText>
-            <SegmentedControl<ReminderLead>
-              accessibilityLabel="Extra reminder before the charge"
-              value={lead}
-              onChange={setLead}
-              segments={[
-                { value: 0, label: 'No' },
-                { value: 1, label: '1 day' },
-                { value: 3, label: '3 days' },
-                { value: 7, label: '1 week' },
-              ]}
-            />
-          </>
-        ) : null}
-        <Button label="Done" onPress={() => setSheet(null)} />
-      </BottomSheet>
-
       {Platform.OS === 'ios' ? (
         <BottomSheet visible={sheet === 'date'} title={dateLabel} onClose={() => setSheet(null)}>
           <DateTimePicker
@@ -572,6 +605,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  reminderCard: { gap: spacing.md, padding: spacing.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
+  reminderHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  leadRow: { flexDirection: 'row', gap: spacing.sm },
+  leadChip: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, borderWidth: 1, paddingHorizontal: spacing.xs },
   stepValue: { minWidth: 24 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: -spacing.xs },
 });

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
+import { format } from 'date-fns';
 import Animated from 'react-native-reanimated';
 import { CardStack } from '../../components/cards/CardStack';
 import { GroupedTransactions } from '../../components/transactions/GroupedTransactions';
@@ -43,6 +44,8 @@ export default function OverviewScreen() {
 
   const month = useMemo(() => summarize(transactions, monthRange()), [transactions]);
   const recent = useFilteredTransactions({ accountId: null, limit: RECENT_LIMIT });
+  const openMonth = (type: 'income' | 'expense') =>
+    router.push({ pathname: '/transactions', params: { type, period: `m:${format(new Date(), 'yyyy-MM')}` } });
 
   return (
     <Screen>
@@ -97,9 +100,10 @@ export default function OverviewScreen() {
 
         {/* This month */}
         <Animated.View entering={enterUp(40)} style={styles.summaryRow}>
-          <SummaryPill label="Income" icon="arrow-down" value={money(month.income, { mask: true })} color={colors.income} soft={colors.incomeSoft} />
-          <SummaryPill label="Expenses" icon="arrow-up" value={money(month.expenses, { mask: true })} color={colors.expense} soft={colors.expenseSoft} />
+          <SummaryPill label="Income" icon="arrow-down" value={money(month.income, { mask: true })} color={colors.income} soft={colors.incomeSoft} onPress={() => openMonth('income')} />
+          <SummaryPill label="Expenses" icon="arrow-up" value={money(month.expenses, { mask: true })} color={colors.expense} soft={colors.expenseSoft} onPress={() => openMonth('expense')} />
           <SummaryPill
+            onPress={() => router.navigate('/analytics')}
             label="Net"
             icon="analytics"
             value={money(month.net, { signed: true, mask: true })}
@@ -184,10 +188,18 @@ export default function OverviewScreen() {
   );
 }
 
-function SummaryPill({ label, value, icon, color, soft }: { label: string; value: string; icon: IconName; color: string; soft: string }) {
+function SummaryPill({ label, value, icon, color, soft, onPress }: { label: string; value: string; icon: IconName; color: string; soft: string; onPress: () => void }) {
   const { colors } = useTheme();
   return (
-    <View style={[styles.pill, { backgroundColor: colors.surface, borderColor: colors.border }]} accessible accessibilityLabel={`${label} this month, ${value}`}>
+    <PressableScale
+      onPress={onPress}
+      hapticFeedback="selection"
+      scaleTo={0.97}
+      accessibilityRole="button"
+      accessibilityLabel={`${label} this month, ${value}`}
+      accessibilityHint={label === 'Net' ? 'Opens analytics' : `Shows this month's ${label.toLowerCase()} transactions`}
+      style={[styles.pill, { backgroundColor: colors.surface, borderColor: colors.border }]}
+    >
       <View style={styles.pillTop}>
         <View style={[styles.pillIcon, { backgroundColor: soft }]}>
           <Icon name={icon} size={12} color={color} />
@@ -199,7 +211,7 @@ function SummaryPill({ label, value, icon, color, soft }: { label: string; value
       <AppText variant="bodyStrong" color={color} tabular numberOfLines={1} adjustsFontSizeToFit>
         {value}
       </AppText>
-    </View>
+    </PressableScale>
   );
 }
 

@@ -164,10 +164,12 @@ export interface Settings {
   lockOnBackground: boolean;
   /** Subscriptions tab: the summary card shows "All time" instead of "Month". */
   showSubscriptionTotalPaid: boolean;
-  /** Monthly "match your balance" reminder for cards that earn interest, at 9:00 AM. */
+  /** Monthly "match your balance" reminder for cards that earn interest. */
   interestReminder: InterestReminder;
   /** Which day of the month the interest reminder goes off. */
   interestReminderMonthDay: InterestReminderMonthDay;
+  /** Hour of day (0-23) all reminders go off. Default 9 (9:00 AM). */
+  reminderHour: number;
 }
 
 /** Shape of a JSON backup file. */

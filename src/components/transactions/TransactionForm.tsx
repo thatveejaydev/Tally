@@ -11,6 +11,8 @@ import { StickyFooter } from '../StickyFooter';
 import { AppText } from '../ui/AppText';
 import { BottomSheet } from '../ui/BottomSheet';
 import { Button } from '../ui/Button';
+import { Chip } from '../ui/Chip';
+import { PressableScale } from '../ui/PressableScale';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { ModalHeader } from '../ui/ModalHeader';
@@ -24,7 +26,7 @@ import { transactionEffectOnAccount } from '../../lib/balance';
 import { format, isFutureDay, isSameDay, withTimeOf, yesterdayAtNow } from '../../lib/dates';
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory } from '../../lib/interest';
-import { centavosToInput, parseToCentavos } from '../../lib/money';
+import { centavosToInput, currencySymbol, parseToCentavos } from '../../lib/money';
 import { isSpendable } from '../../lib/pockets';
 import { reopenPaymentWithUndo } from '../../lib/subscriptionActions';
 import { deleteTransactionWithUndo } from '../../lib/transactionActions';
@@ -110,6 +112,8 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     return active.find((a) => a.id !== accountId)?.id;
   });
   const [fee, setFee] = useState(existing?.transferFee ? centavosToInput(existing.transferFee) : '');
+  const [feeOpen, setFeeOpen] = useState(!!existing?.transferFee);
+  const currency = useSettingsStore((s) => s.currency);
   const [categoryId, setCategoryId] = useState<string | undefined>(existing?.type !== 'transfer' ? existing?.categoryId : undefined);
   const [date, setDate] = useState<Date>(() => (existing ? parseISO(existing.date) : new Date()));
   const [note, setNote] = useState(existing?.note ?? '');
@@ -156,6 +160,7 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
       if (!toAccountId || toAccountId === accountId) setToAccountId(selectable.find((a) => a.id !== accountId)?.id);
     } else {
       setFee('');
+      setFeeOpen(false);
     }
   };
 
@@ -164,6 +169,18 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     if (id === toAccountId) setToAccountId(selectable.find((a) => a.id !== id)?.id);
   };
 
+
+  const swapAccounts = () => {
+    if (!accountId || !toAccountId) return;
+    setAccountId(toAccountId);
+    setToAccountId(accountId);
+    haptic.selection();
+  };
+
+  const removeFee = () => {
+    setFee('');
+    setFeeOpen(false);
+  };
 
   const dayChoice: DayChoice = isSameDay(date, new Date()) ? 'today' : isSameDay(date, yesterdayAtNow()) ? 'yesterday' : 'other';
   // Switching days keeps the time of day, so entries still sort within the day.
@@ -352,7 +369,10 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
           </View>
           {isTransfer ? (
             <>
-              <FieldLabel text="To" />
+              <View style={styles.rowBetween}>
+                <FieldLabel text="To" />
+                <Chip label="Swap" icon="swap-vertical" onPress={swapAccounts} />
+              </View>
               <View style={styles.bleed}>
                 <AccountPicker label="To" accounts={toOptions} selectedId={toAccountId} onSelect={setToAccountId} color={typeColor} />
               </View>
@@ -401,16 +421,40 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
 
         {/* Transfer fee */}
         {isTransfer ? (
-          <View style={styles.section}>
-            <AmountInput label="Transfer fee" value={fee} onChangeText={setFee} error={feeError} placeholder="0.00" accessibilityLabel="Transfer fee" />
-            <View style={[styles.helper, { backgroundColor: colors.transferSoft }]}>
-              <Icon name="information-circle" size={16} color={colors.transfer} />
-              <AppText variant="caption" color={colors.transfer} style={styles.flex}>
-                {money(totalOut)} will be deducted from {fromName}
-                {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0)} + ${money(feeCentavos ?? 0)} fee)` : ''}.
-              </AppText>
+          feeOpen ? (
+            <View style={[styles.feeCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <View style={styles.rowBetween}>
+                <FieldLabel text="Transfer fee" />
+                <PressableScale onPress={removeFee} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove transfer fee" style={styles.removeFee}>
+                  <Icon name="close" size={14} color={colors.textMuted} />
+                  <AppText variant="caption" tone="muted" weight="600">Remove</AppText>
+                </PressableScale>
+              </View>
+              <View style={styles.feeRow}>
+                <View style={styles.flex}>
+                  <AmountInput value={fee} onChangeText={setFee} error={feeError} placeholder="0.00" accessibilityLabel="Transfer fee" />
+                </View>
+                {FEE_PRESETS.map((p) => (
+                  <Chip key={p} squared label={`${currencySymbol(currency)}${p}`} selected={feeCentavos === p * 100} color={colors.transfer} onPress={() => setFee(String(p))} />
+                ))}
+              </View>
+              <View style={[styles.helper, { backgroundColor: colors.transferSoft }]}>
+                <Icon name="information-circle" size={16} color={colors.transfer} />
+                <AppText variant="caption" color={colors.transfer} style={styles.flex}>
+                  {money(totalOut)} will be deducted from {fromName}
+                  {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0)} + ${money(feeCentavos ?? 0)} fee)` : ''}.
+                </AppText>
+              </View>
             </View>
-          </View>
+          ) : (
+            <View style={styles.feeCollapsed}>
+              <Chip label="Add fee" icon="add" onPress={() => setFeeOpen(true)} />
+              <View style={styles.noFee}>
+                <Icon name="checkmark" size={14} color={colors.income} />
+                <AppText variant="caption" color={colors.income} weight="600">{money(0)} fee</AppText>
+              </View>
+            </View>
+          )
         ) : null}
 
         {/* Date: one tap for today/yesterday; the third segment opens the calendar and shows the picked day. */}
@@ -545,7 +589,15 @@ const styles = StyleSheet.create({
   helper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.md },
   categoryList: { maxHeight: 420 },
   incomplete: { opacity: 0.5 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  feeCard: { gap: spacing.md, padding: spacing.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
+  feeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  removeFee: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  feeCollapsed: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  noFee: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
 });
+
+const FEE_PRESETS = [10, 15, 25];
 
 function FieldLabel({ text }: { text: string }) {
   return (

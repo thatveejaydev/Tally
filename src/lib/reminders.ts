@@ -21,7 +21,7 @@ import { useTransactionsStore } from '../store/transactionsStore';
 import { backupDueFrom, backupNotifyAt } from './backupReminder';
 import { interestReminderTimes, interestScheduleOf } from './interest';
 import { formatMoney } from './money';
-import { estimatedHomeAmount, isForeign, plannedReminders, REMINDER_HOUR, subscriptionCurrency, subscriptionTitle, type PlannedReminder } from './subscriptions';
+import { estimatedHomeAmount, isForeign, plannedReminders,subscriptionCurrency, subscriptionTitle, type PlannedReminder } from './subscriptions';
 import type { Account, Subscription } from '../types/models';
 import { accountLabel } from './pockets';
 
@@ -134,7 +134,7 @@ interface InterestNudge {
   url: string;
 }
 
-/** Monthly reminders (last day or 1st, 9 AM) while any account tracks interest. */
+/** Monthly reminders (last day or 1st, at the reminder time) while any account tracks interest. */
 function interestNudges(now: Date): InterestNudge[] {
   const all = useAccountsStore.getState().accounts;
   const accounts = all.filter((a) => !a.archived && a.interest);
@@ -161,7 +161,7 @@ function backupNudge(now: Date): InterestNudge | null {
   const createdAt = useTransactionsStore.getState().transactions.map((t) => t.createdAt);
   const from = backupDueFrom(lastExportAt, reminderSnoozedUntil, createdAt);
   if (!from) return null;
-  const fireAt = backupNotifyAt(from, REMINDER_HOUR);
+  const fireAt = backupNotifyAt(from, useSettingsStore.getState().reminderHour);
   if (fireAt <= now) return null;
   return {
     id: 'backup',
@@ -188,7 +188,7 @@ async function syncNow(): Promise<void> {
   const subs = useSubscriptionsStore.getState().subscriptions;
   const byId = new Map(subs.map((s) => [s.id, s]));
   const planned = subs
-    .flatMap((s) => plannedReminders(s, now))
+    .flatMap((s) => plannedReminders(s, now, undefined, useSettingsStore.getState().reminderHour))
     .sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime())
     .slice(0, MAX_SCHEDULED - INTEREST_AHEAD - 1);
 
@@ -262,7 +262,8 @@ export function startReminders(): () => void {
       if (
         s.currency !== prev.currency ||
         s.interestReminder !== prev.interestReminder ||
-        s.interestReminderMonthDay !== prev.interestReminderMonthDay
+        s.interestReminderMonthDay !== prev.interestReminderMonthDay ||
+        s.reminderHour !== prev.reminderHour
       )
         scheduleSync();
     }),

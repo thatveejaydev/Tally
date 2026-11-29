@@ -40,16 +40,28 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
   const ring = color ?? colors.accent;
   const selectedIndex = accounts.findIndex((a) => a.id === selectedId);
 
-  // Bring the selected card into view on mount.
+  const offsetX = useRef(0);
+  const viewWidth = useRef(0);
+  const itemLayout = useRef<Record<string, { x: number; width: number }>>({});
+  const mounted = useRef(false);
+
+  // Bring the selected card into view: jump on mount, swipe to it when it changes and is off-screen.
   useEffect(() => {
-    if (selectedIndex > 0) {
-      const x = Math.max(0, selectedIndex * (MINI_CARD_WIDTH + ITEM_GAP + 8) - spacing.xl);
-      const t = setTimeout(() => scrollRef.current?.scrollTo({ x, animated: false }), 50);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (selectedIndex < 0) return undefined;
+    const first = !mounted.current;
+    mounted.current = true;
+    const t = setTimeout(() => {
+      const item = selectedId ? itemLayout.current[selectedId] : undefined;
+      const x = item ? item.x : selectedIndex * (MINI_CARD_WIDTH + ITEM_GAP + 1);
+      const width = item?.width ?? MINI_CARD_WIDTH;
+      const left = offsetX.current;
+      const right = left + viewWidth.current;
+      const visible = viewWidth.current > 0 && x - spacing.sm >= left && x + width + spacing.sm <= right;
+      if (first ? selectedIndex === 0 : visible) return;
+      scrollRef.current?.scrollTo({ x: Math.max(0, x - spacing.xl), animated: !first });
+    }, first ? 50 : 0);
+    return () => clearTimeout(t);
+  }, [selectedId, selectedIndex]);
 
   if (accounts.length === 0) {
     return (
@@ -71,12 +83,16 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
       keyboardShouldPersistTaps="handled"
+      scrollEventThrottle={16}
+      onScroll={(e) => { offsetX.current = e.nativeEvent.contentOffset.x; }}
+      onLayout={(e) => { viewWidth.current = e.nativeEvent.layout.width; }}
     >
       {accounts.map((a) => {
         const selected = a.id === selectedId;
         return (
           <PressableScale
             key={a.id}
+            onLayout={(e) => { itemLayout.current[a.id] = { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width }; }}
             onPress={() => onSelect(a.id)}
             hapticFeedback="selection"
             accessibilityRole="radio"

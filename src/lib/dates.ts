@@ -31,6 +31,11 @@ export function dayKey(iso: string): string {
   return format(parseISO(iso), 'yyyy-MM-dd');
 }
 
+/** An hour of the day (0-23) as "9 AM" / "12 PM" / "6 PM". */
+export function hourLabel(hour: number): string {
+  return `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
 export function formatTime(iso: string): string {
   return format(parseISO(iso), 'h:mm a');
 }

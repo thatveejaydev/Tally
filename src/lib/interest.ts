@@ -21,23 +21,26 @@ import type { Account, AccountInterest, InterestReminderMonthDay, Settings, Tran
 
 // ───────────────────────── Reminder schedule ─────────────────────────
 
-/** Interest reminders always go off at 9:00 AM, like subscription reminders. */
+/** Default reminder hour (Settings → Reminders can change it). */
 export const INTEREST_REMINDER_HOUR = 9;
 
 export interface InterestSchedule {
   on: boolean;
   /** Last day of the month, or the 1st of the next. */
   monthDay: InterestReminderMonthDay;
+  /** Hour of day (0-23) the reminder goes off. Defaults to 9. */
+  hour?: number;
 }
 
 /** The reminder schedule from Settings. Older "weekly" settings count as monthly. */
-export function interestScheduleOf(s: Pick<Settings, 'interestReminder' | 'interestReminderMonthDay'>): InterestSchedule {
-  return { on: s.interestReminder !== 'off', monthDay: s.interestReminderMonthDay === 'first' ? 'first' : 'last' };
+export function interestScheduleOf(s: Pick<Settings, 'interestReminder' | 'interestReminderMonthDay'> & { reminderHour?: number }): InterestSchedule {
+  const sch: InterestSchedule = { on: s.interestReminder !== 'off', monthDay: s.interestReminderMonthDay === 'first' ? 'first' : 'last' };
+  return s.reminderHour === undefined ? sch : { ...sch, hour: s.reminderHour };
 }
 
 /** Reminder time in the month containing `d`. */
 function monthlyAt(d: Date, sch: InterestSchedule): Date {
-  return setMinutes(setHours(startOfDay(sch.monthDay === 'first' ? startOfMonth(d) : endOfMonth(d)), INTEREST_REMINDER_HOUR), 0);
+  return setMinutes(setHours(startOfDay(sch.monthDay === 'first' ? startOfMonth(d) : endOfMonth(d)), sch.hour ?? INTEREST_REMINDER_HOUR), 0);
 }
 
 /** The next `count` reminder times strictly after `from`. Empty when off. */

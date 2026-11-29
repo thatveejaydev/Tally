@@ -13,9 +13,11 @@ interface Props {
   color?: string;
   /** Small icon after the label, e.g. a chevron on chips that open a picker. */
   trailingIcon?: IconName;
+  /** Rounded-corner rectangle instead of a full pill. */
+  squared?: boolean;
 }
 
-export function Chip({ label, selected, onPress, icon, color, trailingIcon }: Props) {
+export function Chip({ label, selected, onPress, icon, color, trailingIcon, squared }: Props) {
   const { colors } = useTheme();
   const active = color ?? colors.accent;
   return (
@@ -27,6 +29,7 @@ export function Chip({ label, selected, onPress, icon, color, trailingIcon }: Pr
       accessibilityLabel={label}
       style={[
         styles.chip,
+        squared && styles.squared,
         {
           backgroundColor: selected ? active : colors.surfaceAlt,
           borderColor: selected ? active : colors.border,
@@ -52,4 +55,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  squared: { borderRadius: radius.md, minHeight: 52, justifyContent: 'center' },
 });

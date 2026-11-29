@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showSubscriptionTotalPaid: false,
   interestReminder: 'monthly',
   interestReminderMonthDay: 'last',
+  reminderHour: 9,
 };
 
 interface SettingsState extends Settings {
@@ -39,6 +40,7 @@ function pickSettings(s: Settings): Settings {
     // Weekly reminders are gone; they become monthly.
     interestReminder: s.interestReminder === 'off' ? 'off' : 'monthly',
     interestReminderMonthDay: s.interestReminderMonthDay,
+    reminderHour: Number.isInteger(s.reminderHour) && s.reminderHour >= 0 && s.reminderHour <= 23 ? s.reminderHour : DEFAULT_SETTINGS.reminderHour,
   };
 }
 

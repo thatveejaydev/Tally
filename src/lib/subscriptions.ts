@@ -514,6 +514,7 @@ export function sortSubscriptions(
 
 // ───────────────────────── Reminders ─────────────────────────
 
+/** Default hour (0-23) reminders go off; Settings → Reminders can change it. */
 export const REMINDER_HOUR = 9;
 
 export type ReminderKind = 'due' | 'advance' | 'trial';
@@ -531,13 +532,13 @@ export interface PlannedReminder {
 
 /**
  * Reminders for the next `perSubscription` future charges of an active subscription:
- * one at REMINDER_HOUR on the billing day, one `remindDaysBefore` days earlier, and one the
+ * one at `hour` (default REMINDER_HOUR) on the billing day, one `remindDaysBefore` days earlier, and one the
  * day before a free trial ends. Only times after `now` are returned.
  */
-export function plannedReminders(sub: Subscription, now: Date = new Date(), perSubscription = 2): PlannedReminder[] {
+export function plannedReminders(sub: Subscription, now: Date = new Date(), perSubscription = 2, hour: number = REMINDER_HOUR): PlannedReminder[] {
   if (sub.status !== 'active' || !sub.remindersEnabled) return [];
   const out: PlannedReminder[] = [];
-  const at = (d: Date) => setHours(startOfDay(d), REMINDER_HOUR);
+  const at = (d: Date) => setHours(startOfDay(d), hour);
   const trialEnd = isInTrial(sub, now) && sub.trialEndsAt ? new Date(sub.trialEndsAt) : null;
 
   if (trialEnd) {

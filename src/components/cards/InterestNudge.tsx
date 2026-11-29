@@ -26,11 +26,12 @@ export function useInterestNudgeItems() {
   const balances = useBalances();
   const freq = useSettingsStore((s) => s.interestReminder);
   const monthDay = useSettingsStore((s) => s.interestReminderMonthDay);
+  const reminderHour = useSettingsStore((s) => s.reminderHour);
   // Re-evaluated when the day changes; a reminder passing later today shows on the next open.
   const today = useToday();
   return useMemo(() => {
     const now = new Date();
-    const sch = interestScheduleOf({ interestReminder: freq, interestReminderMonthDay: monthDay });
+    const sch = interestScheduleOf({ interestReminder: freq, interestReminderMonthDay: monthDay, reminderHour });
     return sortAccounts(accounts)
       .filter((a) => !a.archived && a.interest && interestReminderDue(a.interest, sch, now))
       .map((a) => ({
@@ -39,7 +40,7 @@ export function useInterestNudgeItems() {
         estimate: accruedInterest(a.interest!, balances[a.id] ?? 0, lastInterestDate(transactions, a.id), now),
       }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts, transactions, balances, freq, monthDay, today]);
+  }, [accounts, transactions, balances, freq, monthDay, reminderHour, today]);
 }
 
 /** Reminders sheet: accounts to match against the bank app so their interest gets recorded. */

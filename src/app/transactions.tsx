@@ -75,7 +75,7 @@ function periodOptions(now = new Date()): SheetOption<Period>[] {
  * Analytics opens it pre-filtered: /transactions?categoryId=…&period=m:yyyy-MM
  */
 export default function AllTransactionsScreen() {
-  const params = useLocalSearchParams<{ categoryId?: string; period?: string }>();
+  const params = useLocalSearchParams<{ categoryId?: string; period?: string; type?: string }>();
   const { colors } = useTheme();
   const money = useMoney();
   const insets = useSafeAreaInsets();
@@ -83,7 +83,9 @@ export default function AllTransactionsScreen() {
   const accountLabel = useAccountLabeler();
   const [query, setQuery] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [type, setType] = useState<TypeFilter>('all');
+  const [type, setType] = useState<TypeFilter>(
+    params.type === 'income' || params.type === 'expense' || params.type === 'transfer' ? params.type : 'all',
+  );
   const [period, setPeriod] = useState<Period>(params.period?.startsWith('m:') ? params.period : 'all');
   const [categoryId, setCategoryId] = useState<string | null>(params.categoryId ?? null);
   const category = useCategoriesStore((s) => (categoryId ? s.categories.find((c) => c.id === categoryId) : undefined));
