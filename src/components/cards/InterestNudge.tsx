@@ -4,10 +4,10 @@ import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { FADE_IN } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
-import { useAccountLabeler } from '../../hooks/useBalances';
+import { useAccountLabeler, useBalances } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
-import { interestReminderDue, interestScheduleOf, pendingEstimates } from '../../lib/interest';
+import { accruedInterest, interestReminderDue, interestScheduleOf, lastInterestDate } from '../../lib/interest';
 import { sortAccounts, useAccountsStore } from '../../store/accountsStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
@@ -23,31 +23,26 @@ import { AccountCard } from './AccountCard';
 export function useInterestNudgeItems() {
   const accounts = useAccountsStore((s) => s.accounts);
   const transactions = useTransactionsStore((s) => s.transactions);
+  const balances = useBalances();
   const freq = useSettingsStore((s) => s.interestReminder);
-  const weekday = useSettingsStore((s) => s.interestReminderWeekday);
   const monthDay = useSettingsStore((s) => s.interestReminderMonthDay);
-  const minutes = useSettingsStore((s) => s.interestReminderMinutes);
   // Re-evaluated when the day changes; a reminder passing later today shows on the next open.
   const today = useToday();
   return useMemo(() => {
     const now = new Date();
-    const sch = interestScheduleOf({
-      interestReminder: freq,
-      interestReminderWeekday: weekday,
-      interestReminderMonthDay: monthDay,
-      interestReminderMinutes: minutes,
-    });
+    const sch = interestScheduleOf({ interestReminder: freq, interestReminderMonthDay: monthDay });
     return sortAccounts(accounts)
       .filter((a) => !a.archived && a.interest && interestReminderDue(a.interest, sch, now))
       .map((a) => ({
         account: a,
-        estimate: pendingEstimates(transactions, a.id).reduce((s, t) => s + t.amount, 0),
+        // Interest expected since the last match (shown only; recorded by Match bank).
+        estimate: accruedInterest(a.interest!, balances[a.id] ?? 0, lastInterestDate(transactions, a.id), now),
       }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts, transactions, freq, weekday, monthDay, minutes, today]);
+  }, [accounts, transactions, balances, freq, monthDay, today]);
 }
 
-/** Overview card: accounts whose month-end interest is still an estimate. */
+/** Reminders sheet: accounts to match against the bank app so their interest gets recorded. */
 export function InterestNudge() {
   const { colors } = useTheme();
   const money = useMoney();
@@ -64,14 +59,14 @@ export function InterestNudge() {
         </AppText>
       </View>
       <AppText variant="caption" tone="muted" style={styles.sub}>
-        Check the balance in your bank app so the estimate becomes the real amount.
+        Match the balance from your bank app to record the interest you earned.
       </AppText>
       {items.map(({ account, estimate }) => (
         <Pressable
           key={account.id}
           onPress={() => router.push({ pathname: '/card/balance', params: { id: account.id } })}
           accessibilityRole="button"
-          accessibilityLabel={`${label(account)}${estimate > 0 ? `, estimated interest ${money(estimate)}` : ''}, update balance`}
+          accessibilityLabel={`${label(account)}${estimate > 0 ? `, about ${money(estimate)} interest expected` : ''}, match balance`}
           style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
         >
           <AccountCard account={account} size="mini" width={44} showBalance={false} />

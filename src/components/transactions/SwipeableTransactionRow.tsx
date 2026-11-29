@@ -20,7 +20,7 @@ interface Props {
   perspectiveAccountId?: string;
 }
 
-/** Swipe left to delete a transaction or reopen a subscription charge. */
+/** Swipe left to delete. Subscription payments open the choice: reopen the charge or delete the expense only. */
 export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: Props) {
   const { colors } = useTheme();
   const ref = useRef<SwipeableMethods>(null);
@@ -42,7 +42,7 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId }: P
         overshootRight={false}
         onSwipeableWillOpen={() => haptic.selection()}
         renderRightActions={(progress) => (
-          <SwipeAction progress={progress} onPress={remove} color={colors.danger} textColor={colors.white} reopen={canReopen} />
+          <SwipeAction progress={progress} onPress={remove} color={colors.danger} textColor={colors.white} />
         )}
       >
         <TransactionRow tx={tx} onPress={onPress} perspectiveAccountId={perspectiveAccountId} />
@@ -60,13 +60,11 @@ function SwipeAction({
   onPress,
   color,
   textColor,
-  reopen,
 }: {
   progress: SharedValue<number>;
   onPress: () => void;
   color: string;
   textColor: string;
-  reopen: boolean;
 }) {
   const visible = useAnimatedStyle(() => ({ opacity: progress.value > 0.01 ? 1 : 0 }));
   return (
@@ -74,12 +72,12 @@ function SwipeAction({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={reopen ? 'Reopen charge' : 'Delete transaction'}
+        accessibilityLabel="Delete transaction"
         style={[styles.action, { backgroundColor: color }]}
       >
-        <Icon name={reopen ? 'arrow-undo' : 'trash'} size={20} color={textColor} />
+        <Icon name="trash" size={20} color={textColor} />
         <AppText variant="micro" color={textColor}>
-          {reopen ? 'Reopen' : 'Delete'}
+          Delete
         </AppText>
       </Pressable>
     </Animated.View>

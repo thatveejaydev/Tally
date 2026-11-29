@@ -40,7 +40,6 @@ export interface CardDraft {
   /** Raw rate input, percent per year. */
   interestRate: string;
   /** "Has pockets": separate balances inside this card (not offered for cash). */
-  pocketsOn: boolean;
 }
 
 /** Parses "3.5" / "3.5%" to 3.5; null when it isn't a usable rate. */
@@ -73,14 +72,15 @@ interface Props {
   draft: CardDraft;
   onChange: (patch: Partial<CardDraft>) => void;
   showErrors: boolean;
-  /** Label for the balance field. */
-  balanceLabel?: string;
-  /** Number of pockets the card already has; the toggle can't be turned off while it has any. */
-  pocketCount?: number;
+  /**
+   * Editing an existing card: the balance field is hidden (changing the opening balance would
+   * silently shift the whole history; Match bank records corrections) and the preview shows this.
+   */
+  existingBalance?: number;
 }
 
 /** Card details form with a live preview at the top. */
-export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'Starting balance', pocketCount = 0 }: Props) {
+export function CardDetailsForm({ draft, onChange, showErrors, existingBalance }: Props) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const previewWidth = Math.min(width - spacing.xl * 2, 420);
@@ -106,7 +106,7 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
             customGradient: draft.customGradient,
             customPattern: draft.customPattern,
           }}
-          balance={parseToCentavos(draft.startingBalance) ?? 0}
+          balance={existingBalance ?? parseToCentavos(draft.startingBalance) ?? 0}
           revealBalance
           width={previewWidth}
         />
@@ -202,13 +202,15 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
           autoCapitalize="words"
         />
 
-        <AmountInput
-          label={balanceLabel}
-          value={draft.startingBalance}
-          onChangeText={(t) => onChange({ startingBalance: t })}
-          error={errors.startingBalance}
-          helper="Balance before tracking. 0 is fine."
-        />
+        {existingBalance === undefined ? (
+          <AmountInput
+            label="Current balance"
+            value={draft.startingBalance}
+            onChangeText={(t) => onChange({ startingBalance: t })}
+            error={errors.startingBalance}
+            helper="What your bank or wallet app shows right now. 0 is fine."
+          />
+        ) : null}
 
         {!isCash ? (
           <View style={styles.block}>
@@ -242,7 +244,7 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
               <ListRow
                 icon="trending-up"
                 label="Earns interest"
-                hint="Tally adds an estimate at the end of each month and reminds you to check it."
+                hint="Shows the interest you should earn and reminds you to match your bank balance to record it."
                 switchValue={draft.interestOn}
                 onSwitchChange={(v) => onChange({ interestOn: v })}
               />
@@ -258,7 +260,7 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
                       keyboardType="decimal-pad"
                       inputMode="decimal"
                       error={errors.interestRate}
-                      helper="Only used for the estimate. Your bank app has the real amount."
+                      helper="Only used for the expected amount. Your bank app has the real one."
                     />
                   </View>
                 </>
@@ -267,22 +269,6 @@ export function CardDetailsForm({ draft, onChange, showErrors, balanceLabel = 'S
           </View>
         ) : null}
 
-        {!isCash ? (
-          <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <ListRow
-              icon="layers-outline"
-              label="Has pockets"
-              hint={
-                pocketCount > 0
-                  ? `Has ${pocketCount} pocket${pocketCount === 1 ? '' : 's'}. Move out or delete ${pocketCount === 1 ? 'it' : 'them'} to turn this off.`
-                  : 'Separate balances inside this account, like Maya Savings.'
-              }
-              switchValue={draft.pocketsOn || pocketCount > 0}
-              onSwitchChange={(v) => onChange({ pocketsOn: v })}
-              disabled={pocketCount > 0}
-            />
-          </View>
-        ) : null}
       </View>
     </ScrollView>
   );

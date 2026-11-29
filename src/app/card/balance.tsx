@@ -11,32 +11,30 @@ import { Icon } from '../../components/ui/Icon';
 import { ListRow } from '../../components/ui/ListGroup';
 import { ModalHeader } from '../../components/ui/ModalHeader';
 import { OptionSheet } from '../../components/ui/OptionSheet';
-import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { radius, spacing } from '../../constants/theme';
 import { useAccountLabeler, useBalances, useSortedAccounts } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
-import { monthLabel, pendingEstimates, planInterestTotal, planInterestUpdate } from '../../lib/interest';
-import { accountsNeedingInterestUpdate, updateAccountBalance, type BalanceUpdateMode } from '../../lib/interestActions';
-import { parseToCentavos } from '../../lib/money';
+import { accruedInterest, lastInterestDate, planBalanceMatch } from '../../lib/interest';
+import { updateAccountBalance } from '../../lib/interestActions';
+import { centavosToInput, parseToCentavos } from '../../lib/money';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
 import type { Account } from '../../types/models';
 
 /**
  * Match bank balance: type the balance shown in the bank app and Tally records the difference,
- * as interest (correcting any month-end estimates) or as a balance adjustment.
+ * as interest (for cards that earn it, when it looks like interest) and/or a balance adjustment.
  *
- * tally://card/balance?id=<accountId>  (no id: the first account with interest to check)
+ * tally://card/balance?id=<accountId>  (no id: the first account that earns interest)
  */
 export default function UpdateBalanceScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { active } = useSortedAccounts();
-  const transactions = useTransactionsStore((s) => s.transactions);
   const [initialId] = useState(() => {
     if (id && active.some((a) => a.id === id)) return id;
-    return accountsNeedingInterestUpdate(active, transactions)[0]?.id ?? active.find((a) => a.interest)?.id ?? active[0]?.id;
+    return active.find((a) => a.interest)?.id ?? active[0]?.id;
   });
   const [accountId, setAccountId] = useState(initialId);
   const account = active.find((a) => a.id === accountId);
@@ -61,7 +59,8 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
   const transactions = useTransactionsStore((s) => s.transactions);
   const [amount, setAmount] = useState('');
   const [picking, setPicking] = useState(false);
-  const [modeChoice, setModeChoice] = useState<BalanceUpdateMode | null>(null);
+  /** The user's own interest amount; null = use the suggestion. */
+  const [interestInput, setInterestInput] = useState<string | null>(null);
 
   const tallyBalance = balances[account.id] ?? 0;
   // Credit cards and overdrawn accounts: the user types what they owe.
@@ -70,30 +69,38 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
   const actual = entered === null ? null : owed ? -entered : entered;
   const diff = actual === null ? 0 : actual - tallyBalance;
 
-  const estimates = useMemo(() => pendingEstimates(transactions, account.id), [transactions, account.id]);
-  const estimatedTotal = estimates.reduce((s, t) => s + t.amount, 0);
-  const plan = planInterestUpdate(diff, estimates);
-  const interestTotal = planInterestTotal(plan);
-  // Interest only for accounts that earn it (or still have estimates from when they did), and
-  // only when something positive is left to call interest. Otherwise it's a plain adjustment.
-  const hasInterest = !!account.interest || estimates.length > 0;
-  const canInterest = hasInterest && (estimates.length > 0 || diff > 0);
-  const mode: BalanceUpdateMode = modeChoice ?? 'interest';
+  const hasInterest = !!account.interest;
+  const expected = useMemo(
+    () => (account.interest ? accruedInterest(account.interest, tallyBalance, lastInterestDate(transactions, account.id)) : 0),
+    [account.interest, tallyBalance, transactions, account.id],
+  );
+  const plan = planBalanceMatch(diff, expected);
+  const custom = interestInput === null || interestInput === '' ? null : parseToCentavos(interestInput);
+  const interest = !hasInterest ? 0 : interestInput === null ? plan.interest : (custom ?? 0);
+  // Whatever the interest doesn't explain.
+  const adjustment = diff - interest;
+  const showSplit = hasInterest && actual !== null && diff !== 0;
+  const warn = showSplit && plan.suspicious && interestInput === null;
   const title = 'Match bank balance';
-  const effectiveMode: BalanceUpdateMode = canInterest ? mode : 'adjustment';
+
+  // A new bank amount means a new suggestion.
+  const changeAmount = (v: string) => {
+    setAmount(v);
+    setInterestInput(null);
+  };
 
   const save = () => {
     if (actual === null) {
       haptic.error();
       return;
     }
-    if (diff === 0 && estimates.length === 0) {
+    if (diff === 0) {
       haptic.success();
       useUIStore.getState().showToast({ message: `${label(account)} already matches`, tone: 'success' });
       router.back();
       return;
     }
-    const result = updateAccountBalance(account, actual, effectiveMode);
+    const result = updateAccountBalance(account, actual, interest);
     haptic.success();
     const parts = [
       result.interest > 0 ? `Interest ${money(result.interest)}` : null,
@@ -106,20 +113,17 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
     router.back();
   };
 
+  // Record the forgotten transaction properly; back here, the difference recalculates.
+  const addMissing = () => router.push({ pathname: '/transaction/new', params: { accountId: account.id } });
+
   let explain: string | null = null;
   if (actual !== null) {
     if (diff === 0) {
-      explain = estimates.length > 0 ? `Matches. The estimated interest (≈ ${money(estimatedTotal)}) will be marked as exact.` : 'Matches. Nothing to record.';
-    } else if (effectiveMode === 'interest') {
-      if (estimates.length > 0) {
-        const months = estimates.length === 1 ? monthLabel(estimates[0]!.interestMonth!) : `${estimates.length} months`;
-        explain = `Estimated interest for ${months} (≈ ${money(estimatedTotal)}) becomes ${money(interestTotal)}.`;
-        if (plan.adjustment !== 0) explain += ` The other ${money(plan.adjustment, { signed: true })} is recorded as an adjustment.`;
-      } else {
-        explain = `Records ${money(diff)} as Interest income today.`;
-      }
-    } else {
-      explain = `Records ${money(diff, { signed: true })} as a balance adjustment (${diff > 0 ? 'income' : 'expense'}, category Others).`;
+      explain = 'Matches. Nothing to record.';
+    } else if (!hasInterest) {
+      explain = `Records ${money(diff, { signed: true })} as a balance adjustment (${diff > 0 ? 'income' : 'expense'}).`;
+    } else if (interest > 0) {
+      explain = `Records ${money(interest)} as interest income today.`;
     }
   }
 
@@ -131,7 +135,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
           <ListRow
             left={<AccountCard account={account} size="mini" width={48} showBalance={false} />}
             label={label(account)}
-            hint={`Tally shows ${money(tallyBalance)}${estimates.length > 0 ? `, incl. ≈ ${money(estimatedTotal)} estimated interest` : ''}`}
+            hint={`Tally shows ${money(tallyBalance)}`}
             onPress={accounts.length > 1 ? () => setPicking(true) : undefined}
           />
         </View>
@@ -140,7 +144,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
           variant="large"
           label={owed ? 'Amount owed in your bank app' : 'Balance in your bank app'}
           value={amount}
-          onChangeText={setAmount}
+          onChangeText={changeAmount}
           autoFocus
           placeholder="0.00"
           accessibilityLabel={owed ? 'Amount owed in your bank app' : 'Balance in your bank app'}
@@ -156,17 +160,43 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
                 {diff === 0 ? 'None' : money(diff, { signed: true })}
               </AppText>
             </View>
-            {diff !== 0 && canInterest ? (
-              <SegmentedControl<BalanceUpdateMode>
-                accessibilityLabel="Record the difference as"
-                value={effectiveMode}
-                onChange={setModeChoice}
-                segments={[
-                  { value: 'interest', label: 'Interest' },
-                  { value: 'adjustment', label: 'Adjustment' },
-                ]}
-              />
+
+            {warn ? (
+              <View style={[styles.warn, { backgroundColor: colors.warningSoft }]}>
+                <View style={styles.explain}>
+                  <Icon name="warning" size={16} color={colors.warning} />
+                  <AppText variant="caption" tone="warning" style={styles.flex}>
+                    {`${diff < 0 ? 'Lower than Tally shows' : `Much more than the ≈ ${money(plan.expected)} interest expected`}. Did you miss a transaction?`}
+                  </AppText>
+                </View>
+                <Button label="Add missing transaction" icon="add" size="sm" variant="secondary" onPress={addMissing} />
+              </View>
             ) : null}
+
+            {showSplit ? (
+              <View style={[styles.split, { borderTopColor: colors.separator }]}>
+                <AmountInput
+                  label="Interest"
+                  value={interestInput ?? centavosToInput(plan.interest)}
+                  onChangeText={setInterestInput}
+                  helper={
+                    account.interest
+                      ? `About ${money(plan.expected)} expected at ${account.interest.rate}%/yr. Edit it if your bank shows a different amount.`
+                      : undefined
+                  }
+                  accessibilityLabel="Interest"
+                />
+                <View style={styles.diffRow}>
+                  <AppText variant="body" tone="muted" style={styles.flex}>
+                    Adjustment
+                  </AppText>
+                  <AppText variant="bodyStrong" tabular>
+                    {adjustment === 0 ? 'None' : money(adjustment, { signed: true })}
+                  </AppText>
+                </View>
+              </View>
+            ) : null}
+
             {explain ? (
               <View style={styles.explain}>
                 <Icon name={diff === 0 ? 'checkmark-circle' : 'information-circle'} size={16} color={diff === 0 ? colors.income : colors.textMuted} />
@@ -184,7 +214,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
       </ScrollView>
 
       <StickyFooter>
-        <Button label={title} icon="checkmark" size="lg" disabled={actual === null} onPress={save} />
+        <Button label={warn ? 'Match anyway' : title} icon="checkmark" size="lg" disabled={actual === null} onPress={save} />
       </StickyFooter>
 
       <OptionSheet
@@ -215,4 +245,6 @@ const styles = StyleSheet.create({
   diffRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   explain: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   hint: { marginHorizontal: spacing.xs },
+  warn: { borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
+  split: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.md, gap: spacing.md },
 });

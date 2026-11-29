@@ -2,8 +2,11 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Transaction, TransactionType } from '../types/models';
 import { newId, nowISO } from '../lib/id';
-import { migrateLegacyAdjustment } from '../lib/interest';
+import { confirmEstimate, migrateLegacyAdjustment } from '../lib/interest';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
+
+/** Brings a stored (or imported) transaction up to date. */
+const migrateTransaction = (t: Transaction): Transaction => confirmEstimate(migrateLegacyAdjustment(t));
 
 export interface TransactionInput {
   type: TransactionType;
@@ -21,8 +24,6 @@ export interface TransactionInput {
   subscriptionPrice?: number;
   /** Income only: interest month ('yyyy-MM'). */
   interestMonth?: string;
-  /** Income only: an automatic interest estimate. */
-  estimated?: boolean;
 }
 
 interface TransactionsState {
@@ -68,7 +69,6 @@ export function normalizeTransactionInput(input: TransactionInput): TransactionI
       ? { subscriptionPrice: Math.abs(Math.round(input.subscriptionPrice)) }
       : null),
     ...(input.type === 'income' && input.interestMonth ? { interestMonth: input.interestMonth } : null),
-    ...(input.type === 'income' && input.interestMonth && input.estimated ? { estimated: true } : null),
   };
 }
 
@@ -156,16 +156,17 @@ export const useTransactionsStore = create<TransactionsState>()(
           return { transactions: next };
         }),
 
-      replaceAll: (transactions) => set({ transactions: transactions.map(migrateLegacyAdjustment) }),
+      replaceAll: (transactions) => set({ transactions: transactions.map(migrateTransaction) }),
     }),
     {
       name: STORAGE_KEYS.transactions,
-      version: 2,
+      version: 3,
       storage: asyncJSONStorage<Pick<TransactionsState, 'transactions'>>(),
       // v2: balance adjustments move from "Others" to their own category.
+      // v3: interest estimates become ordinary interest entries.
       migrate: (persisted) => {
         const s = persisted as Partial<Pick<TransactionsState, 'transactions'>> | undefined;
-        return { transactions: (s?.transactions ?? []).map(migrateLegacyAdjustment) };
+        return { transactions: (s?.transactions ?? []).map(migrateTransaction) };
       },
       partialize: (s) => ({ transactions: s.transactions }),
     },

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { addMonths, differenceInCalendarMonths, format, startOfMonth } from 'date-fns';
 import { CategoryBreakdown, type BreakdownRow } from '../../components/analytics/CategoryBreakdown';
@@ -177,15 +178,26 @@ export default function AnalyticsScreen() {
 
         {/* Categories */}
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <AppText variant="bodyStrong" style={styles.cardSub}>
-            {kind === 'expense' ? 'Spending' : 'Income'} by category
-          </AppText>
+          <AppText variant="bodyStrong">{kind === 'expense' ? 'Spending' : 'Income'} by category</AppText>
+          {rows.length > 0 ? (
+            <AppText variant="caption" tone="subtle" style={styles.cardSub}>
+              Tap a category to see its transactions
+            </AppText>
+          ) : null}
           {rows.length === 0 ? (
             <AppText variant="body" tone="muted">
               No {kind === 'expense' ? 'expenses' : 'income'} in {format(month, 'MMMM')}.
             </AppText>
           ) : (
-            <CategoryBreakdown rows={rows} total={categorizedTotal} color={seriesColor} formatValue={(v) => money(v)} />
+            <CategoryBreakdown
+              rows={rows}
+              total={categorizedTotal}
+              color={seriesColor}
+              formatValue={(v) => money(v)}
+              onPressRow={(r) =>
+                router.push({ pathname: '/transactions', params: { categoryId: r.categoryId, period: `m:${format(month, 'yyyy-MM')}` } })
+              }
+            />
           )}
           {kind === 'expense' && summary.expenses > categorizedTotal ? (
             <AppText variant="caption" tone="subtle" style={styles.note}>

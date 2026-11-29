@@ -61,9 +61,8 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
   const firstPocket = !isEdit && pocketsOf(accounts, parent.id).length === 0;
 
   const [name, setName] = useState(existing?.name ?? (firstPocket ? 'Savings' : ''));
-  const [mainName, setMainName] = useState(
-    parent.mainPocketName ?? (parent.kind === 'ewallet' ? 'Wallet' : 'Main'),
-  );
+  // The card's own balance gets a default name with its first pocket; it's renamed from the Pockets list.
+  const mainName = parent.mainPocketName ?? (parent.kind === 'ewallet' ? 'Wallet' : 'Main');
   const [starting, setStarting] = useState(
     existing && existing.startingBalance !== 0 ? centavosToInput(Math.abs(existing.startingBalance)) : '',
   );
@@ -78,7 +77,6 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
 
   const errors = {
     name: name.trim() === '' ? 'Give this pocket a name.' : undefined,
-    mainName: firstPocket && mainName.trim() === '' ? 'Name the current balance, e.g. Wallet.' : undefined,
     starting: starting !== '' && parseToCentavos(starting) === null ? 'Enter a valid amount.' : undefined,
     rate: interestOn && interestAllowed && parseRate(rate) === null ? 'Enter the yearly rate, e.g. 3.5.' : undefined,
   };
@@ -93,10 +91,8 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
     const parsedRate = parseRate(rate);
     const interest = interestOn && interestAllowed && parsedRate !== null ? { rate: parsedRate } : null;
     if (existing) {
-      const sign = existing.startingBalance < 0 ? -1 : 1;
       updateAccount(existing.id, {
         name,
-        startingBalance: sign * (parseToCentavos(starting) ?? 0),
         kind,
         spendable,
         interest,
@@ -124,7 +120,7 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
         {
           text: 'Make pocket',
           onPress: () => {
-            if (firstPocket) updateAccount(parent.id, { mainPocketName: mainName.trim() || 'Main' });
+            if (firstPocket) updateAccount(parent.id, { mainPocketName: mainName });
             moveIntoPocket(a.id, parent.id);
             haptic.success();
             useUIStore.getState().showToast({
@@ -149,19 +145,6 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
             : `A separate balance inside ${parent.name}, like savings or a goal. It shows on the ${parent.name} card and works like any other account.`}
         </AppText>
 
-        {firstPocket ? (
-          <TextField
-            label={`Name for ${parent.name}'s current balance`}
-            value={mainName}
-            onChangeText={setMainName}
-            placeholder="e.g. Wallet"
-            maxLength={NAME_MAX}
-            autoCapitalize="words"
-            error={showErrors ? errors.mainName : undefined}
-            helper={`Now ${money(balances[parent.id] ?? 0)}. Shown next to your pockets.`}
-          />
-        ) : null}
-
         <TextField
           label="Pocket name"
           value={name}
@@ -172,13 +155,16 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
           error={showErrors ? errors.name : undefined}
         />
 
-        <AmountInput
-          label="Starting balance"
-          value={starting}
-          onChangeText={setStarting}
-          error={showErrors ? errors.starting : undefined}
-          helper="Balance before tracking. 0 is fine."
-        />
+        {/* New pockets only: corrections to an existing pocket go through Match bank. */}
+        {isEdit ? null : (
+          <AmountInput
+            label="Current balance"
+            value={starting}
+            onChangeText={setStarting}
+            error={showErrors ? errors.starting : undefined}
+            helper="What's in this pocket right now. 0 is fine."
+          />
+        )}
 
         <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <ListRow
@@ -195,7 +181,7 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
               <ListRow
                 icon="trending-up"
                 label="Earns interest"
-                hint="Tally adds an estimate at the end of each month and reminds you to check it."
+                hint="Shows the interest you should earn and reminds you to match your bank balance to record it."
                 switchValue={interestOn}
                 onSwitchChange={setInterestOn}
               />
@@ -209,7 +195,7 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
                     keyboardType="decimal-pad"
                     inputMode="decimal"
                     error={showErrors ? errors.rate : undefined}
-                    helper="Only used for the estimate. Your bank app has the real amount."
+                    helper="Only used for the expected amount. Your bank app has the real one."
                   />
                 </View>
               ) : null}

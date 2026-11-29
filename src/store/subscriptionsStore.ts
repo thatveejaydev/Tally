@@ -5,7 +5,7 @@ import type { BillingCycle, ReminderLead, Subscription, SubscriptionStatus, Tran
 import { newId, nowISO } from '../lib/id';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { formatMoney } from '../lib/money';
-import { chargeDate, firstIndexOnOrAfter, isForeign, nextChargeDate, resolveNextCharge, subscriptionCurrency, subscriptionTitle } from '../lib/subscriptions';
+import { chargeDate, firstIndexOnOrAfter, isForeign, migrateSubscription, nextChargeDate, resolveNextCharge, subscriptionCurrency, subscriptionTitle } from '../lib/subscriptions';
 import { useFxStore } from './fxStore';
 import { useSettingsStore } from './settingsStore';
 import { useTransactionsStore } from './transactionsStore';
@@ -58,7 +58,7 @@ interface SubscriptionsState {
   subscriptions: Subscription[];
   addSubscription: (input: SubscriptionInput) => Subscription;
   updateSubscription: (id: string, input: SubscriptionInput) => void;
-  /** Resuming skips charges that fell in the paused/cancelled period. */
+  /** Resuming skips charges that fell in the stopped period. */
   setStatus: (id: string, status: SubscriptionStatus) => void;
   /** Records the oldest unresolved charge as an expense and moves to the next one. */
   markPaid: (id: string, payment: PaymentInput) => Transaction | undefined;
@@ -68,8 +68,8 @@ interface SubscriptionsState {
   removeReopenedCharge: (id: string, date: string) => boolean;
   /** Payments already recorded stay in the transaction history. */
   deleteSubscription: (id: string) => void;
-  /** Pauses subscriptions charged to a deleted card. Returns how many were affected. */
-  pauseByAccount: (accountId: string) => number;
+  /** Stops subscriptions charged to a deleted card. Returns how many were affected. */
+  stopByAccount: (accountId: string) => number;
   reassignCategory: (fromCategoryId: string, toCategoryId: string) => void;
   replaceAll: (subscriptions: Subscription[]) => void;
 }
@@ -100,7 +100,7 @@ function clean(input: SubscriptionInput) {
 }
 
 export function subscriptionsUsingAccount(subs: readonly Subscription[], accountId: string): Subscription[] {
-  return subs.filter((s) => s.accountId === accountId && s.status !== 'cancelled');
+  return subs.filter((s) => s.accountId === accountId);
 }
 
 export const useSubscriptionsStore = create<SubscriptionsState>()(
@@ -246,12 +246,12 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
 
       deleteSubscription: (id) => set((s) => ({ subscriptions: s.subscriptions.filter((x) => x.id !== id) })),
 
-      pauseByAccount: (accountId) => {
+      stopByAccount: (accountId) => {
         const affected = subscriptionsUsingAccount(get().subscriptions, accountId).filter((x) => x.status === 'active');
         if (affected.length === 0) return 0;
         const ids = new Set(affected.map((x) => x.id));
         set((s) => ({
-          subscriptions: s.subscriptions.map((x) => (ids.has(x.id) ? { ...x, status: 'paused', updatedAt: nowISO() } : x)),
+          subscriptions: s.subscriptions.map((x) => (ids.has(x.id) ? { ...x, status: 'stopped', updatedAt: nowISO() } : x)),
         }));
         return affected.length;
       },
@@ -263,12 +263,17 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
           ),
         })),
 
-      replaceAll: (subscriptions) => set({ subscriptions }),
+      replaceAll: (subscriptions) => set({ subscriptions: subscriptions.map(migrateSubscription) }),
     }),
     {
       name: STORAGE_KEYS.subscriptions,
-      version: 1,
+      version: 2,
       storage: asyncJSONStorage<Pick<SubscriptionsState, 'subscriptions'>>(),
+      // v2: 'paused' and 'cancelled' merge into 'stopped'.
+      migrate: (persisted) => {
+        const s = persisted as Partial<Pick<SubscriptionsState, 'subscriptions'>> | undefined;
+        return { subscriptions: (s?.subscriptions ?? []).map(migrateSubscription) };
+      },
       partialize: (s) => ({ subscriptions: s.subscriptions }),
     },
   ),

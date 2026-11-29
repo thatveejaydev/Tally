@@ -50,10 +50,9 @@ interface AccountsState {
   /** Turns a pocket back into its own card, named "<card> <pocket>" with the card's look. */
   detachPocket: (id: string) => void;
   /** Records the last month that has an interest entry. */
-  setInterestPostedThrough: (id: string, month: string) => void;
   /** Records that the balance was just matched against the bank (clears the interest reminder). */
   setInterestCheckedAt: (id: string, at: string) => void;
-  /** Deletes the account (and its pockets) AND every transaction that references them. Their subscriptions are paused. */
+  /** Deletes the account (and its pockets) AND every transaction that references them. Their subscriptions are stopped. */
   deleteAccount: (id: string) => void;
   /**
    * Puts the given accounts in this order, within the slots they already hold (e.g. only the
@@ -72,12 +71,12 @@ function cleanRate(rate: number): number {
   return Number.isFinite(rate) ? Math.min(100, Math.max(0, Math.round(rate * 1000) / 1000)) : 0;
 }
 
-/** Keeps the tracking start and progress when only the rate changes. */
+/** Keeps the tracking start and last check when only the rate changes. */
 function nextInterest(current: AccountInterest | undefined, input: InterestInput): AccountInterest {
   return {
     rate: cleanRate(input.rate),
     since: current?.since ?? nowISO(),
-    ...(current?.postedThrough ? { postedThrough: current.postedThrough } : null),
+    ...(current?.checkedAt ? { checkedAt: current.checkedAt } : null),
   };
 }
 
@@ -220,15 +219,6 @@ export const useAccountsStore = create<AccountsState>()(
         }));
       },
 
-      setInterestPostedThrough: (id, month) =>
-        set((s) => ({
-          accounts: s.accounts.map((a) =>
-            a.id === id && a.interest && (a.interest.postedThrough ?? '') < month
-              ? { ...a, interest: { ...a.interest, postedThrough: month } }
-              : a,
-          ),
-        })),
-
       setInterestCheckedAt: (id, at) =>
         set((s) => ({
           accounts: s.accounts.map((a) => (a.id === id && a.interest ? { ...a, interest: { ...a.interest, checkedAt: at } } : a)),
@@ -239,7 +229,7 @@ export const useAccountsStore = create<AccountsState>()(
         const ids = [id, ...get().accounts.filter((a) => a.parentId === id).map((a) => a.id)];
         for (const x of ids) {
           useTransactionsStore.getState().removeByAccount(x);
-          useSubscriptionsStore.getState().pauseByAccount(x);
+          useSubscriptionsStore.getState().stopByAccount(x);
         }
         const gone = new Set(ids);
         set((s) => ({ accounts: s.accounts.filter((a) => !gone.has(a.id)) }));

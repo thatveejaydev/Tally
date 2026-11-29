@@ -112,11 +112,6 @@ export default function OverviewScreen() {
         <View style={styles.sectionHeader}>
           <AppText variant="heading" accessibilityRole="header">
             Cards
-            {active.length > 0 ? (
-              <AppText variant="body" tone="subtle">
-                {` · ${active.length}`}
-              </AppText>
-            ) : null}
           </AppText>
           <PressableScale
             onPress={() => router.push('/cards')}

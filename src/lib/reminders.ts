@@ -29,8 +29,8 @@ const CHANNEL_ID = 'subscriptions';
 const INTEREST_CHANNEL_ID = 'interest';
 const BACKUP_CHANNEL_ID = 'backup';
 /** How many interest nudges to keep scheduled ahead (weekly needs more than monthly). */
-const INTEREST_AHEAD = { off: 0, weekly: 4, monthly: 2 } as const;
-const INTEREST_AHEAD_MAX = 4;
+/** Monthly interest reminders kept scheduled ahead. */
+const INTEREST_AHEAD = 2;
 const MAX_SCHEDULED = 48;
 const DEBOUNCE_MS = 800;
 
@@ -56,7 +56,7 @@ export async function configureNotifications(): Promise<void> {
     }).catch(() => undefined);
     await Notifications.setNotificationChannelAsync(INTEREST_CHANNEL_ID, {
       name: 'Interest reminders',
-      description: 'Weekly or month-end reminder to update the balance of accounts that earn interest',
+      description: 'Monthly reminder to match the balance of accounts that earn interest',
       importance: AndroidImportance.DEFAULT,
     }).catch(() => undefined);
     await Notifications.setNotificationChannelAsync(BACKUP_CHANNEL_ID, {
@@ -134,7 +134,7 @@ interface InterestNudge {
   url: string;
 }
 
-/** Reminders on the schedule from Settings (weekly or month-end, 9 AM) while any account tracks interest. */
+/** Monthly reminders (last day or 1st, 9 AM) while any account tracks interest. */
 function interestNudges(now: Date): InterestNudge[] {
   const all = useAccountsStore.getState().accounts;
   const accounts = all.filter((a) => !a.archived && a.interest);
@@ -146,11 +146,11 @@ function interestNudges(now: Date): InterestNudge[] {
       : `${accounts.slice(0, 2).map(name).join(', ')} and ${accounts.length - 2} more`;
   const url = accounts.length === 1 ? `/card/balance?id=${accounts[0]!.id}` : '/card/balance';
   const sch = interestScheduleOf(useSettingsStore.getState());
-  return interestReminderTimes(sch, now, INTEREST_AHEAD[sch.freq]).map((fireAt) => ({
+  return interestReminderTimes(sch, now, INTEREST_AHEAD).map((fireAt) => ({
     id: `interest:${format(fireAt, 'yyyy-MM-dd')}`,
     fireAt,
     title: 'Time to update your interest',
-    body: `Check ${names} in your bank app and update the balance so your interest stays exact.`,
+    body: `Check ${names} in your bank app and match the balance to record your interest.`,
     url,
   }));
 }
@@ -190,7 +190,7 @@ async function syncNow(): Promise<void> {
   const planned = subs
     .flatMap((s) => plannedReminders(s, now))
     .sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime())
-    .slice(0, MAX_SCHEDULED - INTEREST_AHEAD_MAX - 1);
+    .slice(0, MAX_SCHEDULED - INTEREST_AHEAD - 1);
 
   // Tally schedules nothing else, so replacing everything keeps it simple and never leaves stale reminders.
   await Notifications.cancelAllScheduledNotificationsAsync();
@@ -262,9 +262,7 @@ export function startReminders(): () => void {
       if (
         s.currency !== prev.currency ||
         s.interestReminder !== prev.interestReminder ||
-        s.interestReminderWeekday !== prev.interestReminderWeekday ||
-        s.interestReminderMonthDay !== prev.interestReminderMonthDay ||
-        s.interestReminderMinutes !== prev.interestReminderMinutes
+        s.interestReminderMonthDay !== prev.interestReminderMonthDay
       )
         scheduleSync();
     }),

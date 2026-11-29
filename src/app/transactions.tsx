@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ScrollView, SectionList, StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { addMonths, format, startOfMonth, startOfYear } from 'date-fns';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountCard } from '../components/cards/AccountCard';
@@ -16,9 +16,11 @@ import { TextField } from '../components/ui/TextField';
 import { spacing } from '../constants/theme';
 import { useAccountLabeler, useSortedAccounts } from '../hooks/useBalances';
 import { useFilteredTransactions } from '../hooks/useFilteredTransactions';
+import { useMoney } from '../hooks/useMoney';
 import { useTheme } from '../hooks/useTheme';
 import { dayLabel } from '../lib/dates';
 import { groupByDay, inRange, type DateRange } from '../lib/selectors';
+import { useCategoriesStore } from '../store/categoriesStore';
 import type { TransactionType } from '../types/models';
 
 type TypeFilter = 'all' | TransactionType;
@@ -68,22 +70,33 @@ function periodOptions(now = new Date()): SheetOption<Period>[] {
   ];
 }
 
-/** Full, searchable transaction list. */
+/**
+ * Full, searchable transaction list.
+ * Analytics opens it pre-filtered: /transactions?categoryId=…&period=m:yyyy-MM
+ */
 export default function AllTransactionsScreen() {
+  const params = useLocalSearchParams<{ categoryId?: string; period?: string }>();
   const { colors } = useTheme();
+  const money = useMoney();
   const insets = useSafeAreaInsets();
   const { all } = useSortedAccounts();
   const accountLabel = useAccountLabeler();
   const [query, setQuery] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [type, setType] = useState<TypeFilter>('all');
-  const [period, setPeriod] = useState<Period>('all');
+  const [period, setPeriod] = useState<Period>(params.period?.startsWith('m:') ? params.period : 'all');
+  const [categoryId, setCategoryId] = useState<string | null>(params.categoryId ?? null);
+  const category = useCategoriesStore((s) => (categoryId ? s.categories.find((c) => c.id === categoryId) : undefined));
   const [sheet, setSheet] = useState<'card' | 'period' | null>(null);
   const list = useFilteredTransactions({ accountId, query });
   const filtered = useMemo(() => {
     const range = periodRange(period);
-    return list.filter((t) => (type === 'all' || t.type === type) && (!range || inRange(t, range)));
-  }, [list, type, period]);
+    return list.filter(
+      (t) => (type === 'all' || t.type === type) && (!range || inRange(t, range)) && (!categoryId || t.categoryId === categoryId),
+    );
+  }, [list, type, period, categoryId]);
+  // One category is all one type, so its total is meaningful (and matches Analytics).
+  const categoryTotal = categoryId ? filtered.reduce((sum, t) => sum + t.amount, 0) : null;
   const sections = useMemo(() => groupByDay(filtered, dayLabel), [filtered]);
 
   const card = accountId ? all.find((a) => a.id === accountId) : undefined;
@@ -96,12 +109,13 @@ export default function AllTransactionsScreen() {
       left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
     })),
   ];
-  const filtersOn = query !== '' || type !== 'all' || accountId !== null || period !== 'all';
+  const filtersOn = query !== '' || type !== 'all' || accountId !== null || period !== 'all' || categoryId !== null;
   const clearFilters = () => {
     setQuery('');
     setType('all');
     setAccountId(null);
     setPeriod('all');
+    setCategoryId(null);
   };
 
   return (
@@ -123,6 +137,10 @@ export default function AllTransactionsScreen() {
           right={query ? <IconButton icon="close-circle" size={18} onPress={() => setQuery('')} accessibilityLabel="Clear search" background={colors.transparent} color={colors.textSubtle} /> : undefined}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} keyboardShouldPersistTaps="handled">
+          {/* Only when opened from Analytics; tap to remove. */}
+          {categoryId ? (
+            <Chip label={category?.name ?? 'Deleted category'} icon="pricetag-outline" trailingIcon="close" selected onPress={() => setCategoryId(null)} />
+          ) : null}
           <Chip label={card ? accountLabel(card) : 'All cards'} icon="card-outline" trailingIcon="chevron-down" selected={!!card} onPress={() => setSheet('card')} />
           <Chip label={periodLabel(period)} icon="calendar-outline" trailingIcon="chevron-down" selected={period !== 'all'} onPress={() => setSheet('period')} />
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
@@ -145,6 +163,7 @@ export default function AllTransactionsScreen() {
           filtered.length > 0 ? (
             <AppText variant="caption" tone="subtle" style={styles.count}>
               {filtered.length} transaction{filtered.length === 1 ? '' : 's'}
+              {categoryTotal !== null ? ` · ${money(categoryTotal)}` : ''}
             </AppText>
           ) : undefined
         }

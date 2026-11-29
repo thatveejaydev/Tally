@@ -60,6 +60,8 @@ interface RowProps {
   icon: IconName;
   label: string;
   hint?: string;
+  /** Overrides the muted hint color, e.g. to flag something overdue. */
+  hintColor?: string;
   value?: string;
   onPress?: () => void;
   destructive?: boolean;
@@ -73,7 +75,7 @@ interface RowProps {
 }
 
 /** Flat settings row: plain outline icon, label with an optional hint, chevron or switch. */
-export function SettingsRow({ icon, label, hint, value, onPress, destructive, switchValue, onSwitchChange, right, below, disabled }: RowProps) {
+export function SettingsRow({ icon, label, hint, hintColor, value, onPress, destructive, switchValue, onSwitchChange, right, below, disabled }: RowProps) {
   const { colors } = useTheme();
   const tint = destructive ? colors.danger : colors.text;
   const isSwitch = switchValue !== undefined && onSwitchChange !== undefined;
@@ -86,7 +88,7 @@ export function SettingsRow({ icon, label, hint, value, onPress, destructive, sw
           {label}
         </AppText>
         {hint ? (
-          <AppText variant="body" tone="muted" numberOfLines={3}>
+          <AppText variant="body" tone="muted" color={hintColor} numberOfLines={3}>
             {hint}
           </AppText>
         ) : null}

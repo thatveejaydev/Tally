@@ -42,7 +42,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
     subtitle = tx.note?.trim()
       ? tx.note.trim()
       : tx.interestMonth
-        ? `${tx.estimated ? 'Estimate · ' : ''}${monthLabel(tx.interestMonth)}`
+        ? monthLabel(tx.interestMonth)
         : label(from, 'Deleted account');
   }
 
@@ -59,7 +59,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
     amountText = `−${money(tx.amount)}`;
     amountColor = colors.expense;
   } else {
-    amountText = `${tx.estimated ? '≈ ' : ''}+${money(tx.amount)}`;
+    amountText = `+${money(tx.amount)}`;
     amountColor = colors.income;
   }
 

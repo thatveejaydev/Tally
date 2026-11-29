@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import { AccountCard } from '../../components/cards/AccountCard';
 import { SettingsPage, SettingsRow, SettingsSection } from '../../components/settings/SettingsList';
-import { formatRate, RateSheet } from '../../components/subscriptions/RateSheet';
 import { Icon } from '../../components/ui/Icon';
 import { OptionSheet } from '../../components/ui/OptionSheet';
 import { useAccountLabeler, useSortedAccounts } from '../../hooks/useBalances';
@@ -11,7 +10,7 @@ import { CURRENCIES } from '../../lib/money';
 import { useFxStore } from '../../store/fxStore';
 import { useSettingsStore } from '../../store/settingsStore';
 
-type Sheet = 'currency' | 'defaultAccount' | 'rates' | null;
+type Sheet = 'currency' | 'defaultAccount' | null;
 
 export default function MoneySettingsScreen() {
   const { colors } = useTheme();
@@ -19,11 +18,7 @@ export default function MoneySettingsScreen() {
   const { active } = useSortedAccounts();
   const accountLabel = useAccountLabeler();
   const [sheet, setSheet] = useState<Sheet>(null);
-  const [rateCurrency, setRateCurrency] = useState<string | null>(null);
-  const fxBase = useFxStore((st) => st.base);
-  const fxMarket = useFxStore((st) => st.market);
   const fxManual = useFxStore((st) => st.manual);
-  const rateFor = (code: string) => fxManual[code] ?? (fxBase === s.currency ? fxMarket[code] : undefined);
 
   const defaultAccount = active.find((a) => a.id === s.defaultAccountId);
   const currency = CURRENCIES.find((c) => c.code === s.currency);
@@ -46,28 +41,6 @@ export default function MoneySettingsScreen() {
             }}
             onClose={() => setSheet(null)}
           />
-          <OptionSheet
-            visible={sheet === 'rates'}
-            title="Exchange rates"
-            message={`Used to estimate subscription charges in ${s.currency}. Market rates update daily; a rate you set always wins.`}
-            options={CURRENCIES.filter((c) => c.code !== s.currency).map((c) => {
-              const rate = rateFor(c.code);
-              return {
-                value: c.code,
-                label: `${c.symbol}  ${c.name}`,
-                description: rate
-                  ? `1 ${c.code} = ${s.currency} ${formatRate(rate)} · ${fxManual[c.code] !== undefined ? 'your rate' : 'market'}`
-                  : `${c.code} · no rate yet`,
-              };
-            })}
-            onSelect={(code) => {
-              setSheet(null);
-              // Let the list sheet close before the rate sheet opens.
-              setTimeout(() => setRateCurrency(code), 350);
-            }}
-            onClose={() => setSheet(null)}
-          />
-          <RateSheet currency={rateCurrency} onClose={() => setRateCurrency(null)} />
           <OptionSheet<string | null>
             visible={sheet === 'defaultAccount'}
             title="Default account"
@@ -97,7 +70,7 @@ export default function MoneySettingsScreen() {
           icon="swap-horizontal-outline"
           label="Exchange rates"
           hint={manualCount > 0 ? `${manualCount} set by you · for foreign subscriptions` : 'Market rates · for foreign subscriptions'}
-          onPress={() => setSheet('rates')}
+          onPress={() => router.push('/settings/rates')}
         />
         <SettingsRow
           icon="card-outline"

@@ -27,10 +27,9 @@ const addSubscription = () => router.push('/subscription/new');
 export default function SubscriptionsScreen() {
   const { colors } = useTheme();
   const today = useToday();
-  const { active, paused, cancelled, all } = useSortedSubscriptions();
+  const { active, stopped, all } = useSortedSubscriptions();
   const due = useDueCharges();
-  const [showInactive, setShowInactive] = useState(false);
-  const inactive = [...paused, ...cancelled];
+  const [showStopped, setShowStopped] = useState(false);
   const home = useSettingsStore((s) => s.currency);
   const fx = useFx();
   // Charges waiting under "To confirm" are listed there; Active lists the rest, next charge first.
@@ -93,22 +92,22 @@ export default function SubscriptionsScreen() {
             </View>
           ) : null}
 
-          {/* Paused & cancelled */}
-          {inactive.length > 0 ? (
+          {/* Stopped */}
+          {stopped.length > 0 ? (
             <View style={styles.section}>
               <Pressable
-                onPress={() => setShowInactive((v) => !v)}
+                onPress={() => setShowStopped((v) => !v)}
                 accessibilityRole="button"
-                accessibilityState={{ expanded: showInactive }}
-                accessibilityLabel={`Paused and cancelled, ${inactive.length}`}
+                accessibilityState={{ expanded: showStopped }}
+                accessibilityLabel={`Stopped, ${stopped.length}`}
                 style={styles.toggle}
               >
                 <AppText variant="bodyStrong" tone="muted" style={styles.flex}>
-                  Paused & cancelled ({inactive.length})
+                  Stopped ({stopped.length})
                 </AppText>
-                <Icon name={showInactive ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+                <Icon name={showStopped ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
               </Pressable>
-              {showInactive ? <Group items={inactive} now={today} /> : null}
+              {showStopped ? <Group items={stopped} now={today} /> : null}
             </View>
           ) : null}
         </ScrollView>

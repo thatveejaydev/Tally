@@ -13,7 +13,6 @@ import { AppLockGate } from '../components/AppLockGate';
 import { startAutoBackup } from '../lib/autoBackup';
 import { startReminders } from '../lib/reminders';
 import { startFxSync } from '../lib/fxSync';
-import { startInterest } from '../lib/interestActions';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -47,12 +46,6 @@ export default function RootLayout() {
   useEffect(() => {
     if (!hydrated) return;
     return startFxSync();
-  }, [hydrated]);
-
-  // Month-end interest estimates for accounts that earn interest.
-  useEffect(() => {
-    if (!hydrated) return;
-    return startInterest();
   }, [hydrated]);
 
   // Keep the native root background in sync with the theme (avoids white flashes).
@@ -104,11 +97,13 @@ export default function RootLayout() {
             <Stack.Screen name="transaction/[id]" options={modal} />
             <Stack.Screen name="card/new" options={modal} />
             <Stack.Screen name="card/[id]" />
+            <Stack.Screen name="card/edit" options={modal} />
             <Stack.Screen name="card/balance" options={modal} />
             <Stack.Screen name="card/pocket" options={modal} />
             <Stack.Screen name="categories" />
             <Stack.Screen name="settings/preferences" />
             <Stack.Screen name="settings/money" />
+            <Stack.Screen name="settings/rates" />
             <Stack.Screen name="settings/reminders" />
             <Stack.Screen name="settings/privacy" />
             <Stack.Screen name="settings/data" />

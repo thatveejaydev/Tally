@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeBalances, computeTotalBalance, transactionEffectOnAccount } from '../balance.ts';
 import { accountLabel, groupBalance, movableIntoPockets, sanitizePocketLinks, spendableSplit, withPocketsGrouped } from '../pockets.ts';
-import { balanceAt, interestFor, interestReminderDue, interestReminderTimes, interestScheduleOf, isAdjustmentCategory, lastInterestReminder, type InterestSchedule, migrateLegacyAdjustment, monthProjection, pendingEstimates, periodsDue, planInterestTotal, planInterestUpdate } from '../interest.ts';
+import { accruedInterest, confirmEstimate, interestFor, interestReminderDue, interestReminderTimes, interestScheduleOf, isAdjustmentCategory, lastInterestDate, lastInterestReminder, type InterestSchedule, migrateLegacyAdjustment, monthProjection, planBalanceMatch } from '../interest.ts';
 import { parseToCentavos, sanitizeAmountInput, centavosToInput, formatCentavosPlain } from '../money.ts';
 import {
   chargeDate,
@@ -28,6 +28,7 @@ import {
   type FxSnapshot,
   toHome,
   totalMonthlyCost,
+  migrateSubscription,
   upcomingCharges,
 } from '../subscriptions.ts';
 import type { Account, Subscription, Transaction } from '../../types/models.ts';
@@ -157,8 +158,8 @@ test('due charges wait for confirmation and catch up after a gap', () => {
   assert.equal(due.length, 1);
   assert.equal(due[0]!.pendingCount, 3);
   assert.equal(due[0]!.date.getMonth(), 8); // the oldest one first
-  // Paused / cancelled subscriptions never come due.
-  assert.equal(pendingCount({ ...s, status: 'paused' }, today), 0);
+  // Stopped subscriptions never come due.
+  assert.equal(pendingCount({ ...s, status: 'stopped' }, today), 0);
   // Resolving all three leaves nothing due.
   assert.equal(pendingCount({ ...s, nextIndex: 3 }, today), 0);
 });
@@ -206,7 +207,18 @@ test('a reopened date matching the regular schedule is counted and resolved once
   assert.equal(nextChargeDate(resolved).getTime(), day(2026, 7, 31).getTime());
 });
 
-test('firstIndexOnOrAfter skips past charges (resuming a paused subscription)', () => {
+test('migrateSubscription merges paused and cancelled into stopped', () => {
+  for (const legacy of ['paused', 'cancelled']) {
+    const migrated = migrateSubscription(sub({ status: legacy as Subscription['status'] }));
+    assert.equal(migrated.status, 'stopped');
+  }
+  const active = sub({ status: 'active' });
+  assert.equal(migrateSubscription(active), active); // untouched, same object
+  const stopped = sub({ status: 'stopped' });
+  assert.equal(migrateSubscription(stopped), stopped);
+});
+
+test('firstIndexOnOrAfter skips past charges (resuming a stopped subscription)', () => {
   const s = sub({ anchorDate: day(2026, 1, 10).toISOString() });
   assert.equal(firstIndexOnOrAfter(s, day(2026, 1, 10)), 0);
   assert.equal(firstIndexOnOrAfter(s, day(2026, 3, 11)), 3); // Apr 10
@@ -232,7 +244,7 @@ test('reminders: day-of + lead time, future only, none when off', () => {
     ],
   );
   assert.equal(plannedReminders({ ...s, remindersEnabled: false }).length, 0);
-  assert.equal(plannedReminders({ ...s, status: 'cancelled' }).length, 0);
+  assert.equal(plannedReminders({ ...s, status: 'stopped' }).length, 0);
   // A reminder time that has passed today is dropped.
   const late = plannedReminders(sub({ anchorDate: day(2026, 11, 27).toISOString() }), new Date(2026, 10, 27, 10), 1);
   assert.equal(late.length, 0);
@@ -296,7 +308,7 @@ test('monthly total keeps unconverted currencies separate', () => {
       sub({ id: 'b', currency: 'USD', amount: 1000, homeRate: 58 }),
       sub({ id: 'c', currency: 'USD', amount: 1200, cycle: 'yearly' }),
       sub({ id: 'd', currency: 'EUR', amount: 500 }),
-      sub({ id: 'e', amount: 99900, status: 'cancelled' }),
+      sub({ id: 'e', amount: 99900, status: 'stopped' }),
     ],
     'PHP',
   );
@@ -407,43 +419,34 @@ test('payment history: trend, and price change vs. exchange rate', () => {
 
 // ───────────────────────── Interest ─────────────────────────
 
-test('interest reminders: weekly on the chosen day, monthly last day or 1st, at the chosen time', () => {
-  const at = (d: Date) => [d.getMonth() + 1, d.getDate(), d.getDay(), d.getHours(), d.getMinutes()];
-  const sch = (p: Partial<InterestSchedule>): InterestSchedule => ({ freq: 'weekly', weekday: 6, monthDay: 'last', minutes: 540, ...p });
+test('interest reminders: monthly on the last day or the 1st, at 9:00 AM', () => {
+  const at = (d: Date) => [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
   const fri = new Date(2026, 10, 27, 10); // Fri Nov 27, 2026, 10:00
-  assert.deepEqual(interestReminderTimes(sch({}), fri, 2).map(at), [[11, 28, 6, 9, 0], [12, 5, 6, 9, 0]]);
-  assert.deepEqual(interestReminderTimes(sch({ weekday: 3, minutes: 20 * 60 + 30 }), fri, 1).map(at), [[12, 2, 3, 20, 30]]);
-  // Same day: later today still counts, earlier today rolls to next week.
-  assert.deepEqual(interestReminderTimes(sch({ weekday: 5, minutes: 11 * 60 }), fri, 1).map(at), [[11, 27, 5, 11, 0]]);
-  assert.deepEqual(interestReminderTimes(sch({ weekday: 5, minutes: 8 * 60 }), fri, 1).map(at), [[12, 4, 5, 8, 0]]);
-  // Monthly last day: 30, 31 and 28-day months. 1st: the following months.
-  const md = (x: number[]) => [x[0], x[1]];
-  assert.deepEqual(interestReminderTimes(sch({ freq: 'monthly' }), fri, 4).map(at).map(md), [[11, 30], [12, 31], [1, 31], [2, 28]]);
-  assert.deepEqual(interestReminderTimes(sch({ freq: 'monthly', monthDay: 'first' }), fri, 2).map(at).map(md), [[12, 1], [1, 1]]);
-  assert.deepEqual(interestReminderTimes(sch({ freq: 'off' }), fri, 4), []);
+  const last: InterestSchedule = { on: true, monthDay: 'last' };
+  const first: InterestSchedule = { on: true, monthDay: 'first' };
+  // Last day: 30, 31 and 28-day months. 1st: the following months.
+  assert.deepEqual(interestReminderTimes(last, fri, 4).map(at), [[11, 30, 9, 0], [12, 31, 9, 0], [1, 31, 9, 0], [2, 28, 9, 0]]);
+  assert.deepEqual(interestReminderTimes(first, fri, 2).map(at), [[12, 1, 9, 0], [1, 1, 9, 0]]);
+  assert.deepEqual(interestReminderTimes({ on: false, monthDay: 'last' }, fri, 4), []);
 
-  assert.deepEqual(at(lastInterestReminder(sch({}), fri)!), [11, 21, 6, 9, 0]);
-  assert.deepEqual(at(lastInterestReminder(sch({ freq: 'monthly' }), fri)!), [10, 31, 6, 9, 0]);
-  assert.deepEqual(at(lastInterestReminder(sch({ freq: 'monthly', monthDay: 'first' }), fri)!), [11, 1, 0, 9, 0]);
-  assert.equal(lastInterestReminder(sch({ freq: 'off' }), fri), null);
+  assert.deepEqual(at(lastInterestReminder(last, fri)!), [10, 31, 9, 0]);
+  assert.deepEqual(at(lastInterestReminder(first, fri)!), [11, 1, 9, 0]);
+  assert.equal(lastInterestReminder({ on: false, monthDay: 'last' }, fri), null);
 });
 
 test('interest reminder is due until the balance is checked', () => {
-  const sch = (p: Partial<InterestSchedule>): InterestSchedule => ({ freq: 'monthly', weekday: 6, monthDay: 'last', minutes: 540, ...p });
+  const sch: InterestSchedule = { on: true, monthDay: 'last' };
   const since = new Date(2026, 9, 1).toISOString();
   const now = new Date(2026, 10, 27, 10);
-  assert.equal(interestReminderDue({ since }, sch({}), now), true); // Oct 31 passed
-  assert.equal(interestReminderDue({ since, checkedAt: new Date(2026, 10, 2).toISOString() }, sch({}), now), false);
-  assert.equal(interestReminderDue({ since, checkedAt: new Date(2026, 10, 20).toISOString() }, sch({ freq: 'weekly' }), now), true); // Sat Nov 21
-  assert.equal(interestReminderDue({ since, checkedAt: new Date(2026, 10, 22).toISOString() }, sch({ freq: 'weekly' }), now), false);
-  assert.equal(interestReminderDue({ since }, sch({ freq: 'off' }), now), false);
-  assert.equal(interestReminderDue({ since: new Date(2026, 10, 25).toISOString() }, sch({ freq: 'weekly' }), now), false);
+  assert.equal(interestReminderDue({ since }, sch, now), true); // Oct 31 passed
+  assert.equal(interestReminderDue({ since, checkedAt: new Date(2026, 10, 2).toISOString() }, sch, now), false);
+  assert.equal(interestReminderDue({ since }, { on: false, monthDay: 'last' }, now), false);
+  assert.equal(interestReminderDue({ since: new Date(2026, 10, 25).toISOString() }, sch, now), false);
 });
 
-test('interestScheduleOf clamps bad values', () => {
-  const s = interestScheduleOf({ interestReminder: 'weekly', interestReminderWeekday: 9, interestReminderMonthDay: 'last', interestReminderMinutes: 5000 });
-  assert.equal(s.weekday, 2);
-  assert.equal(s.minutes, 1439);
+test('interestScheduleOf: older weekly settings count as monthly', () => {
+  assert.deepEqual(interestScheduleOf({ interestReminder: 'weekly', interestReminderMonthDay: 'first' }), { on: true, monthDay: 'first' });
+  assert.deepEqual(interestScheduleOf({ interestReminder: 'off', interestReminderMonthDay: 'last' }), { on: false, monthDay: 'last' });
 });
 
 test('interestFor: yearly rate pro-rated by days', () => {
@@ -453,52 +456,54 @@ test('interestFor: yearly rate pro-rated by days', () => {
   assert.equal(interestFor(10_000_000, { rate: 0 }, 30), 0);
 });
 
-test('periodsDue: first month counts from the start day; current month only on its last day', () => {
-  const interest = { rate: 4, since: new Date(2026, 9, 21, 15).toISOString() };
-  // Oct 21 → Oct 31 = 11 days; Nov isn't due until Nov 30.
-  const p1 = periodsDue(interest, new Date(2026, 10, 15, 10));
-  assert.deepEqual(p1.map((p) => [p.month, p.days]), [['2026-10', 11]]);
-  const p2 = periodsDue(interest, new Date(2026, 10, 30, 8));
-  assert.deepEqual(p2.map((p) => [p.month, p.days]), [['2026-10', 11], ['2026-11', 30]]);
-  assert.equal(p2[1]!.postAt.getDate(), 30);
-  // Already posted through October: only November.
-  assert.deepEqual(periodsDue({ ...interest, postedThrough: '2026-10' }, new Date(2026, 10, 30, 8)).map((p) => p.month), ['2026-11']);
-  assert.deepEqual(periodsDue({ ...interest, postedThrough: '2026-11' }, new Date(2026, 10, 30, 8)), []);
-});
-
 test('monthProjection: whole current month at the current balance', () => {
   const interest = { rate: 4, since: new Date(2026, 0, 1).toISOString() };
   assert.equal(monthProjection(10_000_000, interest, new Date(2026, 10, 10)), 32877); // November: 30 days
 });
 
-test('planInterestUpdate: positive difference tops up the latest estimate', () => {
-  const plan = planInterestUpdate(218, [{ id: 'a', amount: 4000 }]);
-  assert.deepEqual(plan, { update: [{ id: 'a', amount: 4218 }], remove: [], addInterest: 0, adjustment: 0 });
-  assert.equal(planInterestTotal(plan), 4218);
+test('planBalanceMatch: interest only when the difference looks like interest', () => {
+  // About ₱58 expected, bank shows ₱61.40 more -> all interest.
+  assert.deepEqual(planBalanceMatch(6140, 5800), { expected: 5800, interest: 6140, adjustment: 0, suspicious: false });
+  // Missed ₱5,000 deposit: the expected interest is suggested, the rest is an adjustment.
+  assert.deepEqual(planBalanceMatch(506_140, 5800), { expected: 5800, interest: 5800, adjustment: 500_340, suspicious: true });
+  // Missed ₱4,939 expense: no interest suggested, all of it is an adjustment.
+  assert.deepEqual(planBalanceMatch(-488_100, 5800), { expected: 5800, interest: 0, adjustment: -488_100, suspicious: true });
+  // A small shortfall (fees, interest not paid yet) isn't suspicious.
+  assert.deepEqual(planBalanceMatch(-500, 3000), { expected: 3000, interest: 0, adjustment: -500, suspicious: false });
+  // No interest expected at all: up to the ₱50 leeway counts as interest, more is suspicious.
+  assert.equal(planBalanceMatch(4000, 0).suspicious, false);
+  assert.deepEqual(planBalanceMatch(9000, 0), { expected: 0, interest: 0, adjustment: 9000, suspicious: true });
+  // Up to 2x the expected amount is still interest (e.g. a promo rate).
+  assert.equal(planBalanceMatch(11_000, 6000).suspicious, false);
+  assert.equal(planBalanceMatch(19_000, 6000).suspicious, true);
+  // Always: interest + adjustment = the difference.
+  for (const [diff, expected] of [[6140, 5800], [506_140, 5800], [-488_100, 5800], [-500, 3000], [9000, 0]] as const) {
+    const p = planBalanceMatch(diff, expected);
+    assert.equal(p.interest + p.adjustment, diff);
+  }
 });
 
-test('planInterestUpdate: no estimates → new interest entry', () => {
-  assert.deepEqual(planInterestUpdate(500, []), { update: [], remove: [], addInterest: 500, adjustment: 0 });
+test('confirmEstimate: old interest estimates become ordinary interest entries', () => {
+  const base = { id: '1', type: 'income' as const, amount: 5800, accountId: 'm', categoryId: 'inc-interest', date: '2026-10-31T04:00:00.000Z', createdAt: 'x', updatedAt: 'x', interestMonth: '2026-10' };
+  const out = confirmEstimate({ ...base, estimated: true });
+  assert.equal('estimated' in out, false);
+  assert.deepEqual(out, base);
+  // Anything else is left as is (same object).
+  assert.equal(confirmEstimate(base), base);
 });
 
-test('planInterestUpdate: negative difference eats estimates newest first, rest is an adjustment', () => {
-  const est = [{ id: 'oct', amount: 3000 }, { id: 'nov', amount: 4000 }];
-  assert.deepEqual(planInterestUpdate(-1000, est), { update: [{ id: 'oct', amount: 3000 }, { id: 'nov', amount: 3000 }], remove: [], addInterest: 0, adjustment: 0 });
-  assert.deepEqual(planInterestUpdate(-9000, est), { update: [], remove: ['oct', 'nov'], addInterest: 0, adjustment: -2000 });
-  // Zero difference confirms the estimates as they are.
-  assert.deepEqual(planInterestUpdate(0, est).update, [{ id: 'oct', amount: 3000 }, { id: 'nov', amount: 4000 }]);
-});
-
-test('balanceAt and pendingEstimates', () => {
-  const acc = { id: 'm', providerId: 'maribank', name: 'MariBank', kind: 'savings' as const, startingBalance: 1000, currency: 'PHP', order: 0, archived: false, createdAt: '2026-01-01T00:00:00.000Z' };
-  const base = { createdAt: 'x', updatedAt: 'x' };
+test('accruedInterest counts from the latest of start, last match and last interest entry', () => {
+  const now = new Date(2026, 10, 30);
+  const interest = { rate: 4, since: new Date(2026, 0, 1).toISOString(), checkedAt: new Date(2026, 10, 15).toISOString() };
+  assert.equal(accruedInterest(interest, 10_000_000, undefined, now), interestFor(10_000_000, interest, 15));
+  assert.equal(accruedInterest(interest, 10_000_000, new Date(2026, 10, 20).toISOString(), now), interestFor(10_000_000, interest, 10));
+  const base = { createdAt: 'x', updatedAt: 'x', type: 'income' as const, accountId: 'm' };
   const txs = [
-    { ...base, id: '1', type: 'income' as const, amount: 500, accountId: 'm', date: '2026-11-10T00:00:00.000Z' },
-    { ...base, id: '2', type: 'income' as const, amount: 40, accountId: 'm', date: '2026-11-30T04:00:00.000Z', interestMonth: '2026-11', estimated: true },
-    { ...base, id: '3', type: 'income' as const, amount: 30, accountId: 'm', date: '2026-10-31T04:00:00.000Z', interestMonth: '2026-10' },
+    { ...base, id: '1', amount: 50, categoryId: 'inc-interest', date: '2026-10-31T04:00:00.000Z' },
+    { ...base, id: '2', amount: 50, categoryId: 'inc-salary', date: '2026-11-15T04:00:00.000Z' },
   ];
-  assert.equal(balanceAt(acc, txs, new Date('2026-11-15T00:00:00.000Z')), 1530);
-  assert.deepEqual(pendingEstimates(txs, 'm').map((t) => t.id), ['2']);
+  assert.equal(lastInterestDate(txs, 'm'), '2026-10-31T04:00:00.000Z');
+  assert.equal(lastInterestDate(txs, 'other'), undefined);
 });
 
 test('migrateLegacyAdjustment: moves old "Others" adjustments to the adjustment category', () => {

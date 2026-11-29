@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { format, formatDistanceToNow, isToday, isYesterday } from 'date-fns';
+import { useBackupReminder } from '../../components/BackupReminder';
 import { SettingsDivider, SettingsPage, SettingsRow, SettingsSection } from '../../components/settings/SettingsList';
 import { AppText } from '../../components/ui/AppText';
 import { Icon } from '../../components/ui/Icon';
@@ -9,15 +10,8 @@ import { spacing } from '../../constants/theme';
 import { useSortedAccounts } from '../../hooks/useBalances';
 import { useTheme } from '../../hooks/useTheme';
 import { listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../../lib/autoBackup';
-import {
-  applyBackup,
-  askExportDestination,
-  exportJSONBackup,
-  exportTransactionsCSV,
-  pickBackup,
-  resetAllData,
-  type BackupSummary,
-} from '../../lib/export';
+import { backUpNow } from '../../lib/backupActions';
+import { applyBackup, askExportDestination, exportTransactionsCSV, pickBackup, resetAllData, type BackupSummary } from '../../lib/export';
 import { haptic } from '../../lib/haptics';
 import { useBackupStore } from '../../store/backupStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
@@ -25,25 +19,36 @@ import { useUIStore } from '../../store/uiStore';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** Restore sheet value for "Choose a backup file…"; auto-backups use their list index. */
+const FROM_FILE = -1;
+
 export default function DataSettingsScreen() {
   const { colors } = useTheme();
   const { active } = useSortedAccounts();
   const txCount = useTransactionsStore((st) => st.transactions.length);
   const lastExportAt = useBackupStore((st) => st.lastExportAt);
-  const [busy, setBusy] = useState<'json' | 'csv' | 'import' | 'restore' | null>(null);
+  const { due: backupDue } = useBackupReminder();
+  const [busy, setBusy] = useState<'backup' | 'csv' | 'restore' | null>(null);
   const [snapshots, setSnapshots] = useState<AutoBackupEntry[]>([]);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const toast = useUIStore.getState().showToast;
 
-  const runExport = async (kind: 'json' | 'csv') => {
-    const destination = await askExportDestination(kind === 'json' ? 'Export backup' : 'Export transactions');
-    if (!destination) return;
-    setBusy(kind);
+  const runBackup = async () => {
     try {
-      const result = kind === 'json' ? await exportJSONBackup(destination) : await exportTransactionsCSV(destination);
-      if (result === 'done' && destination === 'save') {
+      await backUpNow(() => setBusy('backup'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runCSV = async () => {
+    const destination = await askExportDestination('Export transactions');
+    if (!destination) return;
+    setBusy('csv');
+    try {
+      if ((await exportTransactionsCSV(destination)) === 'done' && destination === 'save') {
         haptic.success();
-        toast({ message: kind === 'json' ? 'Backup saved' : 'CSV saved', tone: 'success' });
+        toast({ message: 'CSV saved', tone: 'success' });
       }
     } catch (e) {
       Alert.alert('Export failed', e instanceof Error ? e.message : 'Something went wrong.');
@@ -52,66 +57,50 @@ export default function DataSettingsScreen() {
     }
   };
 
-  const confirmOverwrite = ({ backup, counts }: BackupSummary, actionLabel: string, doneMessage: string) => {
+  const confirmOverwrite = ({ backup, counts }: BackupSummary) => {
     Alert.alert(
       'Replace all data?',
       `This backup from ${new Date(backup.exportedAt).toLocaleString()} has ${counts.accounts} cards, ${counts.transactions} transactions, ${counts.subscriptions} subscriptions and ${counts.categories} categories.\n\nRestoring will OVERWRITE everything currently on this device.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: actionLabel,
+          text: 'Restore & overwrite',
           style: 'destructive',
           onPress: () => {
             applyBackup(backup);
             haptic.success();
-            toast({ message: doneMessage, tone: 'success' });
+            toast({ message: 'Backup restored', tone: 'success' });
           },
         },
       ],
     );
   };
 
-  const runImport = async () => {
-    setBusy('import');
-    try {
-      const result = await pickBackup();
-      if (!result) return;
-      if ('error' in result) {
-        haptic.error();
-        Alert.alert('Import failed', result.error);
-        return;
-      }
-      confirmOverwrite(result, 'Import & overwrite', 'Backup imported');
-    } catch (e) {
-      Alert.alert('Import failed', e instanceof Error ? e.message : 'Could not read the file.');
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const openRestore = () => {
-    const list = listAutoBackups();
-    if (list.length === 0) {
-      Alert.alert('No auto-backups yet', 'Tally saves a snapshot of your data on this phone once a day while you use it. Check back after adding some data.');
-      return;
-    }
-    setSnapshots(list);
+    setSnapshots(listAutoBackups());
     setRestoreOpen(true);
   };
 
-  const restoreSnapshot = async (index: number) => {
-    const entry = snapshots[index];
+  const restore = async (choice: number) => {
     setRestoreOpen(false);
-    if (!entry) return;
     setBusy('restore');
     try {
-      const result = await readAutoBackup(entry);
+      let result: BackupSummary | { error: string } | null;
+      if (choice === FROM_FILE) {
+        result = await pickBackup();
+      } else {
+        const entry = snapshots[choice];
+        result = entry ? await readAutoBackup(entry) : null;
+      }
+      if (!result) return;
       if ('error' in result) {
         haptic.error();
         Alert.alert('Restore failed', result.error);
         return;
       }
-      confirmOverwrite(result, 'Restore & overwrite', 'Auto-backup restored');
+      confirmOverwrite(result);
+    } catch (e) {
+      Alert.alert('Restore failed', e instanceof Error ? e.message : 'Could not read the backup.');
     } finally {
       setBusy(null);
     }
@@ -125,7 +114,7 @@ export default function DataSettingsScreen() {
         text: 'Continue',
         style: 'destructive',
         onPress: () =>
-          Alert.alert('This cannot be undone', 'Consider exporting a JSON backup first. Erase everything now?', [
+          Alert.alert('This cannot be undone', 'Consider tapping "Back up now" first. Erase everything now?', [
             { text: 'Cancel', style: 'cancel' },
             {
               text: 'Erase everything',
@@ -141,21 +130,35 @@ export default function DataSettingsScreen() {
     ]);
   };
 
+  const restoreOptions = [
+    ...snapshots.map((e, i) => ({
+      value: i,
+      label: isToday(e.date) ? 'Today' : isYesterday(e.date) ? 'Yesterday' : format(e.date, 'EEEE, MMM d'),
+      description: e.file.modificationTime ? `Auto-backup · saved at ${format(new Date(e.file.modificationTime), 'h:mm a')}` : 'Auto-backup',
+      left: <Icon name="time-outline" size={22} color={colors.textMuted} />,
+    })),
+    {
+      value: FROM_FILE,
+      label: 'Choose a backup file…',
+      description: 'A file you saved with Back up now',
+      left: <Icon name="folder-open-outline" size={22} color={colors.textMuted} />,
+    },
+  ];
+
   return (
     <SettingsPage
       title="Backups & data"
       overlay={
         <OptionSheet<number>
           visible={restoreOpen}
-          title="Restore from auto-backup"
-          message="Daily snapshots saved on this phone. Restoring replaces your current data."
-          options={snapshots.map((e, i) => ({
-            value: i,
-            label: isToday(e.date) ? 'Today' : isYesterday(e.date) ? 'Yesterday' : format(e.date, 'EEEE, MMM d'),
-            description: e.file.modificationTime ? `Saved at ${format(new Date(e.file.modificationTime), 'h:mm a')}` : undefined,
-            left: <Icon name="time-outline" size={22} color={colors.textMuted} />,
-          }))}
-          onSelect={(i) => void restoreSnapshot(i)}
+          title="Restore"
+          message={
+            snapshots.length > 0
+              ? 'Pick a daily auto-backup from this phone, or a backup file. Restoring replaces your current data.'
+              : 'No auto-backups on this phone yet. Pick a backup file instead. Restoring replaces your current data.'
+          }
+          options={restoreOptions}
+          onSelect={(choice) => void restore(choice)}
           onClose={() => setRestoreOpen(false)}
         />
       }
@@ -169,24 +172,19 @@ export default function DataSettingsScreen() {
         </AppText>
       </View>
 
-      <SettingsSection title="Backups" footer="Daily auto-backups stay on this phone for up to 7 days. Uninstalling Tally removes them.">
+      <SettingsSection title="Backups" footer="Tally saves a copy on this phone every day and keeps the last 7. Uninstalling Tally removes them, so tap Back up now to keep a copy off this phone.">
         <SettingsRow
-          icon="download-outline"
-          label={busy === 'json' ? 'Preparing backup…' : 'Export backup'}
-          hint={`JSON · ${lastExportAt ? `Last exported ${formatDistanceToNow(new Date(lastExportAt), { addSuffix: true })}` : 'Never exported'}`}
-          onPress={() => void runExport('json')}
-          disabled={busy !== null}
-        />
-        <SettingsRow
-          icon="cloud-upload-outline"
-          label={busy === 'import' ? 'Reading file…' : 'Import backup'}
-          hint="Choose a JSON file"
-          onPress={() => void runImport()}
+          icon="shield-checkmark-outline"
+          label={busy === 'backup' ? 'Preparing backup…' : 'Back up now'}
+          hint={lastExportAt ? `Last backup ${formatDistanceToNow(new Date(lastExportAt), { addSuffix: true })}` : 'Never backed up off this phone'}
+          hintColor={backupDue ? colors.warning : undefined}
+          onPress={() => void runBackup()}
           disabled={busy !== null}
         />
         <SettingsRow
           icon="time-outline"
-          label={busy === 'restore' ? 'Reading auto-backup…' : 'Restore from auto-backup'}
+          label={busy === 'restore' ? 'Reading backup…' : 'Restore'}
+          hint="From an auto-backup or a file"
           onPress={openRestore}
           disabled={busy !== null}
         />
@@ -197,7 +195,7 @@ export default function DataSettingsScreen() {
           icon="document-text-outline"
           label={busy === 'csv' ? 'Preparing CSV…' : 'Export transactions'}
           hint="CSV spreadsheet"
-          onPress={() => void runExport('csv')}
+          onPress={() => void runCSV()}
           disabled={busy !== null}
         />
       </SettingsSection>

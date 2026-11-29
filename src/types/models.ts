@@ -41,12 +41,10 @@ export interface Account {
 }
 
 export interface AccountInterest {
-  /** Yearly rate in percent, e.g. 3.5. Only used for estimates. */
+  /** Yearly rate in percent, e.g. 3.5. Only used for the expected-interest figures. */
   rate: number;
-  /** When tracking started (ISO). The first month's estimate counts from this day. */
+  /** When tracking started (ISO). Expected interest counts from this day. */
   since: string;
-  /** Last month ('yyyy-MM') that already has an interest entry, estimated or actual. */
-  postedThrough?: string;
   /** Last time the balance was matched against the bank app (ISO). Clears the interest reminder. */
   checkedAt?: string;
 }
@@ -80,14 +78,13 @@ export interface Transaction {
   subscriptionPrice?: number;
   /** Income only: the month ('yyyy-MM') this interest entry covers. */
   interestMonth?: string;
-  /** With interestMonth: an automatic estimate that hasn't been checked against the bank yet. */
-  estimated?: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
 export type BillingCycle = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
-export type SubscriptionStatus = 'active' | 'paused' | 'cancelled';
+/** 'stopped' = no charges or reminders, history kept. (Older data used 'paused' / 'cancelled'.) */
+export type SubscriptionStatus = 'active' | 'stopped';
 /** Extra reminder this many days before a charge (0 = only on the day). */
 export type ReminderLead = 0 | 1 | 3 | 7;
 
@@ -108,7 +105,7 @@ export interface Subscription {
    * learned from the last payment (what the card was actually charged ÷ the price).
    */
   homeRate?: number;
-  /** Card it's charged to. May point at a deleted card (the subscription is then paused). */
+  /** Card it's charged to. May point at a deleted card (the subscription is then stopped). */
   accountId: string;
   /** Expense category used for its payments. */
   categoryId: string;
@@ -149,6 +146,7 @@ export interface Category {
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 /** How often to remind the user to check interest-earning accounts against the bank. */
+/** 'weekly' is from older versions and counts as 'monthly'. */
 export type InterestReminder = 'off' | 'weekly' | 'monthly';
 /** Monthly interest reminder: on the last day of the month, or the 1st of the next. */
 export type InterestReminderMonthDay = 'last' | 'first';
@@ -166,14 +164,10 @@ export interface Settings {
   lockOnBackground: boolean;
   /** Subscriptions tab: the summary card shows "All time" instead of "Month". */
   showSubscriptionTotalPaid: boolean;
-  /** "Update your interest" reminder frequency. */
+  /** Monthly "match your balance" reminder for cards that earn interest, at 9:00 AM. */
   interestReminder: InterestReminder;
-  /** Weekly reminder day, 0 = Sunday … 6 = Saturday. */
-  interestReminderWeekday: number;
-  /** Monthly reminder day. */
+  /** Which day of the month the interest reminder goes off. */
   interestReminderMonthDay: InterestReminderMonthDay;
-  /** Reminder time, minutes after midnight (540 = 9:00 AM). */
-  interestReminderMinutes: number;
 }
 
 /** Shape of a JSON backup file. */

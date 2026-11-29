@@ -1,17 +1,15 @@
 /**
  * Interest on savings accounts and e-wallets. Pure functions only (no stores), so they're testable.
  *
- * How it works: at the end of each month Tally adds an *estimated* interest entry from the
- * account's rate. When the user later types the real balance from their bank app, the estimates
- * are corrected to the actual amount (see planInterestUpdate). Money is in centavos.
+ * How it works: nothing is recorded automatically. The card shows the interest it's expected to
+ * earn (monthProjection); when the user types the real balance from their bank app, the
+ * difference is split into interest and an adjustment (planBalanceMatch). Money is in centavos.
  */
 import {
-  addDays,
   addMonths,
   differenceInCalendarDays,
   endOfMonth,
   format,
-  getDay,
   isAfter,
   parseISO,
   setHours,
@@ -19,71 +17,45 @@ import {
   startOfDay,
   startOfMonth,
 } from 'date-fns';
-import type { Account, AccountInterest, InterestReminder, InterestReminderMonthDay, Settings, Transaction } from '../types/models';
+import type { Account, AccountInterest, InterestReminderMonthDay, Settings, Transaction } from '../types/models';
 
 // ───────────────────────── Reminder schedule ─────────────────────────
 
+/** Interest reminders always go off at 9:00 AM, like subscription reminders. */
+export const INTEREST_REMINDER_HOUR = 9;
+
 export interface InterestSchedule {
-  freq: InterestReminder;
-  /** Weekly: 0 = Sunday … 6 = Saturday. */
-  weekday: number;
-  /** Monthly: last day of the month, or the 1st of the next. */
+  on: boolean;
+  /** Last day of the month, or the 1st of the next. */
   monthDay: InterestReminderMonthDay;
-  /** Minutes after midnight. */
-  minutes: number;
 }
 
-/** The reminder schedule from Settings, with out-of-range values clamped. */
-export function interestScheduleOf(
-  s: Pick<Settings, 'interestReminder' | 'interestReminderWeekday' | 'interestReminderMonthDay' | 'interestReminderMinutes'>,
-): InterestSchedule {
-  const weekday = Number.isInteger(s.interestReminderWeekday) ? ((s.interestReminderWeekday % 7) + 7) % 7 : 6;
-  const minutes = Number.isFinite(s.interestReminderMinutes) ? Math.min(Math.max(Math.round(s.interestReminderMinutes), 0), 1439) : 540;
-  return {
-    freq: s.interestReminder ?? 'monthly',
-    weekday,
-    monthDay: s.interestReminderMonthDay === 'first' ? 'first' : 'last',
-    minutes,
-  };
-}
-
-function atMinutes(day: Date, minutes: number): Date {
-  return setMinutes(setHours(startOfDay(day), Math.floor(minutes / 60)), minutes % 60);
+/** The reminder schedule from Settings. Older "weekly" settings count as monthly. */
+export function interestScheduleOf(s: Pick<Settings, 'interestReminder' | 'interestReminderMonthDay'>): InterestSchedule {
+  return { on: s.interestReminder !== 'off', monthDay: s.interestReminderMonthDay === 'first' ? 'first' : 'last' };
 }
 
 /** Reminder time in the month containing `d`. */
 function monthlyAt(d: Date, sch: InterestSchedule): Date {
-  return atMinutes(sch.monthDay === 'first' ? startOfMonth(d) : endOfMonth(d), sch.minutes);
+  return setMinutes(setHours(startOfDay(sch.monthDay === 'first' ? startOfMonth(d) : endOfMonth(d)), INTEREST_REMINDER_HOUR), 0);
 }
 
 /** The next `count` reminder times strictly after `from`. Empty when off. */
 export function interestReminderTimes(sch: InterestSchedule, from: Date, count: number): Date[] {
   const out: Date[] = [];
-  if (sch.freq === 'weekly') {
-    let t = atMinutes(from, sch.minutes);
-    while (getDay(t) !== sch.weekday || t <= from) t = addDays(t, 1);
-    for (let k = 0; k < count; k++) out.push(addDays(t, 7 * k));
-  } else if (sch.freq === 'monthly') {
-    for (let k = 0; out.length < count; k++) {
-      const t = monthlyAt(addMonths(from, k), sch);
-      if (t > from) out.push(t);
-    }
+  if (!sch.on) return out;
+  for (let k = 0; out.length < count; k++) {
+    const t = monthlyAt(addMonths(from, k), sch);
+    if (t > from) out.push(t);
   }
   return out;
 }
 
 /** The most recent reminder time at or before `now`, or null when off. */
 export function lastInterestReminder(sch: InterestSchedule, now: Date): Date | null {
-  if (sch.freq === 'weekly') {
-    let t = atMinutes(now, sch.minutes);
-    while (getDay(t) !== sch.weekday || t > now) t = addDays(t, -1);
-    return t;
-  }
-  if (sch.freq === 'monthly') {
-    const thisMonth = monthlyAt(now, sch);
-    return thisMonth <= now ? thisMonth : monthlyAt(addMonths(now, -1), sch);
-  }
-  return null;
+  if (!sch.on) return null;
+  const thisMonth = monthlyAt(now, sch);
+  return thisMonth <= now ? thisMonth : monthlyAt(addMonths(now, -1), sch);
 }
 
 /**
@@ -117,7 +89,6 @@ export function migrateLegacyAdjustment<T extends Pick<Transaction, 'type' | 'ca
   return tx;
 }
 /** Longest gap Tally fills in one go (app unopened for months). */
-const MAX_CATCH_UP = 24;
 
 export const monthKey = (d: Date): string => format(d, 'yyyy-MM');
 
@@ -164,93 +135,76 @@ function periodFor(monthStart: Date, since: Date): InterestPeriod {
   };
 }
 
-/**
- * Months that should get an estimate now: every month after the last posted one (or from the
- * tracking start) whose last day has arrived. The current month counts on its last day.
- */
-export function periodsDue(interest: AccountInterest, now: Date = new Date()): InterestPeriod[] {
-  const since = parseISO(interest.since);
-  let cursor = interest.postedThrough ? addMonths(monthFromKey(interest.postedThrough), 1) : startOfMonth(since);
-  const out: InterestPeriod[] = [];
-  while (startOfDay(endOfMonth(cursor)).getTime() <= now.getTime()) {
-    out.push(periodFor(cursor, since));
-    cursor = addMonths(cursor, 1);
-  }
-  return out.slice(-MAX_CATCH_UP);
-}
-
 /** Projected interest for the whole current month at today's balance. */
 export function monthProjection(balance: number, interest: AccountInterest, now: Date = new Date()): number {
   const p = periodFor(startOfMonth(now), parseISO(interest.since));
   return interestFor(balance, interest, p.days);
 }
 
-/** Estimated interest entries for an account that haven't been checked yet, oldest first. */
-export function pendingEstimates(transactions: readonly Transaction[], accountId: string): Transaction[] {
-  return transactions
-    .filter((t) => t.accountId === accountId && t.type === 'income' && t.interestMonth && t.estimated)
-    .sort((a, b) => a.date.localeCompare(b.date));
-}
+// ───────────────────────── Match bank: interest vs. the rest ─────────────────────────
 
-/** Balance of one account counting only transactions dated on or before `at`. */
-export function balanceAt(account: Account, transactions: readonly Transaction[], at: Date): number {
-  const limit = at.getTime();
-  let balance = account.startingBalance;
-  for (const tx of transactions) {
-    if (Date.parse(tx.date) > limit) continue;
-    if (tx.type === 'income' && tx.accountId === account.id) balance += tx.amount;
-    else if (tx.type === 'expense' && tx.accountId === account.id) balance -= tx.amount;
-    else if (tx.type === 'transfer') {
-      if (tx.accountId === account.id) balance -= tx.amount + (tx.transferFee ?? 0);
-      if (tx.toAccountId === account.id) balance += tx.amount;
-    }
+/** Leeway on top of the expected interest before a difference looks like a missed transaction (₱50). */
+export const INTEREST_LEEWAY = 5000;
+
+/** Date of the latest interest entry (estimated or actual) on an account. */
+export function lastInterestDate(transactions: readonly Transaction[], accountId: string): string | undefined {
+  let latest: string | undefined;
+  for (const t of transactions) {
+    if (t.accountId === accountId && t.type === 'income' && t.categoryId === INTEREST_CATEGORY_ID && (!latest || t.date > latest)) latest = t.date;
   }
-  return balance;
-}
-
-export interface InterestUpdatePlan {
-  /** Estimates to confirm, with their corrected amounts. */
-  update: { id: string; amount: number }[];
-  /** Estimates that turned out to be zero. */
-  remove: string[];
-  /** New actual interest entry (when there were no estimates to correct). */
-  addInterest: number;
-  /** Signed remainder that isn't interest (the balance dropped more than the estimates). */
-  adjustment: number;
+  return latest;
 }
 
 /**
- * How to turn a balance difference into interest. `diff` = bank balance − Tally balance.
- * A positive difference is added to the latest estimate (or becomes a new interest entry);
- * a negative one is taken from the estimates, newest first, and whatever is left over becomes
- * an adjustment. Every estimate ends up confirmed.
+ * Interest earned but not recorded yet: from the latest of tracking start, last match and last
+ * interest entry, up to `now`, on `balance`.
  */
-export function planInterestUpdate(diff: number, estimates: readonly Pick<Transaction, 'id' | 'amount'>[]): InterestUpdatePlan {
-  const amounts = estimates.map((e) => e.amount);
-  let addInterest = 0;
-  let adjustment = 0;
-  if (diff > 0) {
-    if (amounts.length > 0) amounts[amounts.length - 1]! += diff;
-    else addInterest = diff;
-  } else if (diff < 0) {
-    let left = -diff;
-    for (let i = amounts.length - 1; i >= 0 && left > 0; i--) {
-      const take = Math.min(amounts[i]!, left);
-      amounts[i]! -= take;
-      left -= take;
-    }
-    adjustment = left > 0 ? -left : 0;
-  }
-  const update: InterestUpdatePlan['update'] = [];
-  const remove: string[] = [];
-  estimates.forEach((e, i) => {
-    if (amounts[i]! > 0) update.push({ id: e.id, amount: amounts[i]! });
-    else remove.push(e.id);
-  });
-  return { update, remove, addInterest, adjustment };
+export function accruedInterest(
+  interest: Pick<AccountInterest, 'rate' | 'since' | 'checkedAt'>,
+  balance: number,
+  lastInterestAt: string | undefined,
+  now: Date = new Date(),
+): number {
+  const from = [interest.since, interest.checkedAt, lastInterestAt]
+    .filter((d): d is string => !!d)
+    .reduce((a, b) => (a > b ? a : b));
+  return interestFor(balance, interest, differenceInCalendarDays(now, parseISO(from)));
 }
 
-/** Total interest after applying a plan. */
-export function planInterestTotal(plan: InterestUpdatePlan): number {
-  return plan.update.reduce((s, u) => s + u.amount, 0) + plan.addInterest;
+export interface BalanceMatchPlan {
+  /** Interest Tally expects the bank to have paid since the last match. */
+  expected: number;
+  /** Suggested interest to record. */
+  interest: number;
+  /** The rest of the difference, signed. */
+  adjustment: number;
+  /** The difference doesn't look like interest: probably a missed transaction. */
+  suspicious: boolean;
+}
+
+/**
+ * Splits a Match bank difference into interest and an adjustment, so a missed transaction is
+ * never booked as interest. `diff` = bank balance − Tally balance.
+ *
+ * - Up to about 2× the expected interest (min. ₱50 leeway): all of it is interest.
+ * - A small shortfall (within the leeway): no interest paid yet, the rest is an adjustment.
+ * - Much more is suspicious: the expected interest is suggested, the rest is an adjustment.
+ * - Much less is suspicious too: no interest is suggested, all of it is an adjustment.
+ */
+export function planBalanceMatch(diff: number, expected: number): BalanceMatchPlan {
+  const ceiling = Math.max(expected * 2, expected + INTEREST_LEEWAY);
+  if (diff >= 0 && diff <= ceiling) return { expected, interest: diff, adjustment: 0, suspicious: false };
+  if (diff < 0 && diff >= -INTEREST_LEEWAY) return { expected, interest: 0, adjustment: diff, suspicious: false };
+  const interest = diff > 0 ? expected : 0;
+  return { expected, interest, adjustment: diff - interest, suspicious: true };
+}
+
+/**
+ * Store migration: interest estimates from older versions become ordinary interest entries,
+ * so balances and history stay exactly as they were.
+ */
+export function confirmEstimate<T extends object>(tx: T): T {
+  if (!('estimated' in tx)) return tx;
+  const { estimated: _estimated, ...rest } = tx as T & { estimated?: unknown };
+  return rest as T;
 }

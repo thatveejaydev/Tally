@@ -17,6 +17,12 @@ const CYCLE_MONTHS: Record<Exclude<BillingCycle, 'weekly'>, number> = { monthly:
 const MAX_STEPS = 5000;
 
 /** Date of charge #index. Always computed from the anchor, so month-end dates don't drift. */
+/** Older data had separate 'paused' and 'cancelled' statuses; both now mean 'stopped'. */
+export function migrateSubscription(sub: Subscription): Subscription {
+  const status = sub.status as string;
+  return status === 'paused' || status === 'cancelled' ? { ...sub, status: 'stopped' } : sub;
+}
+
 export function chargeDate(sub: Schedule, index: number): Date {
   const anchor = new Date(sub.anchorDate);
   const steps = Math.max(1, Math.round(sub.interval)) * index;

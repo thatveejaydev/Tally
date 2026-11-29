@@ -34,8 +34,8 @@ export function useToday(): Date {
 export interface SortedSubscriptions {
   /** Active, soonest next charge first. */
   active: Subscription[];
-  paused: Subscription[];
-  cancelled: Subscription[];
+  /** Stopped, by name. */
+  stopped: Subscription[];
   all: Subscription[];
 }
 
@@ -46,8 +46,7 @@ export function useSortedSubscriptions(): SortedSubscriptions {
     const byName = [...subs].sort((a, b) => a.name.localeCompare(b.name));
     return {
       active: byNext.filter((s) => s.status === 'active'),
-      paused: byName.filter((s) => s.status === 'paused'),
-      cancelled: byName.filter((s) => s.status === 'cancelled'),
+      stopped: byName.filter((s) => s.status === 'stopped'),
       all: byName,
     };
   }, [subs]);

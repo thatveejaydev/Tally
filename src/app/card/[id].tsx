@@ -1,11 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, SectionList, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, SectionList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { AccountCard } from '../../components/cards/AccountCard';
 import { PocketsSection } from '../../components/cards/PocketsSection';
-import { CardDetailsForm, draftErrors, draftInterest, type CardDraft } from '../../components/cards/CardDetailsForm';
-import { StickyFooter } from '../../components/StickyFooter';
 import { CardSubscriptions } from '../../components/subscriptions/CardSubscriptions';
 import { SectionHeader, SectionItem } from '../../components/transactions/GroupedTransactions';
 import { AppText } from '../../components/ui/AppText';
@@ -15,7 +13,6 @@ import { Icon } from '../../components/ui/Icon';
 import { IconButton } from '../../components/ui/IconButton';
 import { ModalHeader } from '../../components/ui/ModalHeader';
 import { OptionSheet } from '../../components/ui/OptionSheet';
-import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID, getProvider, isCardPattern } from '../../constants/providers';
 import { radius, shadow, spacing } from '../../constants/theme';
 import { useAccount, useAccountBalance, useAccountLabeler } from '../../hooks/useBalances';
 import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
@@ -24,10 +21,8 @@ import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory, monthProjection } from '../../lib/interest';
-import { centavosToInput, parseToCentavos } from '../../lib/money';
-import { pocketsEnabled, pocketsOf } from '../../lib/pockets';
+import { canHavePockets, pocketsEnabled } from '../../lib/pockets';
 import { useTransactionsStore } from '../../store/transactionsStore';
-import { ensureReminderPermission } from '../../lib/reminders';
 import { dayLabel } from '../../lib/dates';
 import { groupByDay, inRange, monthRange } from '../../lib/selectors';
 import { useAccountsStore } from '../../store/accountsStore';
@@ -37,10 +32,8 @@ import type { Account } from '../../types/models';
 import { FADE_IN } from '../../constants/motion';
 
 export default function CardDetailScreen() {
-  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const account = useAccount(id);
-  // "Edit" on the Cards tab opens straight into the edit form.
-  const [editing, setEditing] = useState(edit === '1');
 
   if (!account) {
     return (
@@ -51,14 +44,10 @@ export default function CardDetailScreen() {
     );
   }
 
-  return editing ? (
-    <EditCard account={account} onDone={() => (edit === '1' ? router.back() : setEditing(false))} />
-  ) : (
-    <CardOverview account={account} onEdit={() => setEditing(true)} />
-  );
+  return <CardOverview account={account} />;
 }
 
-function CardOverview({ account, onEdit }: { account: Account; onEdit: () => void }) {
+function CardOverview({ account }: { account: Account }) {
   const { colors } = useTheme();
   const label = useAccountLabeler();
   const isPocket = account.parentId !== undefined;
@@ -86,7 +75,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
   const activeSubs = subscriptions.filter((s) => s.status === 'active').length;
   const subsNote =
     activeSubs > 0
-      ? `\n\n${activeSubs} subscription${activeSubs === 1 ? '' : 's'} charged to this card will be paused until you pick another card.`
+      ? `\n\n${activeSubs} subscription${activeSubs === 1 ? '' : 's'} charged to this card will stop being tracked until you pick another card.`
       : '';
 
   const month = useMemo(() => {
@@ -167,12 +156,12 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
     useUIStore.getState().showToast({ message: `${title} is now its own card`, tone: 'success' });
   };
 
-  const onMenu = (v: 'edit' | 'detach' | 'archive' | 'delete') => {
+  const onMenu = (v: 'edit' | 'pocket' | 'detach' | 'archive' | 'delete') => {
     setMenuOpen(false);
-    if (v === 'edit') {
-      if (isPocket) router.push({ pathname: '/card/pocket', params: { id: account.id } });
-      else onEdit();
-    } else if (v === 'detach') detach();
+    if (v === 'pocket') router.push({ pathname: '/card/pocket', params: { parentId: account.id } });
+    // Cards and pockets both edit in a modal over this screen.
+    else if (v === 'edit') router.push({ pathname: isPocket ? '/card/pocket' : '/card/edit', params: { id: account.id } });
+    else if (v === 'detach') detach();
     else if (v === 'archive') toggleArchive();
     else confirmDelete();
   };
@@ -191,6 +180,17 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
         title={title}
         options={[
           { value: 'edit' as const, label: `Edit ${noun}`, left: <Icon name="create-outline" size={22} color={colors.text} /> },
+          // Pockets aren't switched on anywhere: every eligible card offers them here.
+          ...(canHavePockets(account) && !account.archived
+            ? [
+                {
+                  value: 'pocket' as const,
+                  label: 'Add pocket',
+                  description: 'A separate balance inside this card, like savings',
+                  left: <Icon name="add-circle-outline" size={22} color={colors.text} />,
+                },
+              ]
+            : []),
           ...(isPocket
             ? [
                 {
@@ -319,63 +319,6 @@ function Stat({ label, value, strong, tone, tile }: { label: string; value: stri
         {value}
       </AppText>
     </View>
-  );
-}
-
-function EditCard({ account, onDone }: { account: Account; onDone: () => void }) {
-  const update = useAccountsStore((s) => s.updateAccount);
-  const accounts = useAccountsStore((s) => s.accounts);
-  const pocketCount = useMemo(() => pocketsOf(accounts, account.id).length, [accounts, account.id]);
-  const [showErrors, setShowErrors] = useState(false);
-  const [draft, setDraft] = useState<CardDraft>(() => ({
-    providerId: account.providerId,
-    name: account.name,
-    startingBalance: account.startingBalance === 0 ? '' : centavosToInput(Math.abs(account.startingBalance)),
-    kind: account.kind,
-    last4: account.last4 ?? '',
-    customGradient: account.customGradient ?? CUSTOM_GRADIENTS[1]!,
-    customPattern: isCardPattern(account.customPattern) ? account.customPattern : getProvider(CUSTOM_PROVIDER_ID).pattern,
-    interestOn: account.interest !== undefined,
-    interestRate: account.interest ? String(account.interest.rate) : '',
-    pocketsOn: pocketsEnabled(account, useAccountsStore.getState().accounts),
-  }));
-
-  const save = () => {
-    if (Object.keys(draftErrors(draft)).length > 0) {
-      setShowErrors(true);
-      haptic.error();
-      return;
-    }
-    const isCustom = account.providerId === CUSTOM_PROVIDER_ID;
-    const sign = account.startingBalance < 0 ? -1 : 1;
-    update(account.id, {
-      name: draft.name,
-      startingBalance: sign * (parseToCentavos(draft.startingBalance) ?? 0),
-      kind: draft.kind,
-      last4: draft.last4,
-      ...(isCustom ? { customGradient: draft.customGradient, customPattern: draft.customPattern } : null),
-      interest: draftInterest(draft),
-      pocketsEnabled: draft.pocketsOn || pocketCount > 0,
-    });
-    if (draftInterest(draft) && !account.interest) void ensureReminderPermission();
-    haptic.success();
-    useUIStore.getState().showToast({ message: 'Card updated', tone: 'success' });
-    onDone();
-  };
-
-  return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <ModalHeader title="Edit card" leading="close" onClose={onDone} />
-      <CardDetailsForm
-        draft={draft}
-        onChange={(p) => setDraft((d) => ({ ...d, ...p }))}
-        showErrors={showErrors}
-        pocketCount={account.parentId ? 0 : pocketCount}
-      />
-      <StickyFooter>
-        <Button label="Save changes" icon="checkmark" size="lg" onPress={save} />
-      </StickyFooter>
-    </KeyboardAvoidingView>
   );
 }
 

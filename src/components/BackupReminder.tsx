@@ -1,16 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { differenceInCalendarDays } from 'date-fns';
 import Animated from 'react-native-reanimated';
 import { FADE_IN, FADE_OUT } from '../constants/motion';
 import { radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
-import { askExportDestination, exportJSONBackup } from '../lib/export';
+import { backUpNow } from '../lib/backupActions';
 import { BACKUP_SNOOZE_DAYS, backupDueFrom } from '../lib/backupReminder';
-import { haptic } from '../lib/haptics';
 import { useBackupStore } from '../store/backupStore';
 import { useTransactionsStore } from '../store/transactionsStore';
-import { useUIStore } from '../store/uiStore';
 import { AppText } from './ui/AppText';
 import { Button } from './ui/Button';
 import { Icon } from './ui/Icon';
@@ -40,15 +38,8 @@ export function BackupReminder() {
   if (!due) return null;
 
   const backUp = async () => {
-    const destination = await askExportDestination('Back up your data');
-    if (!destination) return;
-    setBusy(true);
     try {
-      if ((await exportJSONBackup(destination)) === 'cancelled') return;
-      haptic.success();
-      useUIStore.getState().showToast({ message: destination === 'save' ? 'Backup saved' : 'Backup exported', tone: 'success' });
-    } catch (e) {
-      Alert.alert('Backup failed', e instanceof Error ? e.message : 'Something went wrong.');
+      await backUpNow(() => setBusy(true));
     } finally {
       setBusy(false);
     }

@@ -62,7 +62,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now
   const inactive = sub.status !== 'active';
   const trial = !inactive && isInTrial(sub, today);
   const next = sub.status === 'active' ? nextChargeDate(sub) : null;
-  const when = next ? relativeDay(next, today) : sub.status === 'paused' ? 'Paused' : 'Cancelled';
+  const when = next ? relativeDay(next, today) : 'Stopped';
   // Charges in the next few days stand out (this replaced the separate "Upcoming" section).
   const soon = next !== null && differenceInCalendarDays(next, today) <= SOON_DAYS;
 

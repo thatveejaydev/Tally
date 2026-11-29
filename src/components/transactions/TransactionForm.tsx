@@ -13,7 +13,6 @@ import { BottomSheet } from '../ui/BottomSheet';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
-import { ListRow } from '../ui/ListGroup';
 import { ModalHeader } from '../ui/ModalHeader';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { TextField } from '../ui/TextField';
@@ -50,7 +49,7 @@ interface Props {
   initialToAccountId?: string;
 }
 
-type Sheet = 'category' | 'date' | 'note' | 'reopen' | null;
+type Sheet = 'category' | 'date' | 'reopen' | null;
 
 /**
  * `explicit` (e.g. "Add" from a card's screen) wins as-is. Remembered defaults and the
@@ -71,12 +70,11 @@ function spendableFirst(list: Account[]): Account[] {
   return [...list.filter(isSpendable), ...list.filter((a) => !isSpendable(a))];
 }
 
-/** "Today, Nov 27", "Yesterday, Nov 26", "Mon, Nov 24", or "Nov 24, 2025" for other years. */
-function dateLabel(d: Date): string {
-  const now = new Date();
-  if (isSameDay(d, now)) return `Today, ${format(d, 'MMM d')}`;
-  if (isSameDay(d, yesterdayAtNow())) return `Yesterday, ${format(d, 'MMM d')}`;
-  return d.getFullYear() === now.getFullYear() ? format(d, 'EEE, MMM d') : format(d, 'MMM d, yyyy');
+type DayChoice = 'today' | 'yesterday' | 'other';
+
+/** A picked day that isn't today/yesterday: "Nov 24", or "Nov 24, 2025" for other years. */
+function otherDayLabel(d: Date): string {
+  return d.getFullYear() === new Date().getFullYear() ? format(d, 'MMM d') : format(d, 'MMM d, yyyy');
 }
 
 /**
@@ -166,6 +164,14 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     if (id === toAccountId) setToAccountId(selectable.find((a) => a.id !== id)?.id);
   };
 
+
+  const dayChoice: DayChoice = isSameDay(date, new Date()) ? 'today' : isSameDay(date, yesterdayAtNow()) ? 'yesterday' : 'other';
+  // Switching days keeps the time of day, so entries still sort within the day.
+  const pickDay = (choice: DayChoice) => {
+    if (choice === 'today') setDate(withTimeOf(new Date(), date));
+    else if (choice === 'yesterday') setDate(withTimeOf(yesterdayAtNow(), date));
+    else openDate();
+  };
 
   const openDate = () => {
     if (Platform.OS === 'android') {
@@ -288,8 +294,6 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     router.back();
   };
 
-  const sep = <View style={[styles.sep, { backgroundColor: colors.separator }]} />;
-  const noteTrimmed = note.trim();
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior="padding">
@@ -298,9 +302,10 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
         right={
           isEdit ? (
             <IconButton
-              icon={subscription ? 'arrow-undo-outline' : 'trash-outline'}
+              icon="trash-outline"
               onPress={remove}
-              accessibilityLabel={subscription ? 'Reopen charge' : 'Delete transaction'}
+              // Subscription payments open a sheet: reopen the charge, or delete the expense only.
+              accessibilityLabel="Delete transaction"
               color={colors.danger}
               background={colors.dangerSoft}
             />
@@ -408,27 +413,38 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
           </View>
         ) : null}
 
-        {/* Date & note */}
-        <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <ListRow
-            icon="calendar-outline"
-            label="Date"
-            value={dateLabel(date)}
-            hint={isFutureDay(date) ? 'This date is in the future' : undefined}
-            onPress={openDate}
+        {/* Date: one tap for today/yesterday; the third segment opens the calendar and shows the picked day. */}
+        <View style={styles.section}>
+          <FieldLabel text="Date" />
+          <SegmentedControl<DayChoice>
+            accessibilityLabel={`Date, ${format(date, 'EEEE, MMMM d, yyyy')}`}
+            value={dayChoice}
+            onChange={pickDay}
+            onReselect={pickDay}
+            segments={[
+              { value: 'today', label: 'Today' },
+              { value: 'yesterday', label: 'Yesterday' },
+              { value: 'other', label: dayChoice === 'other' ? otherDayLabel(date) : 'Pick date' },
+            ]}
           />
-          {sep}
-          <ListRow
-            icon="document-text-outline"
-            label={noteTrimmed ? 'Note' : 'Add a note'}
-            hint={noteTrimmed || undefined}
-            value={noteTrimmed ? undefined : 'Optional'}
-            onPress={() => setSheet('note')}
-          />
+          {isFutureDay(date) ? (
+            <AppText variant="caption" tone="warning" style={styles.inset}>
+              This date is in the future
+            </AppText>
+          ) : null}
         </View>
-        {subscription ? (
-          <Button label="Reopen charge" icon="arrow-undo-outline" variant="secondary" onPress={remove} />
-        ) : null}
+        <TextField
+          value={note}
+          onChangeText={setNote}
+          placeholder={isTransfer ? 'Add a note, e.g. Savings top-up' : 'Add a note, e.g. Jollibee with friends'}
+          maxLength={NOTE_MAX}
+          // Only worth showing once the note gets long.
+          counter={note.length >= NOTE_MAX - 40}
+          returnKeyType="done"
+          submitBehavior="blurAndSubmit"
+          accessibilityLabel="Note, optional"
+          left={<Icon name="document-text-outline" size={20} color={colors.textSubtle} />}
+        />
       </ScrollView>
 
       <StickyFooter>
@@ -495,20 +511,6 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
         </ScrollView>
       </BottomSheet>
 
-      <BottomSheet visible={sheet === 'note'} title="Note" onClose={() => setSheet(null)}>
-        <TextField
-          value={note}
-          onChangeText={setNote}
-          placeholder={isTransfer ? 'e.g. Savings top-up' : 'e.g. Jollibee with friends'}
-          multiline
-          autoFocus
-          maxLength={NOTE_MAX}
-          counter
-          accessibilityLabel="Note"
-        />
-        <Button label="Done" onPress={() => setSheet(null)} />
-      </BottomSheet>
-
       {Platform.OS === 'ios' ? (
         <BottomSheet visible={sheet === 'date'} title="Date" onClose={() => setSheet(null)}>
           <DateTimePicker
@@ -537,8 +539,6 @@ const styles = StyleSheet.create({
   content: { paddingTop: spacing.sm, paddingHorizontal: spacing.xl, paddingBottom: spacing.xxxl, gap: spacing.xl },
   section: { gap: spacing.sm },
   inset: { marginLeft: spacing.xs },
-  group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  sep: { height: StyleSheet.hairlineWidth, marginLeft: 56 },
   // AccountPicker brings its own side padding, so it runs edge to edge.
   bleed: { marginHorizontal: -spacing.xl },
   fieldLabel: { marginLeft: spacing.xs },

@@ -4,6 +4,8 @@ import { useTheme } from '../../hooks/useTheme';
 import type { Category } from '../../types/models';
 import { CategoryIcon } from '../CategoryIcon';
 import { AppText } from '../ui/AppText';
+import { Icon } from '../ui/Icon';
+import { PressableScale } from '../ui/PressableScale';
 
 export interface BreakdownRow {
   category: Category | undefined;
@@ -19,13 +21,15 @@ interface Props {
   /** Single magnitude hue for the bars; the category's own color stays on its icon. */
   color: string;
   formatValue: (value: number) => string;
+  /** Makes each row tappable (e.g. to open its transactions). */
+  onPressRow?: (row: BreakdownRow) => void;
 }
 
 /**
  * Ranked category list: icon + name carry identity, a thin bar shows share of the total,
  * and amount + percentage are printed, so it doubles as the chart's table view.
  */
-export function CategoryBreakdown({ rows, total, color, formatValue }: Props) {
+export function CategoryBreakdown({ rows, total, color, formatValue, onPressRow }: Props) {
   const { colors } = useTheme();
   const top = Math.max(1, rows[0]?.total ?? 1);
 
@@ -35,10 +39,15 @@ export function CategoryBreakdown({ rows, total, color, formatValue }: Props) {
         const pct = total > 0 ? Math.round((r.total / total) * 100) : 0;
         const name = r.category?.name ?? 'Deleted category';
         return (
-          <View
+          <PressableScale
             key={r.categoryId}
+            onPress={onPressRow ? () => onPressRow(r) : undefined}
+            disabled={!onPressRow}
+            hapticFeedback="selection"
+            scaleTo={0.98}
             style={styles.row}
-            accessible
+            accessibilityRole={onPressRow ? 'button' : undefined}
+            accessibilityHint={onPressRow ? 'Shows these transactions' : undefined}
             accessibilityLabel={`${name}, ${formatValue(r.total)}, ${pct} percent, ${r.count} ${r.count === 1 ? 'transaction' : 'transactions'}`}
           >
             <CategoryIcon icon={r.category?.icon ?? 'help'} color={r.category?.color ?? colors.textSubtle} size={38} />
@@ -58,7 +67,8 @@ export function CategoryBreakdown({ rows, total, color, formatValue }: Props) {
                 {pct}% · {r.count} {r.count === 1 ? 'transaction' : 'transactions'}
               </AppText>
             </View>
-          </View>
+            {onPressRow ? <Icon name="chevron-forward" size={16} color={colors.textSubtle} /> : null}
+          </PressableScale>
         );
       })}
     </View>

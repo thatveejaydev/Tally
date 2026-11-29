@@ -30,7 +30,7 @@ export default function SettingsScreen() {
         <SettingsRow
           icon="cloud-upload-outline"
           label="Backups & data"
-          hint={lastExportAt ? `Last backup exported ${formatDistanceToNow(new Date(lastExportAt), { addSuffix: true })}` : 'No backup exported yet'}
+          hint={lastExportAt ? `Last backup ${formatDistanceToNow(new Date(lastExportAt), { addSuffix: true })}` : 'Never backed up off this phone'}
           onPress={() => router.push('/settings/data')}
         />
         <SettingsRow icon="information-circle-outline" label="About Tally" hint={`Version ${version} and updates`} onPress={() => router.push('/settings/about')} />

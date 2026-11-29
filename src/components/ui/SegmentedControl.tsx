@@ -18,6 +18,8 @@ interface Props<T extends string | number> {
   segments: Segment<T>[];
   value: T;
   onChange: (value: T) => void;
+  /** Called when the already-selected segment is tapped (e.g. to reopen a picker). */
+  onReselect?: (value: T) => void;
   /** 'solid' fills the active pill with the segment color. */
   appearance?: 'solid' | 'subtle';
   accessibilityLabel?: string;
@@ -30,6 +32,7 @@ export function SegmentedControl<T extends string | number>({
   segments,
   value,
   onChange,
+  onReselect,
   appearance = 'subtle',
   accessibilityLabel,
   size = 'md',
@@ -87,6 +90,9 @@ export function SegmentedControl<T extends string | number>({
               if (!selected) {
                 haptic.selection();
                 onChange(s.value);
+              } else if (onReselect) {
+                haptic.selection();
+                onReselect(s.value);
               }
             }}
             style={[styles.segment, sm && styles.segmentSm]}

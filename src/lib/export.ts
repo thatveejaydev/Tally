@@ -15,6 +15,7 @@ import { useUIStore } from '../store/uiStore';
 import { accountLabel, sanitizePocketLinks } from './pockets';
 import type { Account, AccountKind, BackupFile, BillingCycle, Category, Settings, Subscription, Transaction } from '../types/models';
 import { centavosToInput } from './money';
+import { migrateSubscription } from './subscriptions';
 
 // ───────────────────────── Build ─────────────────────────
 
@@ -197,7 +198,7 @@ function validAccount(v: unknown): v is Account {
         typeof v.interest.rate === 'number' &&
         v.interest.rate >= 0 &&
         isStr(v.interest.since) &&
-        optStr(v.interest.postedThrough) &&
+        optStr(v.interest.postedThrough) && // older versions; ignored
         optStr(v.interest.checkedAt)))
   );
 }
@@ -222,7 +223,7 @@ function validTransaction(v: unknown): v is Transaction {
       (v.type === 'expense' && isStr(v.subscriptionId) && isDateString(v.subscriptionChargeDate))) &&
     (v.subscriptionPrice === undefined || (isInt(v.subscriptionPrice) && v.subscriptionPrice >= 0)) &&
     optStr(v.interestMonth) &&
-    (v.estimated === undefined || typeof v.estimated === 'boolean') &&
+    (v.estimated === undefined || typeof v.estimated === 'boolean') && // older versions; cleared on import
     isStr(v.createdAt) &&
     isStr(v.updatedAt) &&
     (v.type !== 'transfer' || (isStr(v.toAccountId) && v.toAccountId !== v.accountId))
@@ -264,7 +265,8 @@ function validSubscription(v: unknown): v is Subscription {
     (v.reopenedChargeDates === undefined ||
       (Array.isArray(v.reopenedChargeDates) &&
         v.reopenedChargeDates.every((date, i, dates) => isDateString(date) && (i === 0 || Date.parse(dates[i - 1]) < Date.parse(date))))) &&
-    (v.status === 'active' || v.status === 'paused' || v.status === 'cancelled') &&
+    // 'paused' / 'cancelled' come from older backups; migrateSubscription maps them to 'stopped'.
+    (v.status === 'active' || v.status === 'stopped' || v.status === 'paused' || v.status === 'cancelled') &&
     typeof v.remindersEnabled === 'boolean' &&
     LEADS.includes(v.remindDaysBefore as number) &&
     optStr(v.trialEndsAt) &&
@@ -321,7 +323,7 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
       accounts: sanitizePocketLinks(accounts as Account[]),
       transactions: transactions as Transaction[],
       categories: cats,
-      subscriptions: subscriptions as Subscription[],
+      subscriptions: (subscriptions as Subscription[]).map(migrateSubscription),
       settings: mergedSettings,
     },
     counts: {

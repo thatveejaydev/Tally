@@ -1,104 +1,60 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
-import { AccountCard, MINI_CARD_WIDTH } from '../components/cards/AccountCard';
-import { CardDeck } from '../components/cards/CardDeck';
+import { AccountCard } from '../components/cards/AccountCard';
 import { AppText } from '../components/ui/AppText';
-import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Icon } from '../components/ui/Icon';
 import { IconButton } from '../components/ui/IconButton';
-import { PressableScale } from '../components/ui/PressableScale';
 import { ModalHeader } from '../components/ui/ModalHeader';
+import { PressableScale } from '../components/ui/PressableScale';
 import { Screen } from '../components/ui/Screen';
 import { SortableList } from '../components/ui/SortableList';
 import { FADE_IN } from '../constants/motion';
+import { KIND_LABELS } from '../constants/providers';
 import { radius, spacing } from '../constants/theme';
-import { useSortedAccounts } from '../hooks/useBalances';
+import { useBalances, useSortedAccounts } from '../hooks/useBalances';
+import { useMoney } from '../hooks/useMoney';
 import { useTheme } from '../hooks/useTheme';
 import { haptic } from '../lib/haptics';
+import { groupBalance, pocketsOf } from '../lib/pockets';
 import { useAccountsStore } from '../store/accountsStore';
 import type { Account } from '../types/models';
 
-function openCardScreen(a: Account) {
+const THUMB_WIDTH = 56;
+/** Row padding + thumbnail + gap, so separators start at the text. */
+const SEPARATOR_INSET = spacing.md + THUMB_WIDTH + spacing.md;
+
+function openCard(a: Account) {
   router.push({ pathname: '/card/[id]', params: { id: a.id } });
 }
 
+const addCard = () => router.push('/card/new');
+
+/** All cards as one list: tap to open, drag the handle to reorder, archived ones collapsed below. */
 export default function CardsScreen() {
   const { colors } = useTheme();
-  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const bottom = insets.bottom + spacing.xxl;
   const { cards: active, archivedCards: archived } = useSortedAccounts();
-  const [reorder, setReorder] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [dragging, setDragging] = useState(false);
   const reorderAccounts = useAccountsStore((s) => s.reorderAccounts);
-  const cardWidth = Math.min(width - spacing.xl * 2, 440);
-
-  const [viewport, setViewport] = useState(0);
-  const [deckY, setDeckY] = useState(0);
-
-  const addCard = () => router.push('/card/new');
-
-  if (reorder) {
-    return (
-      <Screen topInset={false}>
-        <ModalHeader
-          title="Reorder"
-          leading="back"
-          right={
-            <IconButton icon="checkmark" onPress={() => setReorder(false)} accessibilityLabel="Done reordering" background={colors.accent} color={colors.accentContrast} />
-          }
-        />
-        {/* Scrolling pauses while a row is dragged so the two gestures don't fight. */}
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottom }]} scrollEnabled={!dragging}>
-          <AppText variant="caption" tone="subtle" style={styles.hint}>
-            Drag the handle to set the order of your cards.
-          </AppText>
-          <View style={[styles.reorderGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <SortableList
-              items={active}
-              itemLabel={(a) => a.name}
-              separatorInset={96 + spacing.md * 2}
-              onDragChange={setDragging}
-              onReorder={(ids) => {
-                reorderAccounts(ids);
-                haptic.success();
-              }}
-              renderItem={(a) => (
-                <View style={styles.reorderRow}>
-                  <AccountCard account={a} size="mini" width={96} showBalance={false} />
-                  <AppText variant="bodyStrong" numberOfLines={1} style={styles.flex}>
-                    {a.name}
-                  </AppText>
-                </View>
-              )}
-            />
-          </View>
-        </ScrollView>
-      </Screen>
-    );
-  }
 
   return (
     <Screen topInset={false}>
       <ModalHeader
-        title="Manage cards"
+        title="Cards"
         leading="back"
-        right={
-          active.length > 1 ? (
-            <IconButton icon="swap-vertical" onPress={() => setReorder(true)} accessibilityLabel="Reorder cards" />
-          ) : undefined
-        }
+        right={<IconButton icon="add" onPress={addCard} pressOnTouch accessibilityLabel="Add card" background={colors.accentSoft} color={colors.accent} />}
       />
 
+      {/* Scrolling pauses while a row is dragged so the two gestures don't fight. */}
       <ScrollView
-        onLayout={(e: LayoutChangeEvent) => setViewport(e.nativeEvent.layout.height)}
+        scrollEnabled={!dragging}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingBottom: bottom }]}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xxl }]}
       >
         {active.length === 0 && archived.length === 0 ? (
           <EmptyState
@@ -110,56 +66,59 @@ export default function CardsScreen() {
           />
         ) : null}
 
-        {active.length > 0 && viewport > 0 ? (
-          <View onLayout={(e) => setDeckY(e.nativeEvent.layout.y)} style={styles.deck}>
-            <CardDeck
-              accounts={active}
-              width={cardWidth}
-              fitHeight={viewport - deckY - bottom}
-              onPressCard={openCardScreen}
-              onLongPressCard={
-                active.length > 1
-                  ? () => {
-                      haptic.medium();
-                      setReorder(true);
-                    }
-                  : undefined
-              }
-            />
+        {active.length > 0 ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHead}>
+              <AppText variant="micro" tone="subtle" style={styles.flex} accessibilityRole="header">
+                {`ACTIVE · ${active.length}`}
+              </AppText>
+              {active.length > 1 ? (
+                <AppText variant="micro" tone="subtle">
+                  Drag ≡ to reorder
+                </AppText>
+              ) : null}
+            </View>
+            <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <SortableList
+                items={active}
+                itemLabel={(a) => a.name}
+                separatorInset={SEPARATOR_INSET}
+                onDragChange={setDragging}
+                onReorder={(ids) => {
+                  reorderAccounts(ids);
+                  haptic.success();
+                }}
+                renderItem={(a) => <CardRow account={a} onPress={openCard} />}
+              />
+            </View>
           </View>
         ) : null}
 
-        {active.length > 0 ? (
-          <AppText variant="caption" tone="subtle" align="center" style={styles.tapHint}>
-            Tap a card to open it
-          </AppText>
-        ) : null}
-        {active.length > 0 ? <Button label="Add card" icon="add" variant="secondary" onPress={addCard} style={styles.addBtn} /> : null}
         {archived.length > 0 ? (
-          <View style={styles.archived}>
+          <View style={styles.section}>
             <PressableScale
               onPress={() => setShowArchived((v) => !v)}
               hapticFeedback="selection"
               accessibilityRole="button"
               accessibilityState={{ expanded: showArchived }}
               accessibilityLabel={`Archived cards, ${archived.length}`}
-              style={[styles.archivedHeader, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              style={styles.sectionHead}
             >
-              <Icon name="archive-outline" size={20} color={colors.textMuted} />
-              <AppText variant="bodyStrong" style={styles.flex}>
-                Archived ({archived.length})
+              <AppText variant="micro" tone="subtle" style={styles.flex}>
+                {`ARCHIVED · ${archived.length}`}
               </AppText>
-              <Icon name={showArchived ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSubtle} />
+              <Icon name={showArchived ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSubtle} />
             </PressableScale>
             {showArchived ? (
-              <Animated.View entering={FADE_IN} style={styles.archivedGrid}>
-                {archived.map((a) => (
-                  <PressableScale key={a.id} onPress={() => openCardScreen(a)} style={styles.archivedItem}>
-                    <AccountCard account={a} size="mini" width={MINI_CARD_WIDTH} />
-                    <AppText variant="caption" tone="muted" numberOfLines={1} style={{ width: MINI_CARD_WIDTH }}>
-                      {a.name}
-                    </AppText>
-                  </PressableScale>
+              <Animated.View entering={FADE_IN} style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                {archived.map((a, i) => (
+                  <View key={a.id}>
+                    {i > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
+                    <View style={styles.archivedRow}>
+                      <CardRow account={a} onPress={openCard} dim />
+                      <Icon name="chevron-forward" size={16} color={colors.textSubtle} />
+                    </View>
+                  </View>
                 ))}
               </Animated.View>
             ) : null}
@@ -170,25 +129,59 @@ export default function CardsScreen() {
   );
 }
 
+/** Thumbnail, name, a short detail line and the card's total (incl. pockets). */
+function CardRow({ account, onPress, dim }: { account: Account; onPress: (a: Account) => void; dim?: boolean }) {
+  const { colors } = useTheme();
+  const money = useMoney();
+  const balances = useBalances();
+  const accounts = useAccountsStore((s) => s.accounts);
+  const pockets = pocketsOf(accounts, account.id).filter((p) => !p.archived).length;
+  const total = groupBalance(account.id, accounts, balances);
+  const detail = [
+    KIND_LABELS[account.kind],
+    pockets > 0 ? `${pockets} pocket${pockets === 1 ? '' : 's'}` : null,
+    account.interest ? `${account.interest.rate}% interest` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const amount = money(total, { mask: true });
+
+  return (
+    <Pressable
+      onPress={() => {
+        haptic.selection();
+        onPress(account);
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`${account.name}, ${amount}. ${detail}`}
+      accessibilityHint="Opens the card"
+      style={({ pressed }) => [styles.row, dim && styles.dim, pressed && { backgroundColor: colors.surfacePressed }]}
+    >
+      <AccountCard account={account} size="mini" width={THUMB_WIDTH} showBalance={false} />
+      <View style={styles.flex}>
+        <AppText variant="bodyStrong" numberOfLines={1}>
+          {account.name}
+        </AppText>
+        <AppText variant="caption" tone="subtle" numberOfLines={1}>
+          {detail}
+        </AppText>
+      </View>
+      <AppText variant="bodyStrong" tabular numberOfLines={1} style={styles.amount}>
+        {amount}
+      </AppText>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: spacing.xl },
-  deck: { alignItems: 'center' },
-  tapHint: { marginTop: spacing.md },
-  addBtn: { marginTop: spacing.lg },
-  hint: { marginBottom: spacing.sm, marginLeft: spacing.xs },
-  reorderGroup: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  reorderRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
   flex: { flex: 1 },
-  archived: { marginTop: spacing.xxl, gap: spacing.md },
-  archivedHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    minHeight: 52,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  archivedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  archivedItem: { gap: spacing.xs },
+  content: { paddingHorizontal: spacing.xl },
+  section: { marginTop: spacing.lg, gap: spacing.sm },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32, paddingHorizontal: spacing.xs },
+  group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  archivedRow: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.md },
+  amount: { maxWidth: '40%' },
+  dim: { opacity: 0.6 },
+  sep: { height: StyleSheet.hairlineWidth, marginLeft: SEPARATOR_INSET },
 });

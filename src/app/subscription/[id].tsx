@@ -34,7 +34,6 @@ import {
 } from '../../lib/subscriptions';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useAccountsStore } from '../../store/accountsStore';
-import { useCategoriesStore } from '../../store/categoriesStore';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
@@ -67,7 +66,6 @@ function Detail({ sub }: { sub: Subscription }) {
   const today = useToday();
   const account = useAccountsStore((s) => s.accounts.find((a) => a.id === sub.accountId));
   const accountLabel = useAccountLabeler();
-  const category = useCategoriesStore((s) => s.categories.find((c) => c.id === sub.categoryId));
   const transactions = useTransactionsStore((s) => s.transactions);
   const payments = useMemo(() => sortNewestFirst(transactions.filter((t) => t.subscriptionId === sub.id)), [transactions, sub.id]);
   const totalPaid = payments.reduce((sum, t) => sum + t.amount, 0);
@@ -88,13 +86,13 @@ function Detail({ sub }: { sub: Subscription }) {
     });
   };
 
-  const confirmCancel = () =>
+  const confirmStop = () =>
     Alert.alert(
-      `Cancel ${sub.name}?`,
-      "Tally stops tracking its charges and reminders. Payments already recorded stay in your history. Remember to also cancel it with the provider.",
+      `Stop tracking ${sub.name}?`,
+      "No more charges or reminders. Your payment history stays. If you're ending it, remember to cancel with the provider too.",
       [
-        { text: 'Keep it', style: 'cancel' },
-        { text: 'Mark as cancelled', style: 'destructive', onPress: () => setStatus('cancelled', `${sub.name} cancelled`) },
+        { text: 'Keep tracking', style: 'cancel' },
+        { text: 'Stop tracking', style: 'destructive', onPress: () => setStatus('stopped', `Stopped tracking ${sub.name}`) },
       ],
     );
 
@@ -102,9 +100,10 @@ function Detail({ sub }: { sub: Subscription }) {
     haptic.warning();
     Alert.alert(
       `Delete ${sub.name}?`,
-      payments.length > 0
-        ? `The subscription is removed. Its ${payments.length} recorded payment${payments.length === 1 ? '' : 's'} stay in your transactions.`
-        : 'The subscription is removed.',
+      (payments.length > 0
+        ? `It's removed from your list completely. Its ${payments.length} recorded payment${payments.length === 1 ? '' : 's'} stay in your transactions.`
+        : "It's removed from your list completely.") +
+        (sub.status === 'active' ? '\n\nTo keep its history visible here, use Stop tracking instead.' : ''),
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -126,9 +125,7 @@ function Detail({ sub }: { sub: Subscription }) {
   const statusLine =
     sub.status === 'active'
       ? `${format(next, 'EEE, MMM d, yyyy')}${relativeIsDate ? '' : ` · ${relative}`}`
-      : sub.status === 'paused'
-        ? 'Paused, no charges or reminders'
-        : 'Cancelled';
+      : 'Stopped · no charges or reminders';
 
   return (
     <View style={styles.flex}>
@@ -154,8 +151,7 @@ function Detail({ sub }: { sub: Subscription }) {
           </AppText>
           <View style={styles.badges}>
             {trial ? <StatusBadge label="Free trial" tone="transfer" /> : null}
-            {sub.status === 'paused' ? <StatusBadge label="Paused" tone="muted" /> : null}
-            {sub.status === 'cancelled' ? <StatusBadge label="Cancelled" tone="muted" /> : null}
+            {sub.status === 'stopped' ? <StatusBadge label="Stopped" tone="muted" /> : null}
           </View>
         </View>
 
@@ -198,10 +194,8 @@ function Detail({ sub }: { sub: Subscription }) {
             />
           </View>
           <Divider />
-          <View style={styles.statRow}>
-            <Stat label="Charged to" value={account ? `${accountLabel(account)}${account.archived ? ' (archived)' : ''}` : 'No card'} />
-            <Stat label="Category" value={category?.name ?? 'Uncategorized'} />
-          </View>
+          {/* No Category here: it isn't chosen in the form, so it always read "Subscriptions". */}
+          <Stat label="Charged to" value={account ? `${accountLabel(account)}${account.archived ? ' (archived)' : ''}` : 'No card'} />
           <Divider />
           <View style={styles.statRow}>
             <Stat label="Total paid" value={money(totalPaid)} />
@@ -228,15 +222,10 @@ function Detail({ sub }: { sub: Subscription }) {
             <Action icon="checkmark-circle" label={due ? 'Review' : 'Pay now'} onPress={() => openPayment(sub.id)} />
           ) : null}
           {sub.status === 'active' ? (
-            <Action icon="pause" label="Pause" onPress={() => setStatus('paused', `${sub.name} paused`)} />
+            <Action icon="stop-circle" label="Stop tracking" onPress={confirmStop} />
           ) : (
-            <Action
-              icon="play"
-              label={sub.status === 'paused' ? 'Resume' : 'Reactivate'}
-              onPress={() => setStatus('active', `${sub.name} is active again`)}
-            />
+            <Action icon="play" label="Resume tracking" onPress={() => setStatus('active', `Tracking ${sub.name} again`)} />
           )}
-          {sub.status !== 'cancelled' ? <Action icon="close-circle" label="Cancel" onPress={confirmCancel} /> : null}
           <Action icon="trash" label="Delete" onPress={confirmDelete} destructive />
         </View>
 

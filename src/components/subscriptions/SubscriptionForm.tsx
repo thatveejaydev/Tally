@@ -110,7 +110,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [iosDate, setIosDate] = useState(nextDate);
   // Open when there's something in it already.
-  const [showDetails, setShowDetails] = useState(() => Boolean(existing?.email || existing?.note));
+  const [showDetails, setShowDetails] = useState(() => Boolean(existing?.plan || existing?.email || existing?.note));
 
   // ── Validation ──
   const amountCentavos = parseToCentavos(amount);
@@ -219,8 +219,9 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
     amountCentavos !== null && amountCentavos > 0
       ? `${money(amountCentavos, { currency })} ${cycleLabel(cycle, interval).toLowerCase()} · ${dateLabel} ${format(nextDate, 'MMM d')}`
       : null;
-  const detailsHint = isEdit ? 'Account email, note' : 'Account email, past payment, note';
+  const detailsHint = isEdit ? 'Plan, account email, note' : 'Plan, account email, past payment, note';
   const detailsFilled = [
+    plan.trim() !== '' ? 'plan' : null,
     email.trim() !== '' ? 'email' : null,
     paid !== '' ? 'past payment' : null,
     note.trim() !== '' ? 'note' : null,
@@ -248,14 +249,6 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
             autoFocus={!isEdit}
             autoCapitalize="words"
             error={submitted ? nameError : null}
-          />
-          <TextField
-            label="Plan (optional)"
-            value={plan}
-            onChangeText={setPlan}
-            placeholder="e.g. Plus, Pro, Family"
-            maxLength={SUBSCRIPTION_PLAN_MAX}
-            autoCapitalize="words"
           />
           <AmountInput
             label="Price per charge"
@@ -315,6 +308,14 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
           </Pressable>
           {showDetails ? (
             <View style={[styles.details, { borderTopColor: colors.separator }]}>
+              <TextField
+                label="Plan"
+                value={plan}
+                onChangeText={setPlan}
+                placeholder="e.g. Plus, Pro, Family"
+                maxLength={SUBSCRIPTION_PLAN_MAX}
+                autoCapitalize="words"
+              />
               <TextField
                 label="Account email"
                 value={email}
