@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, SectionList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated from 'react-native-reanimated';
@@ -6,7 +6,7 @@ import { AccountCard } from '../../components/cards/AccountCard';
 import { PocketsSection } from '../../components/cards/PocketsSection';
 import { CardDetailsForm, draftErrors, draftInterest, type CardDraft } from '../../components/cards/CardDetailsForm';
 import { StickyFooter } from '../../components/StickyFooter';
-import { SubscriptionRow } from '../../components/subscriptions/SubscriptionRow';
+import { CardSubscriptions } from '../../components/subscriptions/CardSubscriptions';
 import { SectionHeader, SectionItem } from '../../components/transactions/GroupedTransactions';
 import { AppText } from '../../components/ui/AppText';
 import { Button } from '../../components/ui/Button';
@@ -15,7 +15,6 @@ import { Icon } from '../../components/ui/Icon';
 import { IconButton } from '../../components/ui/IconButton';
 import { ModalHeader } from '../../components/ui/ModalHeader';
 import { OptionSheet } from '../../components/ui/OptionSheet';
-import { PressableScale } from '../../components/ui/PressableScale';
 import { CUSTOM_GRADIENTS, CUSTOM_PROVIDER_ID, getProvider, isCardPattern } from '../../constants/providers';
 import { radius, shadow, spacing } from '../../constants/theme';
 import { useAccount, useAccountBalance, useAccountLabeler } from '../../hooks/useBalances';
@@ -159,7 +158,6 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
   };
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [tab, setTab] = useState<'history' | 'subscriptions'>('history');
 
   const openMatch = () => router.push({ pathname: '/card/balance', params: { id: account.id } });
 
@@ -169,10 +167,9 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
     useUIStore.getState().showToast({ message: `${title} is now its own card`, tone: 'success' });
   };
 
-  const onMenu = (v: 'match' | 'edit' | 'detach' | 'archive' | 'delete') => {
+  const onMenu = (v: 'edit' | 'detach' | 'archive' | 'delete') => {
     setMenuOpen(false);
-    if (v === 'match') openMatch();
-    else if (v === 'edit') {
+    if (v === 'edit') {
       if (isPocket) router.push({ pathname: '/card/pocket', params: { id: account.id } });
       else onEdit();
     } else if (v === 'detach') detach();
@@ -193,9 +190,6 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
         visible={menuOpen}
         title={title}
         options={[
-          ...(account.archived
-            ? []
-            : [{ value: 'match' as const, label: 'Match bank balance', left: <Icon name="refresh" size={22} color={colors.text} /> }]),
           { value: 'edit' as const, label: `Edit ${noun}`, left: <Icon name="create-outline" size={22} color={colors.text} /> },
           ...(isPocket
             ? [
@@ -225,7 +219,7 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
       />
       {/* SectionList so long histories only render the rows near the screen. */}
       <SectionList
-        sections={tab === 'history' ? sections : []}
+        sections={sections}
         keyExtractor={(t) => t.id}
         stickySectionHeadersEnabled={false}
         contentContainerStyle={styles.content}
@@ -273,69 +267,41 @@ function CardOverview({ account, onEdit }: { account: Account; onEdit: () => voi
             ) : null}
 
 
-            <View style={[styles.statRow, styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Stat label="In this month" value={money(month.inflow)} tone="income" />
-              <View style={[styles.statDivider, { backgroundColor: colors.separator }]} />
-              <Stat label="Out this month" value={money(month.outflow)} tone="expense" />
+            <View style={[styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <View style={styles.statRow}>
+                <Stat label="In this month" value={money(month.inflow)} tone="income" />
+                <View style={[styles.statDivider, { backgroundColor: colors.separator }]} />
+                <Stat label="Out this month" value={money(month.outflow)} tone="expense" />
+              </View>
+              {account.interest ? (
+                <View style={[styles.interest, { borderTopColor: colors.separator }]}>
+                  <AppText variant="caption" tone="muted" style={styles.flex}>
+                    Interest {account.interest.rate}%/yr
+                  </AppText>
+                  <AppText variant="caption" tone="income" weight="600">
+                    {`≈ +${money(monthProjection(balance, account.interest))} this month`}
+                  </AppText>
+                </View>
+              ) : null}
             </View>
             {!isPocket && pocketsEnabled(account, allAccounts) ? <PocketsSection account={account} /> : null}
-            {account.interest ? (
-              <View style={[styles.interest, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <AppText variant="caption" tone="muted" style={styles.flex}>
-                  Interest {account.interest.rate}%/yr
-                </AppText>
-                <AppText variant="caption" tone="income" weight="600">
-                  {`≈ +${money(monthProjection(balance, account.interest))} this month`}
-                </AppText>
-              </View>
-            ) : null}
 
-            <View style={[styles.tabs, { borderBottomColor: colors.separator }]}>
-              {(['history', 'subscriptions'] as const).map((t) => {
-                const on = tab === t;
-                return (
-                  <PressableScale
-                    key={t}
-                    onPress={() => setTab(t)}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                    style={[styles.tab, on && { borderBottomColor: colors.accent }]}
-                  >
-                    <AppText variant="bodyStrong" color={on ? colors.text : colors.textMuted}>
-                      {t === 'history' ? 'History' : `Subscriptions${subscriptions.length ? ` ${subscriptions.length}` : ''}`}
-                    </AppText>
-                  </PressableScale>
-                );
-              })}
-            </View>
+            <CardSubscriptions subscriptions={subscriptions} cardName={title} />
+
+            <AppText variant="heading" accessibilityRole="header" style={styles.historyTitle}>
+              History
+            </AppText>
           </View>
         }
-        // History tab: shown only when there are no transactions. Subscriptions tab: sections
-        // are empty, so this is where its list goes.
         ListEmptyComponent={
-          tab === 'subscriptions' ? (
-            subscriptions.length > 0 ? (
-              <View style={[styles.subGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                {subscriptions.map((s, i) => (
-                  <Fragment key={s.id}>
-                    {i > 0 ? <View style={[styles.subSep, { backgroundColor: colors.separator }]} /> : null}
-                    <SubscriptionRow hideAccount sub={s} onPress={(x) => router.push({ pathname: '/subscription/[id]', params: { id: x.id } })} />
-                  </Fragment>
-                ))}
-              </View>
-            ) : (
-              <EmptyState compact icon="repeat" title="No subscriptions" message="Subscriptions charged to this card will show up here." />
-            )
-          ) : (
-            <EmptyState
-              compact
-              icon="receipt-outline"
-              title="No transactions yet"
-              message="Expenses, income and transfers for this card will show up here."
-              actionLabel={account.archived ? undefined : 'Add transaction'}
-              onAction={() => router.push({ pathname: '/transaction/new', params: { accountId: account.id } })}
-            />
-          )
+          <EmptyState
+            compact
+            icon="receipt-outline"
+            title="No transactions yet"
+            message="Expenses, income and transfers for this card will show up here."
+            actionLabel={account.archived ? undefined : 'Add transaction'}
+            onAction={() => router.push({ pathname: '/transaction/new', params: { accountId: account.id } })}
+          />
         }
       />
     </View>
@@ -424,9 +390,14 @@ const styles = StyleSheet.create({
   statRow: { flexDirection: 'row', gap: spacing.sm },
   stat: { flex: 1, gap: 2 },
   tile: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: spacing.md },
-  interest: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm, padding: spacing.md, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
-  tabs: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xl, marginBottom: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth },
-  tab: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 2, borderBottomColor: 'transparent', marginBottom: -StyleSheet.hairlineWidth },
-  subGroup: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', marginTop: spacing.sm },
-  subSep: { height: StyleSheet.hairlineWidth, marginLeft: 70 },
+  // Footer line inside the In/Out tile.
+  interest: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  historyTitle: { marginTop: spacing.xl, marginBottom: spacing.sm, marginLeft: spacing.xs },
 });

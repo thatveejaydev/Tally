@@ -182,11 +182,12 @@ function PocketForm({ parent, existing, accounts }: { parent: Account; existing:
 
         <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <ListRow
-            icon="wallet-outline"
-            label="Count as spendable"
-            hint="Off for savings: it's kept out of your spendable total."
-            switchValue={spendable}
-            onSwitchChange={setSpendable}
+            icon="lock-closed-outline"
+            label="Set aside"
+            hint="For savings: kept out of your spendable money."
+            // Stored as `spendable`; the toggle shows the opposite.
+            switchValue={!spendable}
+            onSwitchChange={(v) => setSpendable(!v)}
           />
           {interestAllowed ? (
             <>

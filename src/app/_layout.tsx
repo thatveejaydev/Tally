@@ -107,8 +107,14 @@ export default function RootLayout() {
             <Stack.Screen name="card/balance" options={modal} />
             <Stack.Screen name="card/pocket" options={modal} />
             <Stack.Screen name="categories" />
+            <Stack.Screen name="settings/preferences" />
+            <Stack.Screen name="settings/money" />
+            <Stack.Screen name="settings/reminders" />
+            <Stack.Screen name="settings/privacy" />
+            <Stack.Screen name="settings/data" />
+            <Stack.Screen name="settings/about" />
             <Stack.Screen name="transactions" />
-            <Stack.Screen name="settings" />
+            <Stack.Screen name="cards" />
             <Stack.Screen name="subscription/new" options={modal} />
             <Stack.Screen name="subscription/edit" options={modal} />
             <Stack.Screen name="subscription/pay" options={modal} />

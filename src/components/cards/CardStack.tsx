@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -14,6 +14,8 @@ import { radius, shadow, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import type { Account } from '../../types/models';
+import { AppText } from '../ui/AppText';
+import { Icon } from '../ui/Icon';
 import { PressableScale } from '../ui/PressableScale';
 import { AccountCard, CARD_RATIO } from './AccountCard';
 import { SNAP_SPRING } from '../../constants/motion';
@@ -30,15 +32,18 @@ interface Props {
   onPressCard: (account: Account) => void;
   /** Long-press on the front card (e.g. quick-add a transaction to it). */
   onLongPressCard?: (account: Account) => void;
+  /** Adds a dashed "Add card" tile after the last card. */
+  onAdd?: () => void;
 }
 
 /**
  * Swipeable stacked deck. The front card is fully visible, the next cards peek out
  * below it (offset, scaled down, dimmed). Swipe left/right to move through cards.
  */
-export function CardStack({ accounts, width, index, onIndexChange, onPressCard, onLongPressCard }: Props) {
+export function CardStack({ accounts, width, index, onIndexChange, onPressCard, onLongPressCard, onAdd }: Props) {
   const height = width / CARD_RATIO;
-  const n = accounts.length;
+  /** Slots in the stack: every card, plus the Add card tile. */
+  const n = accounts.length + (onAdd ? 1 : 0);
   const current = Math.max(0, Math.min(index, n - 1));
   const position = useSharedValue(current);
   const start = useSharedValue(current);
@@ -102,22 +107,23 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard, 
           {/* Render last → first so lower indexes paint on top. Only cards that can be on
               screen are mounted: the one swiped away behind, the front, and the peeking ones
               (+1 so the next card is ready while dragging). */}
-          {accounts
-            .map((a, i) => ({ a, i }))
+          {[...accounts.map((a, i) => ({ key: a.id, a, i })), ...(onAdd ? [{ key: 'add', a: undefined, i: accounts.length }] : [])]
             .filter(({ i }) => i >= current - 1 && i <= current + MAX_BEHIND + 1)
             .reverse()
-            .map(({ a, i }) => (
+            .map(({ key, a, i }) => (
               <StackCard
-                key={a.id}
-                account={a}
+                key={key}
                 i={i}
                 position={position}
                 width={width}
                 height={height}
                 isFront={i === current}
-                onPress={() => onPressCard(a)}
-                onLongPress={onLongPressCard ? () => onLongPressCard(a) : undefined}
-              />
+                onPress={a ? () => onPressCard(a) : onAdd!}
+                onLongPress={a && onLongPressCard ? () => onLongPressCard(a) : undefined}
+                label={a ? undefined : 'Add card'}
+              >
+                {a ? <AccountCard account={a} width={width} /> : <AddTile width={width} height={height} />}
+              </StackCard>
             ))}
         </Animated.View>
       </GestureDetector>
@@ -127,7 +133,8 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard, 
 }
 
 function StackCard({
-  account,
+  children,
+  label,
   i,
   position,
   width,
@@ -136,7 +143,9 @@ function StackCard({
   onPress,
   onLongPress,
 }: {
-  account: Account;
+  children: ReactNode;
+  /** Accessibility label for a tile that isn't a card (the card labels itself). */
+  label?: string;
   i: number;
   position: SharedValue<number>;
   width: number;
@@ -188,12 +197,28 @@ function StackCard({
         scaleTo={0.98}
         hapticFeedback="light"
         accessibilityRole="button"
-        accessibilityHint={onLongPress ? 'Opens card details. Long-press to add a transaction.' : 'Opens card details'}
+        accessibilityLabel={label}
+        accessibilityHint={label ? undefined : onLongPress ? 'Opens card details. Long-press to add a transaction.' : 'Opens card details'}
       >
-        <AccountCard account={account} width={width} />
+        {children}
       </PressableScale>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, { backgroundColor: colors.black, borderRadius: 20 }, dimStyle]} />
     </Animated.View>
+  );
+}
+
+function AddTile({ width, height }: { width: number; height: number }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.add, { width, height, backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <View style={[styles.addIcon, { backgroundColor: colors.accentSoft }]}>
+        <Icon name="add" size={26} color={colors.accent} />
+      </View>
+      <AppText variant="bodyStrong">Add card</AppText>
+      <AppText variant="caption" tone="subtle">
+        Bank, e-wallet or cash
+      </AppText>
+    </View>
   );
 }
 
@@ -222,6 +247,8 @@ function Dot({ i, position }: { i: number; position: SharedValue<number> }) {
 const styles = StyleSheet.create({
   abs: { position: 'absolute', top: 0, left: 0 },
   dim: {},
+  add: { borderRadius: 20, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+  addIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
   dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: spacing.sm, height: 10 },
   dot: { height: 7, borderRadius: radius.pill },
 });

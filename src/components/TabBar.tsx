@@ -13,7 +13,7 @@ const TAB_META: Record<string, { label: string; icon: IconName; iconActive: Icon
   index: { label: 'Overview', icon: 'home-outline', iconActive: 'home' },
   analytics: { label: 'Analytics', icon: 'pie-chart-outline', iconActive: 'pie-chart' },
   subscriptions: { label: 'Subscriptions', icon: 'repeat-outline', iconActive: 'repeat' },
-  cards: { label: 'Cards', icon: 'card-outline', iconActive: 'card' },
+  settings: { label: 'Settings', icon: 'settings-outline', iconActive: 'settings' },
 };
 
 const ADD_SIZE = 62;

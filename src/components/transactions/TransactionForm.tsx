@@ -4,9 +4,8 @@ import { router } from 'expo-router';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { parseISO } from 'date-fns';
 import { AmountInput } from '../AmountInput';
-import { AccountCard } from '../cards/AccountCard';
+import { AccountPicker } from '../AccountPicker';
 import { CategoryGrid } from '../CategoryGrid';
-import { CategoryIcon } from '../CategoryIcon';
 import { DateField } from '../DateField';
 import { StickyFooter } from '../StickyFooter';
 import { AppText } from '../ui/AppText';
@@ -16,7 +15,6 @@ import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { ListRow } from '../ui/ListGroup';
 import { ModalHeader } from '../ui/ModalHeader';
-import { OptionSheet } from '../ui/OptionSheet';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { TextField } from '../ui/TextField';
 import { radius, spacing } from '../../constants/theme';
@@ -28,6 +26,7 @@ import { format, isFutureDay, isSameDay, withTimeOf, yesterdayAtNow } from '../.
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory } from '../../lib/interest';
 import { centavosToInput, parseToCentavos } from '../../lib/money';
+import { isSpendable } from '../../lib/pockets';
 import { reopenPaymentWithUndo } from '../../lib/subscriptionActions';
 import { deleteTransactionWithUndo } from '../../lib/transactionActions';
 import { useCategoriesStore } from '../../store/categoriesStore';
@@ -51,11 +50,25 @@ interface Props {
   initialToAccountId?: string;
 }
 
-type Sheet = 'from' | 'to' | 'category' | 'date' | 'note' | 'reopen' | null;
+type Sheet = 'category' | 'date' | 'note' | 'reopen' | null;
 
-function pickDefaultAccount(active: Account[], preferred: (string | null | undefined)[]): string | undefined {
-  for (const id of preferred) if (id && active.some((a) => a.id === id)) return id;
-  return active[0]?.id;
+/**
+ * `explicit` (e.g. "Add" from a card's screen) wins as-is. Remembered defaults and the
+ * fallback skip set-aside pockets, so savings never get picked without the user choosing them.
+ */
+function pickDefaultAccount(active: Account[], explicit: string | undefined, remembered: (string | null | undefined)[]): string | undefined {
+  if (explicit && active.some((a) => a.id === explicit)) return explicit;
+  const spendable = active.filter(isSpendable);
+  for (const id of remembered) if (id && spendable.some((a) => a.id === id)) return id;
+  return (spendable[0] ?? active[0])?.id;
+}
+
+/** Categories shown inline; the rest sit behind "More". */
+const QUICK_CATEGORIES = 7;
+
+/** Spendable accounts first, then set-aside pockets (each group keeps its order). */
+function spendableFirst(list: Account[]): Account[] {
+  return [...list.filter(isSpendable), ...list.filter((a) => !isSpendable(a))];
 }
 
 /** "Today, Nov 27", "Yesterday, Nov 26", "Mon, Nov 24", or "Nov 24, 2025" for other years. */
@@ -89,7 +102,7 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
   const [accountId, setAccountId] = useState<string | undefined>(() => {
     if (existing) return existing.accountId;
     const s = useSettingsStore.getState();
-    return pickDefaultAccount(active, [initialAccountId, s.defaultAccountId, s.lastUsedAccountId]);
+    return pickDefaultAccount(active, initialAccountId, [s.defaultAccountId, s.lastUsedAccountId]);
   });
   const [toAccountId, setToAccountId] = useState<string | undefined>(() => {
     if (existing) return existing.toAccountId;
@@ -126,6 +139,17 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     [categories, type, existing?.categoryId],
   );
 
+  // The first categories in the user's own order (Manage categories). The picked one always stays visible.
+  const hasMoreCategories = typeCategories.length > QUICK_CATEGORIES + 1;
+  const quickCategories = useMemo(() => {
+    if (!hasMoreCategories) return typeCategories;
+    const top = typeCategories.slice(0, QUICK_CATEGORIES);
+    const picked = typeCategories.find((c) => c.id === categoryId);
+    if (picked && !top.includes(picked)) top[top.length - 1] = picked;
+    return top;
+  }, [typeCategories, categoryId, hasMoreCategories]);
+  const fromOptions = useMemo(() => (type === 'expense' ? spendableFirst(selectable) : selectable), [type, selectable]);
+
   const changeType = (t: TransactionType) => {
     setType(t);
     // Reset incompatible fields.
@@ -142,12 +166,6 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     if (id === toAccountId) setToAccountId(selectable.find((a) => a.id !== id)?.id);
   };
 
-  const swap = () => {
-    if (!accountId || !toAccountId) return;
-    haptic.light();
-    setAccountId(toAccountId);
-    setToAccountId(accountId);
-  };
 
   const openDate = () => {
     if (Platform.OS === 'android') {
@@ -202,29 +220,25 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     const after = withoutThis - totalOut;
     const acc = all.find((a) => a.id === accountId);
     if (after < 0 && acc && acc.kind !== 'credit') {
-      negativeWarning = `${label(acc)} will go negative (${money(after, { reveal: true })}).`;
+      negativeWarning = `${label(acc)} will go negative (${money(after)}).`;
     }
   }
 
-  const from = all.find((a) => a.id === accountId);
-  const to = all.find((a) => a.id === toAccountId);
-  const category = typeCategories.find((c) => c.id === categoryId);
-  const fromName = label(from, 'the source account');
+  // ── Paying from set-aside money (non-blocking) ──
+  const fromAccount = all.find((a) => a.id === accountId);
+  const setAsideHint = type === 'expense' && fromAccount && !isSpendable(fromAccount)
+    ? `${label(fromAccount)} is set-aside money.`
+    : null;
 
-  /** Not enough cards to make a transfer: there is nothing to pick as the other side. */
-  const needsAnotherCard = isTransfer && toOptions.length === 0;
+  const from = fromAccount;
+  const fromName = label(from, 'the source account');
 
   const save = () => {
     setSubmitted(true);
     if (!valid || !accountId || amountCentavos === null) {
       haptic.error();
-      // Take the user to the first thing that's missing (same order as `errors`).
+      // The amount is the only field off-screen-prone enough to jump to; the rest show inline errors.
       if (amountCentavos === null || amountCentavos <= 0) amountRef.current?.focus();
-      else if (!accountId || !selectable.some((a) => a.id === accountId)) {
-        if (selectable.length > 0) setSheet('from');
-      } else if (isTransfer) {
-        if (!toAccountId && toOptions.length > 0) setSheet('to');
-      } else if (!category) setSheet('category');
       return;
     }
     const input = {
@@ -237,7 +251,8 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     };
     if (isEdit && existing) updateTransaction(existing.id, input);
     else addTransaction(input);
-    useSettingsStore.getState().update({ lastUsedAccountId: accountId });
+    // Don't remember set-aside pockets as the go-to account.
+    if (from && isSpendable(from)) useSettingsStore.getState().update({ lastUsedAccountId: accountId });
     haptic.success();
     useUIStore.getState().showToast({ message: isEdit ? 'Transaction updated' : 'Transaction saved', tone: 'success' });
     router.back();
@@ -272,21 +287,6 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     setSheet(null);
     router.back();
   };
-
-  const accountOptions = (list: Account[]) =>
-    list.map((a) => ({
-      value: a.id,
-      label: label(a),
-      description: money(balances[a.id] ?? 0, { reveal: true }),
-      // Pockets sit indented under their card.
-      left: a.parentId ? (
-        <View style={styles.pocketLeft}>
-          <AccountCard account={a} size="mini" width={42} showBalance={false} />
-        </View>
-      ) : (
-        <AccountCard account={a} size="mini" width={56} showBalance={false} />
-      ),
-    }));
 
   const sep = <View style={[styles.sep, { backgroundColor: colors.separator }]} />;
   const noteTrimmed = note.trim();
@@ -339,73 +339,31 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
           accessibilityLabel={`${type} amount`}
         />
 
-        {/* Details */}
+        {/* Account(s): mini cards instead of a sheet */}
         <View style={styles.section}>
-          <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            {isTransfer ? (
-              <>
-                <ListRow icon="arrow-up-circle-outline" iconColor={colors.transfer} label="From" value={label(from, 'Choose')} onPress={() => setSheet('from')} />
-                {/* Swap sits on the line between From and To. */}
-                <View style={styles.swapLine} pointerEvents="box-none">
-                  <View style={[styles.swapRule, { backgroundColor: colors.separator }]} />
-                  <IconButton
-                    icon="swap-vertical"
-                    size={18}
-                    onPress={swap}
-                    accessibilityLabel="Swap From and To accounts"
-                    background={colors.surface}
-                    color={colors.transfer}
-                    disabled={!accountId || !toAccountId}
-                    style={[styles.swapBtn, { borderColor: colors.border }]}
-                  />
-                </View>
-                <ListRow
-                  icon="arrow-down-circle-outline"
-                  iconColor={colors.transfer}
-                  label="To"
-                  value={label(to, 'Choose')}
-                  onPress={() => setSheet('to')}
-                />
-              </>
-            ) : (
-              <>
-                <ListRow
-                  icon="wallet-outline"
-                  label={type === 'income' ? 'Received in' : 'Paid from'}
-                  value={label(from, 'Choose')}
-                  onPress={() => setSheet('from')}
-                />
-                {sep}
-                <ListRow
-                  icon="pricetag-outline"
-                  left={category ? <CategoryIcon icon={category.icon} color={category.color} size={30} /> : undefined}
-                  label="Category"
-                  value={category?.name ?? 'Choose'}
-                  onPress={() => setSheet('category')}
-                />
-              </>
-            )}
-            {sep}
-            <ListRow
-              icon="calendar-outline"
-              label="Date"
-              value={dateLabel(date)}
-              hint={isFutureDay(date) ? 'This date is in the future' : undefined}
-              onPress={openDate}
-            />
+          <FieldLabel text={isTransfer ? 'From' : type === 'income' ? 'Received in' : 'Paid from'} />
+          <View style={styles.bleed}>
+            <AccountPicker label={isTransfer ? 'From' : type === 'income' ? 'Received in' : 'Paid from'} accounts={fromOptions} selectedId={accountId} onSelect={changeFrom} color={typeColor} />
           </View>
-          {toError || (submitted && categoryError) ? (
+          {isTransfer ? (
+            <>
+              <FieldLabel text="To" />
+              <View style={styles.bleed}>
+                <AccountPicker label="To" accounts={toOptions} selectedId={toAccountId} onSelect={setToAccountId} color={typeColor} />
+              </View>
+            </>
+          ) : null}
+          {toError ? (
             <AppText variant="caption" tone="danger" style={styles.inset}>
-              {toError ?? categoryError}
+              {toError}
             </AppText>
           ) : null}
-          {needsAnotherCard ? (
-            <View style={[styles.helper, { backgroundColor: colors.transferSoft }]}>
-              <Icon name="information-circle" size={16} color={colors.transfer} />
-              <AppText variant="caption" color={colors.transfer} style={styles.flex}>
-                You need another card to transfer to.
+          {setAsideHint ? (
+            <View style={[styles.helper, { backgroundColor: colors.incomeSoft }]}>
+              <Icon name="lock-closed-outline" size={16} color={colors.income} />
+              <AppText variant="caption" color={colors.income} style={styles.flex}>
+                {setAsideHint}
               </AppText>
-              <Button label="Add card" size="sm" onPress={() => router.push('/card/new')} />
             </View>
           ) : null}
           {negativeWarning ? (
@@ -418,6 +376,24 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
           ) : null}
         </View>
 
+        {/* Category: most-used inline, the full grid behind "More" */}
+        {isTransfer ? null : (
+          <View style={styles.section}>
+            <FieldLabel text="Category" />
+            <CategoryGrid
+              categories={quickCategories}
+              selectedId={categoryId}
+              onSelect={setCategoryId}
+              onMore={hasMoreCategories ? () => setSheet('category') : undefined}
+            />
+            {submitted && categoryError ? (
+              <AppText variant="caption" tone="danger" style={styles.inset}>
+                {categoryError}
+              </AppText>
+            ) : null}
+          </View>
+        )}
+
         {/* Transfer fee */}
         {isTransfer ? (
           <View style={styles.section}>
@@ -425,15 +401,23 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
             <View style={[styles.helper, { backgroundColor: colors.transferSoft }]}>
               <Icon name="information-circle" size={16} color={colors.transfer} />
               <AppText variant="caption" color={colors.transfer} style={styles.flex}>
-                {money(totalOut, { reveal: true })} will be deducted from {fromName}
-                {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0, { reveal: true })} + ${money(feeCentavos ?? 0, { reveal: true })} fee)` : ''}.
+                {money(totalOut)} will be deducted from {fromName}
+                {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0)} + ${money(feeCentavos ?? 0)} fee)` : ''}.
               </AppText>
             </View>
           </View>
         ) : null}
 
-        {/* Note */}
+        {/* Date & note */}
         <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <ListRow
+            icon="calendar-outline"
+            label="Date"
+            value={dateLabel(date)}
+            hint={isFutureDay(date) ? 'This date is in the future' : undefined}
+            onPress={openDate}
+          />
+          {sep}
           <ListRow
             icon="document-text-outline"
             label={noteTrimmed ? 'Note' : 'Add a note'}
@@ -455,10 +439,9 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
         ) : null}
         <Button
           label={isEdit ? 'Save changes' : `Save ${type}`}
-          icon="checkmark"
           size="lg"
           color={typeColor}
-          // Stays tappable when incomplete: the tap shows what's missing and opens it.
+          // Stays tappable when incomplete: the tap shows what's missing.
           style={valid ? undefined : styles.incomplete}
           onPress={save}
           accessibilityHint={valid ? undefined : errors.join('. ')}
@@ -494,28 +477,6 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
       </BottomSheet>
 
       {/* ── Sheets ── */}
-      <OptionSheet
-        visible={sheet === 'from'}
-        title={isTransfer ? 'From' : type === 'income' ? 'Received in' : 'Paid from'}
-        selected={accountId}
-        options={accountOptions(selectable)}
-        onSelect={(v) => {
-          changeFrom(v);
-          setSheet(null);
-        }}
-        onClose={() => setSheet(null)}
-      />
-      <OptionSheet
-        visible={sheet === 'to'}
-        title="To"
-        selected={toAccountId}
-        options={accountOptions(toOptions)}
-        onSelect={(v) => {
-          setToAccountId(v);
-          setSheet(null);
-        }}
-        onClose={() => setSheet(null)}
-      />
 
       <BottomSheet visible={sheet === 'category'} title="Category" onClose={() => setSheet(null)}>
         <ScrollView style={styles.categoryList}>
@@ -572,17 +533,24 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
 }
 
 const styles = StyleSheet.create({
-  pocketLeft: { width: 56, alignItems: 'flex-end' },
   flex: { flex: 1 },
   content: { paddingTop: spacing.sm, paddingHorizontal: spacing.xl, paddingBottom: spacing.xxxl, gap: spacing.xl },
   section: { gap: spacing.sm },
   inset: { marginLeft: spacing.xs },
   group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   sep: { height: StyleSheet.hairlineWidth, marginLeft: 56 },
-  swapLine: { height: 38, marginVertical: -19, zIndex: 1, alignItems: 'center', justifyContent: 'center' },
-  swapRule: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth },
-  swapBtn: { position: 'absolute', width: 38, height: 38, borderWidth: StyleSheet.hairlineWidth },
+  // AccountPicker brings its own side padding, so it runs edge to edge.
+  bleed: { marginHorizontal: -spacing.xl },
+  fieldLabel: { marginLeft: spacing.xs },
   helper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.md },
   categoryList: { maxHeight: 420 },
   incomplete: { opacity: 0.5 },
 });
+
+function FieldLabel({ text }: { text: string }) {
+  return (
+    <AppText variant="caption" tone="muted" weight="600" style={styles.fieldLabel}>
+      {text}
+    </AppText>
+  );
+}

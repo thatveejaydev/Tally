@@ -131,8 +131,8 @@ function PayForm({ sub, focusAmount }: { sub: Subscription; focusAmount?: boolea
             {status}
           </AppText>
           <AppText variant="caption" tone="subtle" align="center">
-            Usually {price(sub, sub.amount, { reveal: true })}
-            {foreign && estimate !== null ? ` (about ${money(estimate, { reveal: true })})` : ''} · {cycleLabel(sub.cycle, sub.interval)}
+            Usually {price(sub, sub.amount)}
+            {foreign && estimate !== null ? ` (about ${money(estimate)})` : ''} · {cycleLabel(sub.cycle, sub.interval)}
           </AppText>
         </View>
 
@@ -173,7 +173,7 @@ function PayForm({ sub, focusAmount }: { sub: Subscription; focusAmount?: boolea
           <View style={styles.padded}>
             <ToggleRow
               label="Use as the new price"
-              hint={`Future charges will be ${price(sub, priceCentavos ?? 0, { reveal: true })} instead of ${price(sub, sub.amount, { reveal: true })}`}
+              hint={`Future charges will be ${price(sub, priceCentavos ?? 0)} instead of ${price(sub, sub.amount)}`}
               value={updatePrice}
               onChange={setUpdatePrice}
             />

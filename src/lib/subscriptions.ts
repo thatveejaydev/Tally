@@ -360,6 +360,49 @@ export function monthForecast(
   };
 }
 
+export interface CardShortfall {
+  accountId: string;
+  /** Still due on this card this month (app currency; estimated for other currencies). */
+  due: number;
+  /** How much the balance is short of `due`. */
+  short: number;
+  /** Names of the subscriptions still due on it, soonest first. */
+  names: string[];
+}
+
+/**
+ * Cards whose balance won't cover the subscription charges still due this month.
+ * Charges with no known exchange rate are left out, as are cards in `ignore` (e.g. credit cards,
+ * where a charge adds to what's owed instead of needing money on the card). Biggest gap first.
+ */
+export function monthShortfalls(
+  subs: readonly Subscription[],
+  balances: Readonly<Record<string, number>>,
+  home: string,
+  fx?: FxSnapshot,
+  now: Date = new Date(),
+  ignore: ReadonlySet<string> = new Set(),
+): CardShortfall[] {
+  const end = addMonths(startOfMonth(now), 1).getTime();
+  const byCard = new Map<string, { due: number; items: { name: string; at: number }[] }>();
+  for (const s of subs) {
+    if (s.status !== 'active' || !s.accountId || ignore.has(s.accountId)) continue;
+    const count = unresolvedCountBefore(s, end);
+    const converted = toHome(s, s.amount, home, fx);
+    if (count === 0 || converted === null) continue;
+    const entry = byCard.get(s.accountId) ?? { due: 0, items: [] };
+    entry.due += converted * count;
+    entry.items.push({ name: s.name, at: nextChargeDate(s).getTime() });
+    byCard.set(s.accountId, entry);
+  }
+  const out: CardShortfall[] = [];
+  for (const [accountId, { due, items }] of byCard) {
+    const short = due - (balances[accountId] ?? 0);
+    if (short > 0) out.push({ accountId, due, short, names: items.sort((a, b) => a.at - b.at).map((i) => i.name) });
+  }
+  return out.sort((a, b) => b.short - a.short);
+}
+
 // ───────────────────────── Payment history ─────────────────────────
 
 export interface PaymentPoint {

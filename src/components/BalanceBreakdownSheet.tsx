@@ -52,10 +52,6 @@ export function BalanceBreakdownSheet({ visible, total, onClose }: Props) {
           value={money(split.saved)}
         />
       </View>
-
-      <AppText variant="caption" tone="subtle">
-        Pockets with &quot;Count as spendable&quot; turned off are set aside.
-      </AppText>
     </BottomSheet>
   );
 }

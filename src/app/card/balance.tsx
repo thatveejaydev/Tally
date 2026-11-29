@@ -96,8 +96,8 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
     const result = updateAccountBalance(account, actual, effectiveMode);
     haptic.success();
     const parts = [
-      result.interest > 0 ? `Interest ${money(result.interest, { reveal: true })}` : null,
-      result.adjustment !== 0 ? `Adjustment ${money(result.adjustment, { reveal: true, signed: true })}` : null,
+      result.interest > 0 ? `Interest ${money(result.interest)}` : null,
+      result.adjustment !== 0 ? `Adjustment ${money(result.adjustment, { signed: true })}` : null,
     ].filter(Boolean);
     useUIStore.getState().showToast({
       message: `${label(account)} updated${parts.length > 0 ? ` · ${parts.join(' · ')}` : ''}`,
@@ -109,17 +109,17 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
   let explain: string | null = null;
   if (actual !== null) {
     if (diff === 0) {
-      explain = estimates.length > 0 ? `Matches. The estimated interest (≈ ${money(estimatedTotal, { reveal: true })}) will be marked as exact.` : 'Matches. Nothing to record.';
+      explain = estimates.length > 0 ? `Matches. The estimated interest (≈ ${money(estimatedTotal)}) will be marked as exact.` : 'Matches. Nothing to record.';
     } else if (effectiveMode === 'interest') {
       if (estimates.length > 0) {
         const months = estimates.length === 1 ? monthLabel(estimates[0]!.interestMonth!) : `${estimates.length} months`;
-        explain = `Estimated interest for ${months} (≈ ${money(estimatedTotal, { reveal: true })}) becomes ${money(interestTotal, { reveal: true })}.`;
-        if (plan.adjustment !== 0) explain += ` The other ${money(plan.adjustment, { reveal: true, signed: true })} is recorded as an adjustment.`;
+        explain = `Estimated interest for ${months} (≈ ${money(estimatedTotal)}) becomes ${money(interestTotal)}.`;
+        if (plan.adjustment !== 0) explain += ` The other ${money(plan.adjustment, { signed: true })} is recorded as an adjustment.`;
       } else {
-        explain = `Records ${money(diff, { reveal: true })} as Interest income today.`;
+        explain = `Records ${money(diff)} as Interest income today.`;
       }
     } else {
-      explain = `Records ${money(diff, { reveal: true, signed: true })} as a balance adjustment (${diff > 0 ? 'income' : 'expense'}, category Others).`;
+      explain = `Records ${money(diff, { signed: true })} as a balance adjustment (${diff > 0 ? 'income' : 'expense'}, category Others).`;
     }
   }
 
@@ -131,7 +131,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
           <ListRow
             left={<AccountCard account={account} size="mini" width={48} showBalance={false} />}
             label={label(account)}
-            hint={`Tally shows ${money(tallyBalance, { reveal: true })}${estimates.length > 0 ? `, incl. ≈ ${money(estimatedTotal, { reveal: true })} estimated interest` : ''}`}
+            hint={`Tally shows ${money(tallyBalance)}${estimates.length > 0 ? `, incl. ≈ ${money(estimatedTotal)} estimated interest` : ''}`}
             onPress={accounts.length > 1 ? () => setPicking(true) : undefined}
           />
         </View>
@@ -153,7 +153,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
                 Difference
               </AppText>
               <AppText variant="heading" tabular color={diff > 0 ? colors.income : diff < 0 ? colors.expense : colors.text}>
-                {diff === 0 ? 'None' : money(diff, { reveal: true, signed: true })}
+                {diff === 0 ? 'None' : money(diff, { signed: true })}
               </AppText>
             </View>
             {diff !== 0 && canInterest ? (
@@ -194,7 +194,7 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
         options={accounts.map((a) => ({
           value: a.id,
           label: label(a),
-          description: [money(balances[a.id] ?? 0, { reveal: true }), a.interest ? `${a.interest.rate}% interest` : null].filter(Boolean).join(' · '),
+          description: [money(balances[a.id] ?? 0), a.interest ? `${a.interest.rate}% interest` : null].filter(Boolean).join(' · '),
           left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
         }))}
         onSelect={(v) => {

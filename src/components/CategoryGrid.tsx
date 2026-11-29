@@ -12,10 +12,12 @@ interface Props {
   selectedId: string | undefined;
   onSelect: (id: string) => void;
   onManage?: () => void;
+  /** Adds a "More" tile (e.g. opens the full grid when only the top categories are shown). */
+  onMore?: () => void;
 }
 
 /** Grid of category chips (icon + label). */
-export function CategoryGrid({ categories, selectedId, onSelect, onManage }: Props) {
+export function CategoryGrid({ categories, selectedId, onSelect, onManage, onMore }: Props) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const cols = width >= 600 ? 6 : 4;
@@ -57,6 +59,22 @@ export function CategoryGrid({ categories, selectedId, onSelect, onManage }: Pro
           </PressableScale>
         );
       })}
+      {onMore ? (
+        <PressableScale
+          onPress={onMore}
+          hapticFeedback="selection"
+          accessibilityRole="button"
+          accessibilityLabel="More categories"
+          style={[styles.item, { width: itemWidth, borderColor: colors.transparent }]}
+        >
+          <View style={[styles.more, { backgroundColor: colors.surfaceAlt }]}>
+            <Icon name="ellipsis-horizontal" size={22} color={colors.textMuted} />
+          </View>
+          <AppText variant="micro" align="center" tone="muted" maxFontSizeMultiplier={1.2}>
+            More
+          </AppText>
+        </PressableScale>
+      ) : null}
       {onManage ? (
         <PressableScale
           onPress={onManage}
@@ -88,6 +106,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     minHeight: 92,
   },
+  more: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   manage: {
     width: 44,
     height: 44,

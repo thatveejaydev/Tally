@@ -125,7 +125,7 @@ export const AccountCard = memo(function AccountCard({
   const isCash = look.provider.id === CASH_PROVIDER_ID;
   const mini = size === 'mini';
   const radius = cardCornerRadius(size, width);
-  const balanceText = money(value, { reveal: revealBalance, compact: mini });
+  const balanceText = money(value, { mask: !revealBalance, compact: mini });
   const brand = look.provider.id === CUSTOM_PROVIDER_ID ? '' : `${look.provider.displayName} `;
   const title = parent ? `${parent.name} ${account.name}` : account.name;
   const pocketChips =
@@ -135,11 +135,11 @@ export const AccountCard = memo(function AccountCard({
           ...pockets.map((p) => ({ label: p.name, value: balances[p.id] ?? 0 })),
         ]
       : [];
-  const chipText = pocketChips.slice(0, MAX_POCKET_CHIPS).map((c) => ({ label: c.label, value: money(c.value, { reveal: revealBalance, compact: true }) }));
+  const chipText = pocketChips.slice(0, MAX_POCKET_CHIPS).map((c) => ({ label: c.label, value: money(c.value, { mask: !revealBalance, compact: true }) }));
   const moreChips = pocketChips.length - chipText.length;
   const a11y = `${title}, ${brand}${KIND_LABELS[account.kind]}${
     showBalance ? `, ${pockets.length > 0 ? 'total ' : ''}balance ${balanceText}` : ''
-  }${pocketChips.map((c) => `, ${c.label} ${money(c.value, { reveal: revealBalance })}`).join('')}${account.archived ? ', archived' : ''}`;
+  }${pocketChips.map((c) => `, ${c.label} ${money(c.value, { mask: !revealBalance })}`).join('')}${account.archived ? ', archived' : ''}`;
 
   if (isCash && headerBalance && !mini) {
     // Only the wallet's top edge shows in a stack: put the name and balance right there.

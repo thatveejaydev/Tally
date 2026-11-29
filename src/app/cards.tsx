@@ -1,27 +1,26 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
-import { AccountCard, MINI_CARD_WIDTH } from '../../components/cards/AccountCard';
-import { CardDeck } from '../../components/cards/CardDeck';
-import { AppText } from '../../components/ui/AppText';
-import { Button } from '../../components/ui/Button';
-import { EmptyState } from '../../components/ui/EmptyState';
-import { Icon } from '../../components/ui/Icon';
-import { IconButton } from '../../components/ui/IconButton';
-import { PressableScale } from '../../components/ui/PressableScale';
-import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
-import { SortableList } from '../../components/ui/SortableList';
-import { FADE_IN } from '../../constants/motion';
-import { radius, spacing } from '../../constants/theme';
-import { useSortedAccounts } from '../../hooks/useBalances';
-import { useTheme } from '../../hooks/useTheme';
-import { haptic } from '../../lib/haptics';
-import { useAccountsStore } from '../../store/accountsStore';
-import type { Account } from '../../types/models';
-
-/** How far the tab bar's raised "+" button reaches up into the screen. */
-const TAB_BUTTON_OVERLAP = 40;
+import { AccountCard, MINI_CARD_WIDTH } from '../components/cards/AccountCard';
+import { CardDeck } from '../components/cards/CardDeck';
+import { AppText } from '../components/ui/AppText';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/ui/Icon';
+import { IconButton } from '../components/ui/IconButton';
+import { PressableScale } from '../components/ui/PressableScale';
+import { ModalHeader } from '../components/ui/ModalHeader';
+import { Screen } from '../components/ui/Screen';
+import { SortableList } from '../components/ui/SortableList';
+import { FADE_IN } from '../constants/motion';
+import { radius, spacing } from '../constants/theme';
+import { useSortedAccounts } from '../hooks/useBalances';
+import { useTheme } from '../hooks/useTheme';
+import { haptic } from '../lib/haptics';
+import { useAccountsStore } from '../store/accountsStore';
+import type { Account } from '../types/models';
 
 function openCardScreen(a: Account) {
   router.push({ pathname: '/card/[id]', params: { id: a.id } });
@@ -30,6 +29,8 @@ function openCardScreen(a: Account) {
 export default function CardsScreen() {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const bottom = insets.bottom + spacing.xxl;
   const { cards: active, archivedCards: archived } = useSortedAccounts();
   const [reorder, setReorder] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -44,15 +45,16 @@ export default function CardsScreen() {
 
   if (reorder) {
     return (
-      <Screen>
-        <ScreenTitle
+      <Screen topInset={false}>
+        <ModalHeader
           title="Reorder"
+          leading="back"
           right={
             <IconButton icon="checkmark" onPress={() => setReorder(false)} accessibilityLabel="Done reordering" background={colors.accent} color={colors.accentContrast} />
           }
         />
         {/* Scrolling pauses while a row is dragged so the two gestures don't fight. */}
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]} scrollEnabled={!dragging}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottom }]} scrollEnabled={!dragging}>
           <AppText variant="caption" tone="subtle" style={styles.hint}>
             Drag the handle to set the order of your cards.
           </AppText>
@@ -82,23 +84,21 @@ export default function CardsScreen() {
   }
 
   return (
-    <Screen>
-      <ScreenTitle
-        title="Cards"
+    <Screen topInset={false}>
+      <ModalHeader
+        title="Manage cards"
+        leading="back"
         right={
-          <>
-            {active.length > 1 ? (
-              <IconButton icon="swap-vertical" onPress={() => setReorder(true)} accessibilityLabel="Reorder cards" />
-            ) : null}
-            <IconButton icon="add" onPress={addCard} pressOnTouch accessibilityLabel="Add card" background={colors.accentSoft} color={colors.accent} />
-          </>
+          active.length > 1 ? (
+            <IconButton icon="swap-vertical" onPress={() => setReorder(true)} accessibilityLabel="Reorder cards" />
+          ) : undefined
         }
       />
 
       <ScrollView
         onLayout={(e: LayoutChangeEvent) => setViewport(e.nativeEvent.layout.height)}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]}
+        contentContainerStyle={[styles.content, { paddingBottom: bottom }]}
       >
         {active.length === 0 && archived.length === 0 ? (
           <EmptyState
@@ -115,7 +115,7 @@ export default function CardsScreen() {
             <CardDeck
               accounts={active}
               width={cardWidth}
-              fitHeight={viewport - deckY - TAB_BUTTON_OVERLAP - spacing.lg}
+              fitHeight={viewport - deckY - bottom}
               onPressCard={openCardScreen}
               onLongPressCard={
                 active.length > 1

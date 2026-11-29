@@ -128,7 +128,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   const perMonth = amountCentavos ? monthlyCost({ amount: amountCentavos, cycle, interval }) : 0;
   const showPerMonth = amountCentavos !== null && amountCentavos > 0 && !(cycle === 'monthly' && interval === 1);
   const priceHelper = [
-    showPerMonth ? `About ${money(perMonth, { reveal: true, currency })} a month` : null,
+    showPerMonth ? `About ${money(perMonth, { currency })} a month` : null,
     foreign ? `You'll enter the ${currencySymbol(home)} amount your card was charged when you confirm each payment` : null,
   ]
     .filter(Boolean)
@@ -181,7 +181,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
     router.back();
 
     const toast = useUIStore.getState().showToast;
-    const added = recorded !== null ? `Subscription added · ${money(recorded, { reveal: true })} expense recorded` : 'Subscription added';
+    const added = recorded !== null ? `Subscription added · ${money(recorded)} expense recorded` : 'Subscription added';
     if (remindersEnabled && (await ensureReminderPermission()) === 'denied') {
       toast({
         message: 'Saved. Turn on notifications to get reminders.',
@@ -217,7 +217,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   const dateLabel = isTrial ? 'Trial ends' : 'Next charge';
   const summary =
     amountCentavos !== null && amountCentavos > 0
-      ? `${money(amountCentavos, { reveal: true, currency })} ${cycleLabel(cycle, interval).toLowerCase()} · ${dateLabel} ${format(nextDate, 'MMM d')}`
+      ? `${money(amountCentavos, { currency })} ${cycleLabel(cycle, interval).toLowerCase()} · ${dateLabel} ${format(nextDate, 'MMM d')}`
       : null;
   const detailsHint = isEdit ? 'Account email, note' : 'Account email, past payment, note';
   const detailsFilled = [

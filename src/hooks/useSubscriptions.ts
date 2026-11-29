@@ -84,7 +84,7 @@ export function useSubscriptionMoney() {
   const money = useMoney();
   const home = useSettingsStore((s) => s.currency);
   return useCallback(
-    (sub: Subscription, amount: number = sub.amount, opts: { reveal?: boolean } = {}) =>
+    (sub: Subscription, amount: number = sub.amount, opts: { mask?: boolean } = {}) =>
       money(amount, { ...opts, currency: subscriptionCurrency(sub, home) }),
     [money, home],
   );

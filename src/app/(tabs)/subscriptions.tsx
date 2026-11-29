@@ -9,19 +9,14 @@ import { AppText } from '../../components/ui/AppText';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Icon } from '../../components/ui/Icon';
 import { IconButton } from '../../components/ui/IconButton';
-import { OptionSheet } from '../../components/ui/OptionSheet';
-import { PressableScale } from '../../components/ui/PressableScale';
 import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
 import { FADE_IN } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
-import { useDueCharges, useFx, useSortedSubscriptions, useToday, useUpcomingCharges } from '../../hooks/useSubscriptions';
+import { useDueCharges, useFx, useSortedSubscriptions, useToday } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
-import { SUBSCRIPTION_SORTS, sortSubscriptions, type SubscriptionSort } from '../../lib/subscriptions';
+import { sortSubscriptions } from '../../lib/subscriptions';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { Subscription } from '../../types/models';
-
-/** Charges this many days away (or fewer) are listed under "Upcoming". */
-const UPCOMING_DAYS = 3;
 
 function openSubscription(sub: Subscription) {
   router.push({ pathname: '/subscription/[id]', params: { id: sub.id } });
@@ -37,21 +32,17 @@ export default function SubscriptionsScreen() {
   const [showInactive, setShowInactive] = useState(false);
   const inactive = [...paused, ...cancelled];
   const home = useSettingsStore((s) => s.currency);
-  const [sort, setSort] = useState<SubscriptionSort>('due');
-  const [sortSheet, setSortSheet] = useState(false);
   const fx = useFx();
-  const upcoming = useUpcomingCharges(UPCOMING_DAYS);
-  const upcomingSubs = useMemo(() => upcoming.map((u) => u.subscription), [upcoming]);
-  // Upcoming and due ones have their own sections; Active lists the rest.
+  // Charges waiting under "To confirm" are listed there; Active lists the rest, next charge first.
   const sortedActive = useMemo(() => {
-    const shown = new Set([...upcomingSubs, ...due.map((d) => d.subscription)].map((s) => s.id));
+    const shown = new Set(due.map((d) => d.subscription.id));
     return sortSubscriptions(
       active.filter((s) => !shown.has(s.id)),
-      sort,
+      'due',
       home,
       fx,
     );
-  }, [active, upcomingSubs, due, sort, home, fx]);
+  }, [active, due, home, fx]);
 
   return (
     <Screen>
@@ -73,7 +64,7 @@ export default function SubscriptionsScreen() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]} showsVerticalScrollIndicator={false}>
-          {/* This month (paid + still due) or all-time total paid */}
+          {/* Still due this month, yearly cost, and a warning when a card is short */}
           <MonthForecastCard />
 
           {/* Waiting for confirmation */}
@@ -93,39 +84,12 @@ export default function SubscriptionsScreen() {
             </View>
           ) : null}
 
-          {/* Upcoming: due within the next few days */}
-          {upcomingSubs.length > 0 ? (
-            <View style={styles.section}>
-              <SectionTitle title="Upcoming" />
-              <AppText variant="caption" tone="subtle" style={styles.sectionHint}>
-                Due in the next {UPCOMING_DAYS} days.
-              </AppText>
-              <Group items={upcomingSubs} now={today} />
-            </View>
-          ) : null}
 
           {/* Active */}
           {sortedActive.length > 0 ? (
             <View style={styles.section}>
-              <View style={styles.activeHeader}>
-                <SectionTitle title="Active" />
-                {sortedActive.length > 1 ? (
-                  <PressableScale
-                    onPress={() => setSortSheet(true)}
-                    hapticFeedback="selection"
-                    accessibilityRole="button"
-                    accessibilityLabel={`Sort: ${SUBSCRIPTION_SORTS.find((o) => o.value === sort)?.label}`}
-                    accessibilityHint="Changes the order of the list"
-                    style={[styles.sortButton, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}
-                  >
-                    <Icon name="swap-vertical" size={15} color={colors.textMuted} />
-                    <AppText variant="caption" weight="600">
-                      {SORT_SHORT[sort]}
-                    </AppText>
-                  </PressableScale>
-                ) : null}
-              </View>
-              <Group items={sortedActive} now={today} />
+              <SectionTitle title="Active" />
+              <Group items={sortedActive} now={today} countdown />
             </View>
           ) : null}
 
@@ -150,35 +114,18 @@ export default function SubscriptionsScreen() {
         </ScrollView>
       )}
 
-      <OptionSheet
-        visible={sortSheet}
-        title="Sort subscriptions"
-        selected={sort}
-        options={SUBSCRIPTION_SORTS.map((o) => ({ value: o.value, label: o.label }))}
-        onSelect={(v) => {
-          setSort(v);
-          setSortSheet(false);
-        }}
-        onClose={() => setSortSheet(false)}
-      />
     </Screen>
   );
 }
 
-const SORT_SHORT: Record<SubscriptionSort, string> = {
-  due: 'Due soonest',
-  priceAsc: 'Price ↑',
-  priceDesc: 'Price ↓',
-};
-
-function Group({ items, now }: { items: Subscription[]; now: Date }) {
+function Group({ items, now, countdown }: { items: Subscription[]; now: Date; countdown?: boolean }) {
   const { colors } = useTheme();
   return (
     <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       {items.map((s, i) => (
         <Fragment key={s.id}>
           {i > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
-          <SubscriptionRow sub={s} onPress={openSubscription} now={now} />
+          <SubscriptionRow sub={s} onPress={openSubscription} now={now} countdown={countdown} />
         </Fragment>
       ))}
     </View>
@@ -209,16 +156,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: spacing.xl },
   section: { marginTop: spacing.xxl, gap: spacing.sm },
   sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  activeHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sortButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: 36,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
   sectionHint: { marginTop: -spacing.xs, marginLeft: spacing.xxs },
   count: { minWidth: 24, paddingHorizontal: 7, paddingVertical: 1, borderRadius: radius.pill, alignItems: 'center' },
   dueList: { gap: spacing.sm },

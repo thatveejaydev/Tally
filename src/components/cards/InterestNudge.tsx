@@ -71,7 +71,7 @@ export function InterestNudge() {
           key={account.id}
           onPress={() => router.push({ pathname: '/card/balance', params: { id: account.id } })}
           accessibilityRole="button"
-          accessibilityLabel={`${label(account)}${estimate > 0 ? `, estimated interest ${money(estimate, { reveal: true })}` : ''}, update balance`}
+          accessibilityLabel={`${label(account)}${estimate > 0 ? `, estimated interest ${money(estimate)}` : ''}, update balance`}
           style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
         >
           <AccountCard account={account} size="mini" width={44} showBalance={false} />

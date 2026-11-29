@@ -1,28 +1,29 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
-import { differenceInCalendarMonths, format, parseISO } from 'date-fns';
+import { format } from 'date-fns';
 import { enterUp } from '../../constants/motion';
 import { radius, spacing } from '../../constants/theme';
+import { useAccountLabeler, useBalances } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useFx, useToday } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
 import { currencySymbol } from '../../lib/money';
-import { isForeign, monthForecast, resolveRate, subscriptionCurrency } from '../../lib/subscriptions';
+import { isForeign, monthForecast, monthShortfalls, resolveRate, subscriptionCurrency, totalMonthlyCost } from '../../lib/subscriptions';
+import { useAccountsStore } from '../../store/accountsStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
-import { SegmentedControl } from '../ui/SegmentedControl';
+import { Icon } from '../ui/Icon';
+import { PressableScale } from '../ui/PressableScale';
 import { RateSheet } from './RateSheet';
 
-type View_ = 'month' | 'all';
-
 /**
- * Subscriptions summary with a small "Month / All time" switch.
- * Month: confirmed payments (exact) + charges still to come (estimated for other currencies).
- * All time: every confirmed subscription payment, in what the cards were charged.
+ * Subscriptions summary: what's still due this month (estimated for other currencies), the
+ * yearly cost, and a warning only when a card's balance won't cover its charges.
  */
 export function MonthForecastCard() {
   const { colors } = useTheme();
@@ -32,161 +33,113 @@ export function MonthForecastCard() {
   const home = useSettingsStore((s) => s.currency);
   const subs = useSubscriptionsStore((s) => s.subscriptions);
   const transactions = useTransactionsStore((s) => s.transactions);
+  const accounts = useAccountsStore((s) => s.accounts);
+  const balances = useBalances();
+  const label = useAccountLabeler();
   const [editing, setEditing] = useState<string | null>(null);
-  // Remembered between visits.
-  const view: View_ = useSettingsStore((s) => (s.showSubscriptionTotalPaid ? 'all' : 'month'));
-  const setView = (v: View_) => useSettingsStore.getState().update({ showSubscriptionTotalPaid: v === 'all' });
 
   const f = useMemo(() => monthForecast(subs, transactions, home, fx, today), [subs, transactions, home, fx, today]);
+  const yearly = useMemo(() => totalMonthlyCost(subs, home, fx), [subs, home, fx]);
+  // Credit cards are skipped: a charge adds to what's owed rather than needing money on the card.
+  const shortfalls = useMemo(() => {
+    const credit = new Set(accounts.filter((a) => a.kind === 'credit').map((a) => a.id));
+    return monthShortfalls(subs, balances, home, fx, today, credit);
+  }, [subs, balances, home, fx, today, accounts]);
 
-  /** Foreign currencies used by active subscriptions (to prompt for a missing rate; rates are edited in Settings). */
-  const rates = useMemo(() => {
-    const seen = new Map<string, ReturnType<typeof resolveRate>>();
+  /** Foreign currencies used by active subscriptions with no rate (rates are edited in Settings). */
+  const missing = useMemo(() => {
+    const seen = new Set<string>();
     for (const s of subs) {
       if (s.status !== 'active' || !isForeign(s, home)) continue;
       const cur = subscriptionCurrency(s, home);
-      if (seen.has(cur)) continue;
-      seen.set(cur, resolveRate({ currency: cur, accountId: '', homeRate: s.homeRate }, home, fx));
+      if (resolveRate({ currency: cur, accountId: '', homeRate: s.homeRate }, home, fx) === null) seen.add(cur);
     }
-    return [...seen].map(([currency, rate]) => ({ currency, rate }));
+    return [...seen];
   }, [subs, home, fx]);
 
   const unconverted = f.due.unconverted.map((u) => money(u.amount, { currency: u.currency })).join(' + ');
-  const onlyUnconverted = f.total === 0 && unconverted !== '';
-  const headline = onlyUnconverted ? unconverted : `${f.estimated ? '≈ ' : ''}${money(f.total)}`;
-  const paidShare = f.total > 0 ? f.paid.total / f.total : 0;
-  const missing = rates.filter((r) => r.rate === null);
   const dueValue =
     f.due.total === 0 && unconverted
       ? unconverted
       : `${f.due.estimated ? '≈ ' : ''}${money(f.due.total)}${f.due.total > 0 && unconverted ? ` + ${unconverted}` : ''}`;
+  const detail = [
+    f.due.count > 0 ? `${f.due.count} charge${f.due.count === 1 ? '' : 's'}` : 'Nothing left to pay',
+    f.paid.total > 0 ? `${money(f.paid.total)} already paid` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  // Yearly plans are spread over 12 months and foreign prices are converted, so it's always "≈".
+  const yearlyUnconverted = yearly.unconverted.map((u) => money(u.amount * 12, { currency: u.currency })).join(' + ');
+  const yearlyParts = [yearly.total > 0 ? money(yearly.total * 12) : null, yearlyUnconverted || null].filter(Boolean);
+  const yearlyValue = `≈ ${yearlyParts.join(' + ')}`;
+  const month = format(today, 'MMMM');
 
   return (
     <Animated.View entering={enterUp()} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <View style={styles.head}>
-        <AppText variant="bodyStrong" accessibilityRole="header">
-          {view === 'month' ? format(today, 'MMMM') : 'Total paid'}
+      <View accessible accessibilityLabel={`Still due in ${month}, ${dueValue.replace('≈ ', 'about ')}. ${detail}`}>
+        <AppText variant="caption" tone="muted">
+          Still due in {month}
         </AppText>
-        <SegmentedControl<View_>
-          size="sm"
-          accessibilityLabel="Summary period"
-          value={view}
-          onChange={setView}
-          segments={[
-            { value: 'month', label: 'Month' },
-            { value: 'all', label: 'All time' },
-          ]}
-          style={styles.switch}
-        />
+        <AppText variant="title" tabular numberOfLines={1} adjustsFontSizeToFit>
+          {dueValue}
+        </AppText>
+        <AppText variant="caption" tone="muted" tabular>
+          {detail}
+        </AppText>
       </View>
 
-      {view === 'all' ? (
-        <AllTime today={today} />
-      ) : (
-        <>
-          <View accessible accessibilityLabel={`This month ${f.estimated ? 'about ' : ''}${headline.replace('≈ ', '')}${!onlyUnconverted && unconverted ? `, plus ${unconverted}` : ''}`}>
-            <AppText variant="title" tabular numberOfLines={1} adjustsFontSizeToFit>
-              {headline}
+      {shortfalls.map((s) => {
+        const account = accounts.find((a) => a.id === s.accountId);
+        const what = s.names.length === 1 ? s.names[0] : `${s.names.length} charges`;
+        return (
+          <PressableScale
+            key={s.accountId}
+            onPress={() => router.push({ pathname: '/card/[id]', params: { id: s.accountId } })}
+            scaleTo={0.98}
+            hapticFeedback="selection"
+            accessibilityRole="button"
+            accessibilityHint="Opens the card"
+            style={[styles.warn, { backgroundColor: colors.warningSoft }]}
+          >
+            <Icon name="warning" size={16} color={colors.warning} />
+            <AppText variant="caption" tone="warning" weight="600" style={styles.flex}>
+              {`${label(account, 'A card')} is ${money(s.short)} short for ${what}`}
             </AppText>
-            {!onlyUnconverted && unconverted ? (
-              <AppText variant="caption" tone="muted" tabular>
-                + {unconverted}
-              </AppText>
-            ) : null}
-          </View>
+            <Icon name="chevron-forward" size={14} color={colors.warning} />
+          </PressableScale>
+        );
+      })}
 
-          <View style={[styles.bar, { backgroundColor: colors.surfaceAlt }]} accessibilityElementsHidden importantForAccessibility="no">
-            <View style={{ width: `${Math.round(paidShare * 100)}%`, backgroundColor: colors.income }} />
-          </View>
+      {missing.length > 0 ? (
+        <View style={[styles.prompt, { backgroundColor: colors.surfaceAlt }]}>
+          <AppText variant="caption" tone="muted" style={styles.flex}>
+            Set a {missing.join('/')} rate to see this in {currencySymbol(home)}
+          </AppText>
+          <Button label="Set rate" size="sm" onPress={() => setEditing(missing[0]!)} />
+        </View>
+      ) : null}
 
-          <View style={[styles.split, { borderTopColor: colors.separator }]}>
-            <Stat label="Paid" value={money(f.paid.total)} a11y={`Paid, ${f.paid.count} ${f.paid.count === 1 ? 'charge' : 'charges'}, ${money(f.paid.total)}`} />
-            <View style={[styles.divider, { backgroundColor: colors.separator }]} />
-            <Stat label="Still due" value={dueValue} a11y={`Still due, ${f.due.count} ${f.due.count === 1 ? 'charge' : 'charges'}, ${dueValue}`} />
-          </View>
-
-          {missing.length > 0 ? (
-            <View style={[styles.prompt, { backgroundColor: colors.surfaceAlt }]}>
-              <AppText variant="caption" tone="muted" style={styles.flex}>
-                Set a {missing.map((m) => m.currency).join('/')} rate to see this in {currencySymbol(home)}
-              </AppText>
-              <Button label="Set rate" size="sm" onPress={() => setEditing(missing[0]!.currency)} />
-            </View>
-          ) : null}
-
-          {f.estimated ? (
-            <AppText variant="caption" tone="subtle">
-              ≈ estimated from exchange rates, plus what your card usually adds. Payments you confirm are exact.
-            </AppText>
-          ) : null}
-
-        </>
-      )}
+      {yearlyParts.length > 0 ? (
+        <View style={[styles.year, { borderTopColor: colors.separator }]} accessible accessibilityLabel={`Per year, about ${yearlyParts.join(' plus ')}`}>
+          <AppText variant="caption" tone="muted" style={styles.flex}>
+            Per year
+          </AppText>
+          <AppText variant="bodyStrong" tabular numberOfLines={1}>
+            {yearlyValue}
+          </AppText>
+        </View>
+      ) : null}
 
       <RateSheet currency={editing} onClose={() => setEditing(null)} />
     </Animated.View>
   );
 }
 
-/** All confirmed subscription payments: total, count and monthly average since the first one. */
-function AllTime({ today }: { today: Date }) {
-  const { colors } = useTheme();
-  const money = useMoney();
-  const transactions = useTransactionsStore((s) => s.transactions);
-  const paid = useMemo(() => {
-    let total = 0;
-    let count = 0;
-    let first: string | null = null;
-    for (const t of transactions) {
-      if (t.type !== 'expense' || t.subscriptionId === undefined) continue;
-      total += t.amount;
-      count += 1;
-      if (first === null || t.date < first) first = t.date;
-    }
-    return { total, count, first: first ? parseISO(first) : null };
-  }, [transactions]);
-  const months = paid.first ? Math.max(1, differenceInCalendarMonths(today, paid.first) + 1) : 0;
-
-  return (
-    <>
-      <View accessible accessibilityLabel={`Total paid, all time, ${money(paid.total)}`}>
-        <AppText variant="title" tabular numberOfLines={1} adjustsFontSizeToFit>
-          {money(paid.total)}
-        </AppText>
-        <AppText variant="caption" tone="subtle">
-          {paid.first ? `Since ${format(paid.first, 'MMM yyyy')}` : 'Adds up as you confirm payments'}
-        </AppText>
-      </View>
-      <View style={[styles.split, { borderTopColor: colors.separator }]}>
-        <Stat label="Payments" value={`${paid.count}`} a11y={`${paid.count} payments`} />
-        <View style={[styles.divider, { backgroundColor: colors.separator }]} />
-        <Stat label="Avg / month" value={months > 0 ? money(Math.round(paid.total / months)) : '—'} a11y={`Average per month, ${months > 0 ? money(Math.round(paid.total / months)) : 'none yet'}`} />
-      </View>
-    </>
-  );
-}
-
-function Stat({ label, value, a11y }: { label: string; value: string; a11y: string }) {
-  return (
-    <View style={styles.stat} accessible accessibilityLabel={a11y}>
-      <AppText variant="caption" tone="muted">
-        {label}
-      </AppText>
-      <AppText variant="subheading" weight="800" tabular numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </AppText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  card: { padding: spacing.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, gap: spacing.sm },
-  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
-  switch: { width: 150 },
-  bar: { height: 8, borderRadius: 4, overflow: 'hidden', flexDirection: 'row', marginTop: spacing.xs },
-  split: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.md, marginTop: spacing.xs },
-  stat: { flex: 1, gap: 2 },
-  divider: { width: StyleSheet.hairlineWidth, marginRight: spacing.lg },
+  card: { padding: spacing.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, gap: spacing.md },
+  warn: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.md },
   prompt: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, paddingLeft: spacing.md, borderRadius: radius.md },
+  year: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.md },
 });

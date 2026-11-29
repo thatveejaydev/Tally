@@ -17,6 +17,7 @@ import {
   remindedCharges,
   impliedMarkup,
   monthForecast,
+  monthShortfalls,
   nextChargeDate,
   paymentHistory,
   plannedReminders,
@@ -367,6 +368,18 @@ test('this month: paid is exact, still due is estimated, unknown rates stay sepa
   assert.equal(f.total, 59000 + f.due.total);
   // All in the app currency: nothing is estimated.
   assert.equal(monthForecast([phone], [], 'PHP', fx(), today).estimated, false);
+});
+
+test('shortfalls: cards that cannot cover the charges still due this month', () => {
+  const today = day(2026, 12, 10);
+  const a = sub({ id: 'a', name: 'ChatGPT', accountId: 'gcash', currency: 'USD', amount: 2000, anchorDate: day(2026, 12, 17).toISOString() });
+  const b = sub({ id: 'b', name: 'Phone', accountId: 'gcash', amount: 50000, anchorDate: day(2026, 12, 12).toISOString() });
+  const c = sub({ id: 'c', name: 'Netflix', accountId: 'bank', amount: 54900, anchorDate: day(2026, 12, 20).toISOString() });
+  const d = sub({ id: 'd', name: 'Card', accountId: 'credit', amount: 99900, anchorDate: day(2026, 12, 20).toISOString() });
+  const later = sub({ id: 'e', name: 'Later', accountId: 'bank', amount: 999900, anchorDate: day(2027, 1, 2).toISOString() });
+  const balances = { gcash: 100000, bank: 900000, credit: -5000 };
+  const out = monthShortfalls([a, b, c, d, later], balances, 'PHP', fx(), today, new Set(['credit']));
+  assert.deepEqual(out, [{ accountId: 'gcash', due: 116000 + 50000, short: 66000, names: ['Phone', 'ChatGPT'] }]);
 });
 
 test('payment history: trend, and price change vs. exchange rate', () => {

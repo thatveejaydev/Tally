@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { differenceInCalendarDays } from 'date-fns';
 import { HIT_TARGET, radius, spacing } from '../../constants/theme';
 import { useAccountLabeler } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
@@ -12,12 +13,27 @@ import type { Subscription } from '../../types/models';
 import { AppText } from '../ui/AppText';
 import { SubscriptionAvatar } from './SubscriptionAvatar';
 
+/** Next charges this many days away (or fewer) are highlighted. */
+const SOON_DAYS = 3;
+
 interface Props {
   sub: Subscription;
   onPress: (sub: Subscription) => void;
   now?: Date;
   /** Show the billing cycle instead of the card name (when the card is already obvious from context). */
   hideAccount?: boolean;
+  /** Leave out the "≈ ₱…" home-currency estimate for foreign prices. */
+  hideEstimate?: boolean;
+  /** Show only a countdown to the next charge ("in 19 days") instead of the price and date. */
+  countdown?: boolean;
+}
+
+/** "Today", "Tomorrow", "in 19 days" (falls back to relativeDay for past dates). */
+function countdownLabel(next: Date, today: Date): string {
+  const d = differenceInCalendarDays(next, today);
+  if (d === 0) return 'Today';
+  if (d === 1) return 'Tomorrow';
+  return d > 1 ? `in ${d} days` : relativeDay(next, today);
 }
 
 export function StatusBadge({ label, tone }: { label: string; tone: 'warning' | 'muted' | 'transfer' }) {
@@ -33,19 +49,22 @@ export function StatusBadge({ label, tone }: { label: string; tone: 'warning' | 
   );
 }
 
-export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now, hideAccount }: Props) {
+export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now, hideAccount, hideEstimate, countdown }: Props) {
   const { colors } = useTheme();
   const price = useSubscriptionMoney();
   const money = useMoney();
   const estimateOf = useHomeEstimate();
   const foreign = useSettingsStore((s) => (sub.currency ?? s.currency) !== s.currency);
-  const estimate = foreign && sub.status === 'active' ? estimateOf(sub) : null;
+  const estimate = foreign && !hideEstimate && sub.status === 'active' ? estimateOf(sub) : null;
   const account = useAccountsStore((s) => s.accounts.find((a) => a.id === sub.accountId));
   const accountLabel = useAccountLabeler();
   const today = now ?? new Date();
   const inactive = sub.status !== 'active';
   const trial = !inactive && isInTrial(sub, today);
-  const when = sub.status === 'active' ? relativeDay(nextChargeDate(sub), today) : sub.status === 'paused' ? 'Paused' : 'Cancelled';
+  const next = sub.status === 'active' ? nextChargeDate(sub) : null;
+  const when = next ? relativeDay(next, today) : sub.status === 'paused' ? 'Paused' : 'Cancelled';
+  // Charges in the next few days stand out (this replaced the separate "Upcoming" section).
+  const soon = next !== null && differenceInCalendarDays(next, today) <= SOON_DAYS;
 
   return (
     <Pressable
@@ -74,18 +93,26 @@ export const SubscriptionRow = memo(function SubscriptionRow({ sub, onPress, now
           {hideAccount ? cycleLabel(sub.cycle, sub.interval) : accountLabel(account, 'No card')}
         </AppText>
       </View>
-      <View style={styles.right}>
-        <AppText variant="bodyStrong" tabular numberOfLines={1} color={inactive ? colors.textMuted : colors.text}>
-          {price(sub)}
-          <AppText variant="caption" tone="subtle">
-            {cycleSuffix(sub.cycle, sub.interval)}
+      {countdown && next ? (
+        <AppText variant="caption" tone={soon ? 'accent' : 'subtle'} weight={soon ? '700' : '600'} numberOfLines={1}>
+          {countdownLabel(next, today)}
+        </AppText>
+      ) : (
+        <View style={styles.right}>
+          <AppText variant="bodyStrong" tabular numberOfLines={1} color={inactive ? colors.textMuted : colors.text}>
+            {price(sub)}
+            <AppText variant="caption" tone="subtle">
+              {cycleSuffix(sub.cycle, sub.interval)}
+            </AppText>
           </AppText>
-        </AppText>
-        <AppText variant="caption" tone="subtle" numberOfLines={1}>
-          {estimate !== null ? `≈ ${money(estimate)} · ` : ''}
-          {when}
-        </AppText>
-      </View>
+          <AppText variant="caption" tone="subtle" numberOfLines={1}>
+            {estimate !== null ? `≈ ${money(estimate)} · ` : ''}
+            <AppText variant="caption" tone={soon ? 'accent' : 'subtle'} weight={soon ? '700' : undefined}>
+              {when}
+            </AppText>
+          </AppText>
+        </View>
+      )}
     </Pressable>
   );
 });

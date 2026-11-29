@@ -5,6 +5,7 @@ import { radius, spacing } from '../constants/theme';
 import { useMoney } from '../hooks/useMoney';
 import { useAccountLabeler, useBalances } from '../hooks/useBalances';
 import { useTheme } from '../hooks/useTheme';
+import { isSpendable } from '../lib/pockets';
 import type { Account } from '../types/models';
 import { AccountCard, cardCornerRadius, MINI_CARD_WIDTH } from './cards/AccountCard';
 import { AppText } from './ui/AppText';
@@ -80,7 +81,7 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
             hapticFeedback="selection"
             accessibilityRole="radio"
             accessibilityState={{ selected }}
-            accessibilityLabel={`${nameOf(a)}, ${money(balances[a.id] ?? 0)}`}
+            accessibilityLabel={`${nameOf(a)}, ${money(balances[a.id] ?? 0)}${isSpendable(a) ? '' : ', set aside'}`}
             style={styles.item}
           >
             <View style={[styles.ring, { borderColor: selected ? ring : colors.transparent }]}>
@@ -92,15 +93,19 @@ export function AccountPicker({ accounts, selectedId, onSelect, color, label }: 
                 </View>
               ) : null}
             </View>
-            <AppText
-              variant="caption"
-              weight={selected ? '700' : '500'}
-              color={selected ? colors.text : colors.textMuted}
-              numberOfLines={1}
-              style={{ width: MINI_CARD_WIDTH, paddingHorizontal: 4 }}
-            >
-              {nameOf(a)}
-            </AppText>
+            <View style={styles.nameRow}>
+              {/* Set-aside pockets (savings) get a small dot. */}
+              {isSpendable(a) ? null : <View style={[styles.setAside, { backgroundColor: colors.income }]} />}
+              <AppText
+                variant="caption"
+                weight={selected ? '700' : '500'}
+                color={selected ? colors.text : colors.textMuted}
+                numberOfLines={1}
+                style={styles.flex}
+              >
+                {nameOf(a)}
+              </AppText>
+            </View>
           </PressableScale>
         );
       })}
@@ -134,4 +139,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   flex: { flex: 1 },
+  nameRow: { width: MINI_CARD_WIDTH, paddingHorizontal: 4, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  setAside: { width: 6, height: 6, borderRadius: 3 },
 });

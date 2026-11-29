@@ -7,7 +7,6 @@ import { GroupedTransactions } from '../../components/transactions/GroupedTransa
 import { AppText } from '../../components/ui/AppText';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Icon, type IconName } from '../../components/ui/Icon';
-import { IconButton } from '../../components/ui/IconButton';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { Screen, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
 import { radius, spacing } from '../../constants/theme';
@@ -76,12 +75,12 @@ export default function OverviewScreen() {
                 hapticFeedback="selection"
                 scaleTo={0.98}
                 accessibilityRole="button"
-                accessibilityLabel={`Total balance ${money(total)}`}
+                accessibilityLabel={`Total balance ${money(total, { mask: true })}`}
                 accessibilityHint="Shows spendable and set-aside money"
                 style={styles.totalRow}
               >
                 <AppText variant="hero" tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={styles.shrink}>
-                  {money(total)}
+                  {money(total, { mask: true })}
                 </AppText>
                 <View style={[styles.totalChevron, { backgroundColor: colors.surface }]}>
                   <Icon name="chevron-forward" size={16} color={colors.textMuted} />
@@ -91,52 +90,66 @@ export default function OverviewScreen() {
           </View>
           <View style={styles.headerActions}>
             <RemindersButton />
-            <IconButton icon="settings-outline" onPress={() => router.push('/settings')} accessibilityLabel="Settings" />
           </View>
         </View>
 
         <BalanceBreakdownSheet visible={breakdown} total={total} onClose={() => setBreakdown(false)} />
 
-        {/* Card stack */}
-        <View style={styles.stack}>
-          {active.length === 0 ? (
-            <View style={[styles.emptyCard, { width: cardWidth, borderColor: colors.border, backgroundColor: colors.surface }]}>
-              <EmptyState
-                compact
-                icon="card"
-                title="No cards yet"
-                message="Add a bank, e-wallet or cash wallet to get started."
-                actionLabel="Add your first card"
-                onAction={() => router.push('/card/new')}
-              />
-            </View>
-          ) : (
-            <CardStack
-              accounts={active}
-              width={cardWidth}
-              index={focusedIndex}
-              onIndexChange={(i) => setFocused(active[i]?.id ?? null)}
-              onPressCard={(a) => router.push({ pathname: '/card/[id]', params: { id: a.id } })}
-              onLongPressCard={(a) => {
-                haptic.medium();
-                router.push({ pathname: '/transaction/new', params: { accountId: a.id } });
-              }}
-            />
-          )}
-        </View>
-
         {/* This month */}
         <Animated.View entering={enterUp(40)} style={styles.summaryRow}>
-          <SummaryPill label="Income" icon="arrow-down" value={money(month.income)} color={colors.income} soft={colors.incomeSoft} />
-          <SummaryPill label="Expenses" icon="arrow-up" value={money(month.expenses)} color={colors.expense} soft={colors.expenseSoft} />
+          <SummaryPill label="Income" icon="arrow-down" value={money(month.income, { mask: true })} color={colors.income} soft={colors.incomeSoft} />
+          <SummaryPill label="Expenses" icon="arrow-up" value={money(month.expenses, { mask: true })} color={colors.expense} soft={colors.expenseSoft} />
           <SummaryPill
             label="Net"
             icon="analytics"
-            value={money(month.net, { signed: true })}
+            value={money(month.net, { signed: true, mask: true })}
             color={month.net < 0 ? colors.expense : colors.accent}
             soft={month.net < 0 ? colors.expenseSoft : colors.accentSoft}
           />
         </Animated.View>
+
+        {/* Cards */}
+        <View style={styles.sectionHeader}>
+          <AppText variant="heading" accessibilityRole="header">
+            Cards
+            {active.length > 0 ? (
+              <AppText variant="body" tone="subtle">
+                {` · ${active.length}`}
+              </AppText>
+            ) : null}
+          </AppText>
+          <PressableScale
+            onPress={() => router.push('/cards')}
+            hapticFeedback="selection"
+            accessibilityRole="link"
+            accessibilityLabel="Manage cards"
+            accessibilityHint="Reorder, archived cards and adding cards"
+            style={styles.seeAll}
+          >
+            <AppText variant="caption" tone="muted">
+              Manage
+            </AppText>
+            <Icon name="chevron-forward" size={13} color={colors.textMuted} />
+          </PressableScale>
+        </View>
+        <View style={styles.stack}>
+          <CardStack
+            accounts={active}
+            width={cardWidth}
+            index={focusedIndex}
+            onIndexChange={(i) => {
+              const a = active[i];
+              if (a) setFocused(a.id);
+            }}
+            onPressCard={(a) => router.push({ pathname: '/card/[id]', params: { id: a.id } })}
+            onLongPressCard={(a) => {
+              haptic.medium();
+              router.push({ pathname: '/transaction/new', params: { accountId: a.id } });
+            }}
+            // Only as the empty state: with cards, the stack stops at the last one.
+            onAdd={active.length === 0 ? () => router.push('/card/new') : undefined}
+          />
+        </View>
 
         {/* Recent transactions */}
         <View style={styles.recentHeader}>
@@ -150,10 +163,10 @@ export default function OverviewScreen() {
             accessibilityLabel="See all transactions"
             style={styles.seeAll}
           >
-            <AppText variant="bodyStrong" tone="accent">
+            <AppText variant="caption" tone="muted">
               See all
             </AppText>
-            <Icon name="chevron-forward" size={16} color={colors.accent} />
+            <Icon name="chevron-forward" size={13} color={colors.textMuted} />
           </PressableScale>
         </View>
 
@@ -210,8 +223,14 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start', maxWidth: '100%' },
   shrink: { flexShrink: 1 },
   totalChevron: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  stack: { alignItems: 'center', marginTop: spacing.lg },
-  emptyCard: { borderRadius: radius.xl, borderWidth: 1.5, borderStyle: 'dashed' },
+  stack: { alignItems: 'center', marginTop: spacing.xs },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.xl,
+    marginTop: spacing.lg,
+  },
   summaryRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.xl, marginTop: spacing.lg },
   pill: { flex: 1, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: spacing.md, gap: spacing.xs },
   pillTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
