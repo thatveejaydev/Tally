@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
+// Gesture-aware: scrolling inside a sheet doesn't drag the sheet closed.
+import { ScrollView as SheetScrollView } from 'react-native-gesture-handler';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { parseISO } from 'date-fns';
 import { AmountInput } from '../AmountInput';
@@ -51,6 +53,8 @@ interface Props {
   initialType?: TransactionType;
   /** Transfers: preselect the "To" account (e.g. "Move between pockets"). */
   initialToAccountId?: string;
+  /** New transaction prefilled from this one (Duplicate), dated now. Links aren't copied. */
+  template?: Transaction;
 }
 
 type Sheet = 'category' | 'date' | 'reopen' | null;
@@ -85,7 +89,7 @@ function otherDayLabel(d: Date): string {
  * Add / edit a transaction. Layout: type switch, a boxed amount, one details card (account,
  * category, date — each opens a sheet), the transfer fee for transfers, and a note row.
  */
-export function TransactionForm({ existing, initialAccountId, initialToAccountId, initialType, reopenOnMount }: Props) {
+export function TransactionForm({ existing, template, initialAccountId, initialToAccountId, initialType, reopenOnMount }: Props) {
   const { colors, isDark } = useTheme();
   const money = useMoney();
   const { active, all } = useSortedAccounts();
@@ -99,26 +103,38 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
   const weekStartsOn = useSettingsStore((s) => s.weekStartsOn);
   const isEdit = existing !== undefined;
 
-  const [type, setType] = useState<TransactionType>(existing?.type ?? initialType ?? 'expense');
-  const [amount, setAmount] = useState(existing ? centavosToInput(existing.amount) : '');
+  // Edit loads `existing`; Duplicate seeds the same fields from `template` (except the date).
+  const seed = existing ?? template;
+  const [type, setType] = useState<TransactionType>(seed?.type ?? initialType ?? 'expense');
+  const [amount, setAmount] = useState(seed ? centavosToInput(seed.amount) : '');
   const [accountId, setAccountId] = useState<string | undefined>(() => {
     if (existing) return existing.accountId;
     const s = useSettingsStore.getState();
-    return pickDefaultAccount(active, initialAccountId, [s.defaultAccountId, s.lastUsedAccountId]);
+    return pickDefaultAccount(active, template?.accountId ?? initialAccountId, [s.defaultAccountId, s.lastUsedAccountId]);
   });
   const [toAccountId, setToAccountId] = useState<string | undefined>(() => {
     if (existing) return existing.toAccountId;
+    if (template?.type === 'transfer') {
+      const to = template.toAccountId;
+      if (to && to !== accountId && active.some((a) => a.id === to)) return to;
+      return active.find((a) => a.id !== accountId)?.id;
+    }
     // Opened straight into Transfer (widget/shortcut): preselect a different "To" account.
     if (initialType !== 'transfer') return undefined;
     if (initialToAccountId && initialToAccountId !== accountId && active.some((a) => a.id === initialToAccountId)) return initialToAccountId;
     return active.find((a) => a.id !== accountId)?.id;
   });
-  const [fee, setFee] = useState(existing?.transferFee ? centavosToInput(existing.transferFee) : '');
-  const [feeOpen, setFeeOpen] = useState(!!existing?.transferFee);
+  const [fee, setFee] = useState(seed?.transferFee ? centavosToInput(seed.transferFee) : '');
+  const [feeOpen, setFeeOpen] = useState(!!seed?.transferFee);
   const currency = useSettingsStore((s) => s.currency);
-  const [categoryId, setCategoryId] = useState<string | undefined>(existing?.type !== 'transfer' ? existing?.categoryId : undefined);
+  const [categoryId, setCategoryId] = useState<string | undefined>(() => {
+    if (!seed || seed.type === 'transfer') return undefined;
+    // A duplicate never copies a balance adjustment's category (it isn't offered for new entries).
+    if (!existing && isAdjustmentCategory(seed.categoryId)) return undefined;
+    return seed.categoryId;
+  });
   const [date, setDate] = useState<Date>(() => (existing ? parseISO(existing.date) : new Date()));
-  const [note, setNote] = useState(existing?.note ?? '');
+  const [note, setNote] = useState(seed?.note ?? '');
   const [submitted, setSubmitted] = useState(false);
   const [sheet, setSheet] = useState<Sheet>(reopenOnMount && subscription ? 'reopen' : null);
   const [billingDate, setBillingDate] = useState(() =>
@@ -384,7 +400,7 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
   return (
     <KeyboardAvoidingView style={styles.flex} behavior="padding">
       <ModalHeader
-        title={isEdit ? 'Edit transaction' : 'New transaction'}
+        title={isEdit ? 'Edit transaction' : template ? 'Duplicate transaction' : 'New transaction'}
         right={
           isEdit ? (
             <IconButton
@@ -608,7 +624,7 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
       {/* ── Sheets ── */}
 
       <BottomSheet visible={sheet === 'category'} title="Category" onClose={() => setSheet(null)}>
-        <ScrollView style={styles.categoryList}>
+        <SheetScrollView style={styles.categoryList}>
           <CategoryGrid
             categories={typeCategories}
             selectedId={categoryId}
@@ -621,7 +637,7 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
               router.push('/categories');
             }}
           />
-        </ScrollView>
+        </SheetScrollView>
       </BottomSheet>
 
       {Platform.OS === 'ios' ? (

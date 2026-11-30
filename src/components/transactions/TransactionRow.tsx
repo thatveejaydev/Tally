@@ -82,7 +82,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
       onPress={onPress ? () => onPress(tx) : undefined}
       accessibilityRole="button"
       accessibilityLabel={a11y}
-      accessibilityHint="Opens the transaction to edit"
+      accessibilityHint="Shows transaction details"
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.surfacePressed : colors.surface }]}
     >
       {isTransfer ? (

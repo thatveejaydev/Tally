@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { AppText } from './AppText';
+import { SheetModal } from './SheetModal';
 
 interface Props {
   visible: boolean;
@@ -18,29 +19,24 @@ export function BottomSheet({ visible, title, message, onClose, children }: Prop
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} accessibilityLabel="Dismiss" />
-      <KeyboardAvoidingView behavior="padding" style={styles.anchor} pointerEvents="box-none">
-        <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + spacing.lg }]}>
-          <View style={[styles.grabber, { backgroundColor: colors.border }]} />
-          <AppText variant="heading" accessibilityRole="header">
-            {title}
+    <SheetModal visible={visible} onClose={onClose} keyboardAvoiding>
+      <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + spacing.lg }]}>
+        <View style={[styles.grabber, { backgroundColor: colors.border }]} />
+        <AppText variant="heading" accessibilityRole="header">
+          {title}
+        </AppText>
+        {message ? (
+          <AppText variant="caption" tone="muted">
+            {message}
           </AppText>
-          {message ? (
-            <AppText variant="caption" tone="muted">
-              {message}
-            </AppText>
-          ) : null}
-          <View style={styles.body}>{children}</View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+        ) : null}
+        <View style={styles.body}>{children}</View>
+      </View>
+    </SheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  anchor: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     borderTopLeftRadius: radius.xxl,
     borderTopRightRadius: radius.xxl,

@@ -1,6 +1,5 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
 import { radius, spacing } from '../../constants/theme';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
@@ -11,10 +10,9 @@ import { groupByDay, type TransactionSection } from '../../lib/selectors';
 import type { Transaction } from '../../types/models';
 import { AppText } from '../ui/AppText';
 import { SwipeableTransactionRow } from './SwipeableTransactionRow';
+import { openTransaction } from './transactionNav';
 
-export function openTransaction(tx: Transaction): void {
-  router.push({ pathname: '/transaction/[id]', params: { id: tx.id } });
-}
+export { openTransaction };
 
 /** Net total for a day section (expenses/fees negative, income positive, transfers neutral). */
 export function sectionNet(section: TransactionSection, perspectiveAccountId?: string): number {
@@ -61,6 +59,7 @@ export function SectionItem({
   perspectiveAccountId?: string;
 }) {
   const { colors } = useTheme();
+  const onPress = useCallback((t: Transaction) => openTransaction(t, perspectiveAccountId), [perspectiveAccountId]);
   return (
     <View
       style={[
@@ -71,7 +70,7 @@ export function SectionItem({
       ]}
     >
       {index > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
-      <SwipeableTransactionRow tx={tx} onPress={openTransaction} perspectiveAccountId={perspectiveAccountId} fadeIn={false} />
+      <SwipeableTransactionRow tx={tx} onPress={onPress} perspectiveAccountId={perspectiveAccountId} fadeIn={false} />
     </View>
   );
 }
@@ -87,6 +86,7 @@ interface Props {
  */
 export function GroupedTransactions({ transactions, perspectiveAccountId }: Props) {
   const { colors } = useTheme();
+  const onPress = useCallback((t: Transaction) => openTransaction(t, perspectiveAccountId), [perspectiveAccountId]);
   // "Today" / "Yesterday" headers move on at midnight.
   const today = useToday();
   const sections = useMemo(() => groupByDay(transactions, (iso) => dayLabel(iso, today)), [transactions, today]);
@@ -99,7 +99,7 @@ export function GroupedTransactions({ transactions, perspectiveAccountId }: Prop
             {section.data.map((tx, i) => (
               <View key={tx.id}>
                 {i > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
-                <SwipeableTransactionRow tx={tx} onPress={openTransaction} perspectiveAccountId={perspectiveAccountId} />
+                <SwipeableTransactionRow tx={tx} onPress={onPress} perspectiveAccountId={perspectiveAccountId} />
               </View>
             ))}
           </View>

@@ -1,10 +1,12 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { ScrollView, SectionList, StyleSheet, View } from 'react-native';
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { router, useLocalSearchParams } from 'expo-router';
 import { addMonths, format, startOfMonth, startOfYear } from 'date-fns';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountCard } from '../components/cards/AccountCard';
 import { SectionHeader, SectionItem } from '../components/transactions/GroupedTransactions';
+import { closeOpenSwipeRow } from '../components/transactions/SwipeableTransactionRow';
 import { AppText } from '../components/ui/AppText';
 import { Chip } from '../components/ui/Chip';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -157,6 +159,9 @@ export default function AllTransactionsScreen() {
         </ScrollView>
       </View>
       <SectionList
+        // Gesture-aware scroll view: once the list scrolls it cancels any row swipe in progress.
+        renderScrollComponent={(props) => <GestureScrollView {...props} />}
+        onScrollBeginDrag={closeOpenSwipeRow}
         sections={sections}
         keyExtractor={(t) => t.id}
         stickySectionHeadersEnabled={false}

@@ -9,6 +9,7 @@ import { useHydration } from '../hooks/useHydration';
 import { useSettingsStore } from '../store/settingsStore';
 import { useUIStore } from '../store/uiStore';
 import { ToastHost } from '../components/ui/Toast';
+import { TransactionDetailsHost } from '../components/transactions/TransactionDetailsSheet';
 import { AppLockGate } from '../components/AppLockGate';
 import { StorageRecovery } from '../components/StorageRecovery';
 import { startAutoBackup } from '../lib/autoBackup';
@@ -123,6 +124,7 @@ export default function RootLayout() {
               <Stack.Screen name="subscription/[id]" />
             </Stack>
           )}
+          {hydration === 'failed' ? null : <TransactionDetailsHost />}
         </AppLockGate>
         <ToastHost />
       </ThemeProvider>

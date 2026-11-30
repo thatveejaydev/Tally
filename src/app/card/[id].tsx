@@ -6,6 +6,8 @@ import { AccountCard } from '../../components/cards/AccountCard';
 import { PocketsSection } from '../../components/cards/PocketsSection';
 import { CardSubscriptions } from '../../components/subscriptions/CardSubscriptions';
 import { SectionHeader, SectionItem } from '../../components/transactions/GroupedTransactions';
+import { closeOpenSwipeRow } from '../../components/transactions/SwipeableTransactionRow';
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { AppText } from '../../components/ui/AppText';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -212,6 +214,9 @@ function CardOverview({ account }: { account: Account }) {
       />
       {/* SectionList so long histories only render the rows near the screen. */}
       <SectionList
+        // Gesture-aware scroll view: once the list scrolls it cancels any row swipe in progress.
+        renderScrollComponent={(props) => <GestureScrollView {...props} />}
+        onScrollBeginDrag={closeOpenSwipeRow}
         sections={sections}
         keyExtractor={(t) => t.id}
         stickySectionHeadersEnabled={false}

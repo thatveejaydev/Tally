@@ -1,5 +1,7 @@
 import { Fragment, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+// Gesture-aware: scrolling inside a sheet doesn't drag the sheet closed.
+import { ScrollView } from 'react-native-gesture-handler';
 import { router } from 'expo-router';
 import { radius, spacing } from '../../constants/theme';
 import { useFx, useMonthlyTotalText } from '../../hooks/useSubscriptions';

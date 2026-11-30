@@ -1,0 +1,10 @@
+{
+  "scripts": {
+    "Build APK": {
+      "command": "npm run build:apk"
+    },
+    "Tunnel": {
+      "command": "npx expo start --tunnel"
+    }
+  }
+}

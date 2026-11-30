@@ -29,6 +29,13 @@ interface UIState {
    */
   lockSuppressed: boolean;
   setLockSuppressed: (v: boolean) => void;
+
+  /**
+   * Transaction shown in the global details sheet (tap on a transaction row). `perspectiveAccountId`
+   * is set when opened from one card's history, to show that card's side of a transfer.
+   */
+  transactionDetails: { id: string; perspectiveAccountId?: string } | null;
+  showTransactionDetails: (details: { id: string; perspectiveAccountId?: string } | null) => void;
 }
 
 let toastSeq = 0;
@@ -47,4 +54,7 @@ export const useUIStore = create<UIState>()((set) => ({
 
   lockSuppressed: false,
   setLockSuppressed: (lockSuppressed) => set({ lockSuppressed }),
+
+  transactionDetails: null,
+  showTransactionDetails: (transactionDetails) => set({ transactionDetails }),
 }));

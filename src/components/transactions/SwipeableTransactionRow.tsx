@@ -1,18 +1,25 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
-import { deleteTransactionWithUndo } from '../../lib/transactionActions';
-import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import type { Transaction } from '../../types/models';
 import { AppText } from '../ui/AppText';
-import { Icon } from '../ui/Icon';
+import { Icon, type AppIconName } from '../ui/Icon';
 import { TransactionRow } from './TransactionRow';
+import { editTransaction, requestDeleteTransaction } from './transactionNav';
 import { FADE_IN, FADE_OUT, LAYOUT } from '../../constants/motion';
+
+/** The row currently swiped open; only one at a time. */
+let openRow: SwipeableMethods | null = null;
+
+/** Closes whichever row is swiped open (lists call this when a scroll starts). */
+export function closeOpenSwipeRow(): void {
+  openRow?.close();
+  openRow = null;
+}
 
 interface Props {
   tx: Transaction;
@@ -25,31 +32,75 @@ interface Props {
   fadeIn?: boolean;
 }
 
-/** Swipe left to delete. Subscription payments open the choice: reopen the charge or delete the expense only. */
+/**
+ * Tap for details, swipe right to edit, left to delete. Deleting a subscription payment opens the choice:
+ * reopen the charge or delete the expense only.
+ */
 export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId, fadeIn = true }: Props) {
   const { colors } = useTheme();
   const ref = useRef<SwipeableMethods>(null);
+  useEffect(
+    () => () => {
+      if (openRow && openRow === ref.current) openRow = null;
+    },
+    [],
+  );
   const remove = () => {
     ref.current?.close();
-    // Read at swipe time, so rows don't subscribe to the subscriptions store just for this.
-    const canReopen =
-      tx.type === 'expense' &&
-      tx.subscriptionId !== undefined &&
-      useSubscriptionsStore.getState().subscriptions.some((sub) => sub.id === tx.subscriptionId);
-    if (canReopen) {
-      router.push({ pathname: '/transaction/[id]', params: { id: tx.id, action: 'reopen' } });
-    } else deleteTransactionWithUndo(tx);
+    requestDeleteTransaction(tx);
+  };
+  const edit = () => {
+    // Navigate first so the screen transition isn't competing with the row's close spring;
+    // snap the row shut once the edit screen has covered it.
+    editTransaction(tx);
+    setTimeout(() => ref.current?.reset(), 400);
   };
 
   const swipeable = (
     <ReanimatedSwipeable
       ref={ref}
       friction={1.6}
+      // Require a clearly sideways drag before the row takes the touch, so slightly diagonal
+      // scrolls stay with the list.
+      dragOffsetFromRight={-24}
+      dragOffsetFromLeft={24}
+      leftThreshold={56}
       rightThreshold={56}
+      overshootLeft={false}
       overshootRight={false}
-      onSwipeableWillOpen={() => haptic.selection()}
+      // Starting to drag this row shuts any other open row.
+      onSwipeableOpenStartDrag={() => {
+        if (openRow && openRow !== ref.current) openRow.close();
+      }}
+      onSwipeableWillOpen={() => {
+        haptic.selection();
+        if (openRow && openRow !== ref.current) openRow.close();
+        openRow = ref.current;
+      }}
+      onSwipeableClose={() => {
+        if (openRow === ref.current) openRow = null;
+      }}
+      renderLeftActions={(progress) => (
+        <SwipeAction
+          progress={progress}
+          onPress={edit}
+          icon="material:edit"
+          label="Edit"
+          accessibilityLabel="Edit transaction"
+          color={colors.income}
+          textColor={colors.white}
+        />
+      )}
       renderRightActions={(progress) => (
-        <SwipeAction progress={progress} onPress={remove} color={colors.danger} textColor={colors.white} />
+        <SwipeAction
+          progress={progress}
+          onPress={remove}
+          icon="trash"
+          label="Delete"
+          accessibilityLabel="Delete transaction"
+          color={colors.danger}
+          textColor={colors.white}
+        />
       )}
     >
       <TransactionRow tx={tx} onPress={onPress} perspectiveAccountId={perspectiveAccountId} />
@@ -66,17 +117,23 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId, fad
 }
 
 /**
- * Hidden while the row is closed: otherwise its red background sits behind the row and
+ * Hidden while the row is closed: otherwise its colored background sits behind the row and
  * bleeds through the antialiased rounded corners of the card.
  */
 function SwipeAction({
   progress,
   onPress,
+  icon,
+  label,
+  accessibilityLabel,
   color,
   textColor,
 }: {
   progress: SharedValue<number>;
   onPress: () => void;
+  icon: AppIconName;
+  label: string;
+  accessibilityLabel: string;
   color: string;
   textColor: string;
 }) {
@@ -86,12 +143,12 @@ function SwipeAction({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel="Delete transaction"
+        accessibilityLabel={accessibilityLabel}
         style={[styles.action, { backgroundColor: color }]}
       >
-        <Icon name="trash" size={20} color={textColor} />
+        <Icon name={icon} size={20} color={textColor} />
         <AppText variant="micro" color={textColor}>
-          Delete
+          {label}
         </AppText>
       </Pressable>
     </Animated.View>

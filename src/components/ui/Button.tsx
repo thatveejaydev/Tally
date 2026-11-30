@@ -2,7 +2,7 @@ import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewStyle } f
 import { HIT_TARGET, radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { AppText } from './AppText';
-import { Icon, type IconName } from './Icon';
+import { Icon, type AppIconName } from './Icon';
 import { PressableScale } from './PressableScale';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'dangerGhost';
@@ -11,7 +11,7 @@ interface Props {
   label: string;
   onPress: () => void;
   variant?: Variant;
-  icon?: IconName;
+  icon?: AppIconName;
   disabled?: boolean;
   loading?: boolean;
   size?: 'md' | 'lg' | 'sm';

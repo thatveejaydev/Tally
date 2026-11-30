@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { router } from 'expo-router';
 import { format } from 'date-fns';
 import Animated from 'react-native-reanimated';
 import { CardStack } from '../../components/cards/CardStack';
 import { GroupedTransactions } from '../../components/transactions/GroupedTransactions';
+import { closeOpenSwipeRow } from '../../components/transactions/SwipeableTransactionRow';
 import { AppText } from '../../components/ui/AppText';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Icon, type IconName } from '../../components/ui/Icon';
@@ -54,7 +56,11 @@ export default function OverviewScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE }}
+        showsVerticalScrollIndicator={false}
+        onScrollBeginDrag={closeOpenSwipeRow}
+      >
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.flex}>

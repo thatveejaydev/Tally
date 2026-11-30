@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HIT_TARGET, radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
+import { SheetModal } from './SheetModal';
 
 export interface SheetOption<T> {
   value: T;
@@ -29,14 +31,8 @@ export function OptionSheet<T>({ visible, title, message, options, selected, onS
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} accessibilityLabel="Dismiss" />
-      <View
-        style={[
-          styles.sheet,
-          { backgroundColor: colors.surface, paddingBottom: insets.bottom + spacing.lg },
-        ]}
-      >
+    <SheetModal visible={visible} onClose={onClose} maxHeight="75%">
+      <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + spacing.lg }]}>
         <View style={[styles.grabber, { backgroundColor: colors.border }]} />
         <AppText variant="heading" style={styles.title} accessibilityRole="header">
           {title}
@@ -79,18 +75,13 @@ export function OptionSheet<T>({ visible, title, message, options, selected, onS
           })}
         </ScrollView>
       </View>
-    </Modal>
+    </SheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    maxHeight: '75%',
+    flexShrink: 1,
     borderTopLeftRadius: radius.xxl,
     borderTopRightRadius: radius.xxl,
     paddingTop: spacing.sm,
@@ -99,7 +90,7 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginBottom: spacing.md },
   title: { marginBottom: spacing.xs, paddingHorizontal: spacing.xs },
   message: { marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
-  list: { marginTop: spacing.sm },
+  list: { marginTop: spacing.sm, flexShrink: 1 },
   option: {
     flexDirection: 'row',
     alignItems: 'center',

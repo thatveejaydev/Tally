@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatDistanceToNow } from 'date-fns';
 import { radius, spacing } from '../../constants/theme';
@@ -12,6 +12,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { useUIStore } from '../../store/uiStore';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
+import { SheetModal } from '../ui/SheetModal';
 
 /** Rates can need more precision than money (1 PHP = 0.0157 USD). */
 function sanitizeRate(raw: string): string {
@@ -35,9 +36,19 @@ interface Props {
 
 /** "1 USD = ₱ [58.40]": set your own rate, or go back to the market rate. */
 export function RateSheet({ currency, onClose }: Props) {
-  if (!currency) return null;
-  // Keyed so the input starts from the right rate each time the sheet opens.
-  return <RateSheetBody key={currency} currency={currency} onClose={onClose} />;
+  // Keep the last currency on screen while the sheet animates closed; each open gets a fresh
+  // session key so the input starts from the current rate.
+  const [prev, setPrev] = useState(currency);
+  const [session, setSession] = useState({ shown: currency, n: 0 });
+  if (currency !== prev) {
+    setPrev(currency);
+    if (currency) setSession((s) => ({ shown: currency, n: s.n + 1 }));
+  }
+  return (
+    <SheetModal visible={!!currency} onClose={onClose} keyboardAvoiding>
+      {session.shown ? <RateSheetBody key={session.n} currency={session.shown} onClose={onClose} /> : null}
+    </SheetModal>
+  );
 }
 
 function RateSheetBody({ currency, onClose }: { currency: string; onClose: () => void }) {
@@ -80,78 +91,71 @@ function RateSheetBody({ currency, onClose }: { currency: string; onClose: () =>
   };
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} accessibilityLabel="Dismiss" />
-      <KeyboardAvoidingView behavior="padding" style={styles.anchor} pointerEvents="box-none">
-        <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + spacing.lg }]}>
-          <View style={[styles.grabber, { backgroundColor: colors.border }]} />
-          <AppText variant="heading" accessibilityRole="header">
-            {currency} exchange rate
-          </AppText>
-          <AppText variant="caption" tone="muted">
-            Roughly what your bank charges per {currency === 'USD' ? 'dollar' : currency}, fees included. Used only for estimates.
-          </AppText>
+    <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + spacing.lg }]}>
+      <View style={[styles.grabber, { backgroundColor: colors.border }]} />
+      <AppText variant="heading" accessibilityRole="header">
+        {currency} exchange rate
+      </AppText>
+      <AppText variant="caption" tone="muted">
+        Roughly what your bank charges per {currency === 'USD' ? 'dollar' : currency}, fees included. Used only for estimates.
+      </AppText>
 
-          <View style={[styles.field, { backgroundColor: colors.inputBackground }]}>
-            <AppText variant="subheading">1 {currency} =</AppText>
-            <View style={styles.flex} />
-            <AppText variant="subheading" tone="muted">
-              {currencySymbol(home)}
-            </AppText>
-            <TextInput
-              value={value}
-              onChangeText={(t) => setValue(sanitizeRate(t))}
-              keyboardType="decimal-pad"
-              inputMode="decimal"
-              autoFocus
-              placeholder="0.00"
-              placeholderTextColor={colors.textSubtle}
-              selectionColor={colors.accent}
-              keyboardAppearance={isDark ? 'dark' : 'light'}
-              accessibilityLabel={`${home} per 1 ${currency}`}
-              style={[styles.input, { color: colors.text }]}
-            />
-          </View>
+      <View style={[styles.field, { backgroundColor: colors.inputBackground }]}>
+        <AppText variant="subheading">1 {currency} =</AppText>
+        <View style={styles.flex} />
+        <AppText variant="subheading" tone="muted">
+          {currencySymbol(home)}
+        </AppText>
+        <TextInput
+          value={value}
+          onChangeText={(t) => setValue(sanitizeRate(t))}
+          keyboardType="decimal-pad"
+          inputMode="decimal"
+          autoFocus
+          placeholder="0.00"
+          placeholderTextColor={colors.textSubtle}
+          selectionColor={colors.accent}
+          keyboardAppearance={isDark ? 'dark' : 'light'}
+          accessibilityLabel={`${home} per 1 ${currency}`}
+          style={[styles.input, { color: colors.text }]}
+        />
+      </View>
 
-          {legacy !== undefined ? (
-            <AppText variant="caption" tone="warning">
-              {`This is a rate you set in an older version of Tally. Check that it's in ${home}, then save it to use it.`}
-            </AppText>
-          ) : null}
-          <AppText variant="caption" tone="subtle">
-            {market
-              ? `Market rate ${currencySymbol(home)}${formatRate(market)}${fetchedAt ? `, updated ${formatDistanceToNow(new Date(fetchedAt), { addSuffix: true })}` : ''}. Tally adds what your card usually charges on top once you've confirmed a payment.`
-              : refreshing
-                ? 'Getting the market rate…'
-                : 'No market rate yet. It downloads automatically when you’re online.'}
-          </AppText>
+      {legacy !== undefined ? (
+        <AppText variant="caption" tone="warning">
+          {`This is a rate you set in an older version of Tally. Check that it's in ${home}, then save it to use it.`}
+        </AppText>
+      ) : null}
+      <AppText variant="caption" tone="subtle">
+        {market
+          ? `Market rate ${currencySymbol(home)}${formatRate(market)}${fetchedAt ? `, updated ${formatDistanceToNow(new Date(fetchedAt), { addSuffix: true })}` : ''}. Tally adds what your card usually charges on top once you've confirmed a payment.`
+          : refreshing
+            ? 'Getting the market rate…'
+            : 'No market rate yet. It downloads automatically when you’re online.'}
+      </AppText>
 
-          <View style={styles.actions}>
-            {(manual !== undefined || legacy !== undefined) && market ? (
-              <Button label="Use market rate" variant="secondary" onPress={useMarket} style={styles.flex} />
-            ) : legacy !== undefined ? (
-              <Button label="Discard older rate" variant="secondary" onPress={useMarket} style={styles.flex} />
-            ) : !market ? (
-              <Button label="Retry" variant="secondary" onPress={() => void retry()} loading={refreshing} style={styles.flex} />
-            ) : null}
-            <Button label="Save rate" icon="checkmark" onPress={save} disabled={!valid} style={styles.flex} />
-          </View>
+      <View style={styles.actions}>
+        {(manual !== undefined || legacy !== undefined) && market ? (
+          <Button label="Use market rate" variant="secondary" onPress={useMarket} style={styles.flex} />
+        ) : legacy !== undefined ? (
+          <Button label="Discard older rate" variant="secondary" onPress={useMarket} style={styles.flex} />
+        ) : !market ? (
+          <Button label="Retry" variant="secondary" onPress={() => void retry()} loading={refreshing} style={styles.flex} />
+        ) : null}
+        <Button label="Save rate" icon="checkmark" onPress={save} disabled={!valid} style={styles.flex} />
+      </View>
 
-          <Pressable onPress={() => Linking.openURL(FX_ATTRIBUTION.url).catch(() => undefined)} accessibilityRole="link" hitSlop={8}>
-            <AppText variant="micro" tone="subtle" align="center">
-              {FX_ATTRIBUTION.label}
-            </AppText>
-          </Pressable>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      <Pressable onPress={() => Linking.openURL(FX_ATTRIBUTION.url).catch(() => undefined)} accessibilityRole="link" hitSlop={8}>
+        <AppText variant="micro" tone="subtle" align="center">
+          {FX_ATTRIBUTION.label}
+        </AppText>
+      </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  anchor: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     borderTopLeftRadius: radius.xxl,
     borderTopRightRadius: radius.xxl,

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { router, useLocalSearchParams } from 'expo-router';
 import { format } from 'date-fns';
 import { DueChargeCard, openPayment } from '../../components/subscriptions/DueChargeCard';
@@ -7,6 +8,7 @@ import { PaymentHistoryCard } from '../../components/subscriptions/PaymentHistor
 import { SubscriptionAvatar } from '../../components/subscriptions/SubscriptionAvatar';
 import { StatusBadge } from '../../components/subscriptions/SubscriptionRow';
 import { GroupedTransactions } from '../../components/transactions/GroupedTransactions';
+import { closeOpenSwipeRow } from '../../components/transactions/SwipeableTransactionRow';
 import { AppText } from '../../components/ui/AppText';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Icon, type IconName } from '../../components/ui/Icon';
@@ -128,7 +130,7 @@ function Detail({ sub }: { sub: Subscription }) {
           />
         }
       />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} onScrollBeginDrag={closeOpenSwipeRow}>
         <View style={styles.hero}>
           <SubscriptionAvatar name={sub.name} size={64} muted={sub.status !== 'active'} />
           <AppText variant="title" tabular numberOfLines={1} adjustsFontSizeToFit>
