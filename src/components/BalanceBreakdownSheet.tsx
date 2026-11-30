@@ -5,6 +5,7 @@ import { useAccountLabeler, useSortedAccounts, useSpendableSplit } from '../hook
 import { useMoney } from '../hooks/useMoney';
 import { useTheme } from '../hooks/useTheme';
 import { isSpendable } from '../lib/pockets';
+import { useUIStore } from '../store/uiStore';
 import { AppText } from './ui/AppText';
 import { BottomSheet } from './ui/BottomSheet';
 
@@ -18,21 +19,27 @@ interface Props {
 export function BalanceBreakdownSheet({ visible, total, onClose }: Props) {
   const { colors } = useTheme();
   const money = useMoney();
+  const balancesHidden = useUIStore((s) => s.balancesHidden);
   const split = useSpendableSplit();
   const label = useAccountLabeler();
   const { active, cards } = useSortedAccounts();
   const setAside = useMemo(() => active.filter((a) => !isSpendable(a)).map((a) => label(a)), [active, label]);
 
   // Bar shares; negative parts (e.g. card debt) don't take up room.
+  // Hide the bar while balances are masked so relative shares and zero sides aren't leaked.
   const s = Math.max(0, split.spendable);
   const a = Math.max(0, split.saved);
-  const hasBar = s + a > 0;
+  const hasBar = !balancesHidden && s + a > 0;
+
+  const totalText = money(total, { mask: true });
+  const spendableText = money(split.spendable, { mask: true });
+  const savedText = money(split.saved, { mask: true });
 
   return (
     <BottomSheet
       visible={visible}
       title="Balance breakdown"
-      message={`Total ${money(total)} across ${cards.length} card${cards.length === 1 ? '' : 's'}`}
+      message={`Total ${totalText} across ${cards.length} card${cards.length === 1 ? '' : 's'}`}
       onClose={onClose}
     >
       {hasBar ? (
@@ -43,13 +50,13 @@ export function BalanceBreakdownSheet({ visible, total, onClose }: Props) {
       ) : null}
 
       <View>
-        <Row color={colors.transfer} title="Spendable" hint="Wallets, banks and cash" value={money(split.spendable)} />
+        <Row color={colors.transfer} title="Spendable" hint="Wallets, banks and cash" value={spendableText} />
         <View style={[styles.sep, { backgroundColor: colors.separator }]} />
         <Row
           color={colors.income}
           title="Set aside"
           hint={setAside.length > 0 ? setAside.join(', ') : 'Nothing set aside yet'}
-          value={money(split.saved)}
+          value={savedText}
         />
       </View>
     </BottomSheet>

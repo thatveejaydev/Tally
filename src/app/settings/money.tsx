@@ -7,6 +7,7 @@ import { OptionSheet } from '../../components/ui/OptionSheet';
 import { useAccountLabeler, useSortedAccounts } from '../../hooks/useBalances';
 import { useTheme } from '../../hooks/useTheme';
 import { CURRENCIES } from '../../lib/money';
+import { manualRate } from '../../lib/subscriptions';
 import { useFxStore } from '../../store/fxStore';
 import { useSettingsStore } from '../../store/settingsStore';
 
@@ -22,7 +23,8 @@ export default function MoneySettingsScreen() {
 
   const defaultAccount = active.find((a) => a.id === s.defaultAccountId);
   const currency = CURRENCIES.find((c) => c.code === s.currency);
-  const manualCount = Object.keys(fxManual).length;
+  // Only rates set for the current app currency apply.
+  const manualCount = CURRENCIES.filter((c) => c.code !== s.currency && manualRate({ manual: fxManual }, c.code, s.currency) !== undefined).length;
 
   return (
     <SettingsPage

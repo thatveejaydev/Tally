@@ -19,8 +19,8 @@ interface Props {
   onPress: (tx: Transaction) => void;
   perspectiveAccountId?: string;
   /**
-   * Fade the row in on mount (default). Virtualized lists turn this off: their rows mount
-   * while scrolling, so the fade would replay on every row scrolled into view.
+   * Animate mount, exit, and layout transitions (default). Virtualized SectionLists turn this
+   * off so scrolling and recycling cells never triggers Reanimated layout/exit animations.
    */
   fadeIn?: boolean;
 }
@@ -41,20 +41,26 @@ export function SwipeableTransactionRow({ tx, onPress, perspectiveAccountId, fad
     } else deleteTransactionWithUndo(tx);
   };
 
+  const swipeable = (
+    <ReanimatedSwipeable
+      ref={ref}
+      friction={1.6}
+      rightThreshold={56}
+      overshootRight={false}
+      onSwipeableWillOpen={() => haptic.selection()}
+      renderRightActions={(progress) => (
+        <SwipeAction progress={progress} onPress={remove} color={colors.danger} textColor={colors.white} />
+      )}
+    >
+      <TransactionRow tx={tx} onPress={onPress} perspectiveAccountId={perspectiveAccountId} />
+    </ReanimatedSwipeable>
+  );
+
+  if (!fadeIn) return swipeable;
+
   return (
-    <Animated.View entering={fadeIn ? FADE_IN : undefined} exiting={FADE_OUT} layout={LAYOUT}>
-      <ReanimatedSwipeable
-        ref={ref}
-        friction={1.6}
-        rightThreshold={56}
-        overshootRight={false}
-        onSwipeableWillOpen={() => haptic.selection()}
-        renderRightActions={(progress) => (
-          <SwipeAction progress={progress} onPress={remove} color={colors.danger} textColor={colors.white} />
-        )}
-      >
-        <TransactionRow tx={tx} onPress={onPress} perspectiveAccountId={perspectiveAccountId} />
-      </ReanimatedSwipeable>
+    <Animated.View entering={FADE_IN} exiting={FADE_OUT} layout={LAYOUT}>
+      {swipeable}
     </Animated.View>
   );
 }

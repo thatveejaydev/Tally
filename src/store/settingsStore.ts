@@ -2,23 +2,9 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Settings } from '../types/models';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
-import { DEFAULT_CURRENCY } from '../lib/money';
+import { DEFAULT_SETTINGS } from '../constants/settings';
 
-export const DEFAULT_SETTINGS: Settings = {
-  themeMode: 'system',
-  currency: DEFAULT_CURRENCY,
-  defaultAccountId: null,
-  lastUsedAccountId: null,
-  weekStartsOn: 0,
-  hapticsEnabled: true,
-  hideBalancesByDefault: false,
-  appLockEnabled: false,
-  lockOnBackground: true,
-  showSubscriptionTotalPaid: false,
-  interestReminder: 'monthly',
-  interestReminderMonthDay: 'last',
-  reminderHour: 9,
-};
+export { DEFAULT_SETTINGS };
 
 interface SettingsState extends Settings {
   update: (patch: Partial<Settings>) => void;
@@ -54,6 +40,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: STORAGE_KEYS.settings,
       version: 1,
+      skipHydration: true,
       storage: asyncJSONStorage<Settings>(),
       partialize: (s) => pickSettings(s),
       // Fill in any settings added in later versions.

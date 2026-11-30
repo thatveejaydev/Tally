@@ -17,7 +17,7 @@ import { monthRange, sumByMonth, sumInRange, summarize, totalsByCategory, totals
 import { totalMonthlyCost } from '../../lib/subscriptions';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import { useSettingsStore } from '../../store/settingsStore';
-import { useFx } from '../../hooks/useSubscriptions';
+import { useFx, useMonthlyTotalText, useToday } from '../../hooks/useSubscriptions';
 import { useFocusedValue } from '../../hooks/useFocusedValue';
 import { useCategoriesStore } from '../../store/categoriesStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
@@ -40,7 +40,8 @@ export default function AnalyticsScreen() {
   const [kind, setKind] = useState<Kind>('expense');
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
 
-  const thisMonth = startOfMonth(new Date());
+  // Rolls over at midnight, so "next month" unlocks when a new month starts while open.
+  const thisMonth = startOfMonth(useToday());
   const isCurrentMonth = month.getTime() === thisMonth.getTime();
   const seriesColor = kind === 'expense' ? colors.expense : colors.income;
   const pick = (s: { income: number; expenses: number }) => (kind === 'expense' ? s.expenses : s.income);
@@ -78,7 +79,9 @@ export default function AnalyticsScreen() {
   const subSpent = useMemo(() => sumInRange(transactions, monthRange(month), subscriptionPaid), [transactions, month]);
   const home = useSettingsStore((s) => s.currency);
   const fx = useFx();
-  const runRate = totalMonthlyCost(subscriptions, home, fx).total;
+  const totalText = useMonthlyTotalText();
+  // Plans not converted yet (no exchange rate) stay visible instead of counting as ₱0.
+  const runRate = totalText(totalMonthlyCost(subscriptions, home, fx));
   const showSubs = kind === 'expense' && (subscriptions.length > 0 || subBars.some((b) => b.value > 0));
 
   // Category totals exclude transfer fees, so percentages use the categorized sum.
@@ -161,8 +164,8 @@ export default function AnalyticsScreen() {
               {subSpent > 0
                 ? `${money(subSpent)} paid in ${format(month, 'MMMM')}${
                     summary.expenses > 0 ? `, ${Math.round((subSpent / summary.expenses) * 100)}% of spending` : ''
-                  } · ${money(runRate)}/mo active now`
-                : `No subscription payments in ${format(month, 'MMMM')} · ${money(runRate)}/mo active now`}
+                  } · ${runRate}/mo active now`
+                : `No subscription payments in ${format(month, 'MMMM')} · ${runRate}/mo active now`}
             </AppText>
             <MonthlyBars
               data={subBars}

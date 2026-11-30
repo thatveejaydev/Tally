@@ -10,6 +10,16 @@ import {
   subDays,
 } from 'date-fns';
 
+/** Date-only values are local calendar days. Legacy ISO timestamps retain their original instant. */
+export function parseBillingDay(value: string): Date {
+  return parseISO(value);
+}
+
+/** Legacy timestamps are migrated using the device's current timezone. */
+export function billingDayKey(value: Date | string): string {
+  return format(typeof value === 'string' ? parseBillingDay(value) : value, 'yyyy-MM-dd');
+}
+
 export function greeting(now: Date = new Date()): string {
   const h = now.getHours();
   if (h < 5) return 'Good evening';
@@ -18,11 +28,11 @@ export function greeting(now: Date = new Date()): string {
   return 'Good evening';
 }
 
-/** "Today", "Yesterday", or "Nov 24, 2026". */
-export function dayLabel(iso: string): string {
+/** "Today", "Yesterday", or "Nov 24, 2026", relative to `today` (default: now). */
+export function dayLabel(iso: string, today?: Date): string {
   const d = parseISO(iso);
-  if (isToday(d)) return 'Today';
-  if (isYesterday(d)) return 'Yesterday';
+  if (today ? isSameDay(d, today) : isToday(d)) return 'Today';
+  if (today ? isSameDay(d, subDays(today, 1)) : isYesterday(d)) return 'Yesterday';
   return format(d, 'MMM d, yyyy');
 }
 

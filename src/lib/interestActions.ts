@@ -7,6 +7,12 @@ import type { Account } from '../types/models';
 export interface BalanceUpdateResult {
   interest: number;
   adjustment: number;
+  /**
+   * Removes exactly the entries this match recorded and restores the previous check time.
+   * False (and nothing changes) if any of them was edited or removed since, or the account was
+   * matched again: a later reconciliation stays authoritative.
+   */
+  undo: () => boolean;
 }
 
 /**
@@ -35,9 +41,44 @@ export function updateAccountBalance(account: Account, actual: number, interest:
       note: ADJUSTMENT_NOTE,
     });
   }
-  if (add.length > 0) store.applyBatch({ add });
+  const created = add.map((input) => store.addTransaction(input));
+  const prevCheckedAt = currentCheckedAt(account.id);
 
   // The balance now matches the bank, which clears the interest reminder.
-  if (account.interest) useAccountsStore.getState().setInterestCheckedAt(account.id, date);
-  return { interest: interestAmount, adjustment };
+  markBalanceChecked(account, now);
+  const checkedAt = currentCheckedAt(account.id);
+
+  const undo = (): boolean => {
+    const ledger = useTransactionsStore.getState();
+    // Store transactions are replaced, never mutated: identity means "unchanged since".
+    if (!created.every((tx) => ledger.transactions.includes(tx))) return false;
+    if (currentCheckedAt(account.id) !== checkedAt) return false;
+    ledger.applyBatch({ remove: created.map((tx) => tx.id) });
+    restoreCheckedAt(account.id, prevCheckedAt);
+    return true;
+  };
+  return { interest: interestAmount, adjustment, undo };
+}
+
+function currentCheckedAt(accountId: string): string | undefined {
+  return useAccountsStore.getState().accounts.find((a) => a.id === accountId)?.interest?.checkedAt;
+}
+
+/** Puts back the check time from before a match (or none). */
+function restoreCheckedAt(accountId: string, checkedAt: string | undefined): void {
+  useAccountsStore.setState((s) => ({
+    accounts: s.accounts.map((a) => {
+      if (a.id !== accountId || !a.interest) return a;
+      const { checkedAt: _now, ...interest } = a.interest;
+      return { ...a, interest: checkedAt ? { ...interest, checkedAt } : interest };
+    }),
+  }));
+}
+
+/**
+ * Records that the user compared this account with the bank, which clears the interest
+ * reminder. Also used when the bank already matches Tally, so nothing needs recording.
+ */
+export function markBalanceChecked(account: Account, now: Date = new Date()): void {
+  if (account.interest) useAccountsStore.getState().setInterestCheckedAt(account.id, now.toISOString());
 }

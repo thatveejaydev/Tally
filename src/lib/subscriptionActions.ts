@@ -1,9 +1,11 @@
 import { isSameDay, setHours, startOfDay } from 'date-fns';
 import { useAccountsStore } from '../store/accountsStore';
+import { useFxStore } from '../store/fxStore';
 import { useSubscriptionsStore, type PaymentInput } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
-import type { Subscription } from '../types/models';
+import type { Subscription, SubscriptionStatus } from '../types/models';
+import { billingDayKey, parseBillingDay } from './dates';
 import { haptic } from './haptics';
 import { nextChargeDate } from './subscriptions';
 
@@ -22,6 +24,24 @@ function chargeChanged(): void {
   useUIStore.getState().showToast({ message: 'This charge changed. Open the subscription to review it.' });
 }
 
+/**
+ * Puts back the learned card markups from before a payment, unless something else has changed
+ * them since (then the newer learning wins). Only the keys the payment changed are touched.
+ */
+function restoreMarkups(before: Record<string, number>, after: Record<string, number>): void {
+  if (before === after) return;
+  useFxStore.setState((s) => {
+    if (s.markups !== after) return s;
+    const markups = { ...s.markups };
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (before[key] === after[key]) continue;
+      if (before[key] === undefined) delete markups[key];
+      else markups[key] = before[key];
+    }
+    return { markups };
+  });
+}
+
 /** Default payment date: the billing day itself, or today when paying ahead of time. */
 export function defaultPaymentDate(sub: Subscription, now: Date = new Date()): Date {
   const due = nextChargeDate(sub);
@@ -31,12 +51,15 @@ export function defaultPaymentDate(sub: Subscription, now: Date = new Date()): D
 /** Records the oldest unresolved charge and offers Undo. */
 export function payWithUndo(sub: Subscription, payment: PaymentInput, opts: { quiet?: boolean } = {}): void {
   const prev = currentSubscription(sub.id);
+  // A foreign payment teaches the card's markup; Undo must take that lesson back too.
+  const markupsBefore = useFxStore.getState().markups;
   const tx = useSubscriptionsStore.getState().markPaid(sub.id, {
     ...payment,
-    expectedChargeDate: nextChargeDate(sub).toISOString(),
+    expectedChargeDate: billingDayKey(nextChargeDate(sub)),
   });
   if (!tx || !prev) return chargeChanged();
   const updated = currentSubscription(sub.id);
+  const markupsAfter = useFxStore.getState().markups;
   haptic.success();
   if (opts.quiet) return;
   useUIStore.getState().showToast({
@@ -45,8 +68,10 @@ export function payWithUndo(sub: Subscription, payment: PaymentInput, opts: { qu
     actionLabel: 'Undo',
     onAction: () => {
       const ledger = useTransactionsStore.getState();
-      if (ledger.transactions.includes(tx) && restore(prev, updated)) ledger.removeTransaction(tx.id);
-      else chargeChanged();
+      if (ledger.transactions.includes(tx) && restore(prev, updated)) {
+        ledger.removeTransaction(tx.id);
+        restoreMarkups(markupsBefore, markupsAfter);
+      } else chargeChanged();
     },
   });
 }
@@ -58,7 +83,7 @@ export function quickPay(sub: Subscription): void {
 
 export function skipWithUndo(sub: Subscription): void {
   const prev = currentSubscription(sub.id);
-  if (!prev || !useSubscriptionsStore.getState().skipCharge(sub.id, nextChargeDate(sub).toISOString())) return chargeChanged();
+  if (!prev || !useSubscriptionsStore.getState().skipCharge(sub.id, billingDayKey(nextChargeDate(sub)))) return chargeChanged();
   const updated = currentSubscription(sub.id);
   haptic.light();
   useUIStore.getState().showToast({
@@ -77,12 +102,12 @@ export function reopenPaymentWithUndo(id: string, legacyBillingDate: Date): bool
   if (tx?.type !== 'expense' || !tx.subscriptionId) return false;
   const sub = currentSubscription(tx.subscriptionId);
   if (!sub) return false;
-  const billingDate = tx.subscriptionChargeDate ? new Date(tx.subscriptionChargeDate) : legacyBillingDate;
+  const billingDate = tx.subscriptionChargeDate ? parseBillingDay(tx.subscriptionChargeDate) : legacyBillingDate;
   if (ledger.transactions.some((item) =>
     item.id !== id &&
     item.subscriptionId === sub.id &&
     item.subscriptionChargeDate !== undefined &&
-    isSameDay(new Date(item.subscriptionChargeDate), billingDate)
+    isSameDay(parseBillingDay(item.subscriptionChargeDate), billingDate)
   )) return false;
 
   const store = useSubscriptionsStore.getState();
@@ -106,4 +131,19 @@ export function reopenPaymentWithUndo(id: string, legacyBillingDate: Date): bool
     },
   });
   return true;
+}
+
+export function setSubscriptionStatusWithUndo(id: string, status: SubscriptionStatus): void {
+  const previous = currentSubscription(id);
+  if (!previous || previous.status === status) return;
+  useSubscriptionsStore.getState().setStatus(id, status);
+  const updated = currentSubscription(id);
+  haptic.success();
+  useUIStore.getState().showToast({
+    message: status === 'stopped' ? `Stopped tracking ${previous.name}` : `Tracking ${previous.name} again`,
+    actionLabel: 'Undo',
+    onAction: () => {
+      if (!restore(previous, updated)) chargeChanged();
+    },
+  });
 }

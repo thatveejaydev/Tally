@@ -14,13 +14,21 @@ import { router } from 'expo-router';
 import { format } from 'date-fns';
 import { useAccountsStore } from '../store/accountsStore';
 import { useBackupStore } from '../store/backupStore';
-import { getFxSnapshot } from '../store/fxStore';
+import { getFxSnapshot, useFxStore } from '../store/fxStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { backupDueFrom, backupNotifyAt } from './backupReminder';
 import { interestReminderTimes, interestScheduleOf } from './interest';
 import { formatMoney } from './money';
+import {
+  diffReminders,
+  executeReconcile,
+  isScheduleSynced,
+  nextRetryDelayMs,
+  snapshotFromScheduled,
+  type PlannedNotification,
+} from './reminderSync';
 import { estimatedHomeAmount, isForeign, plannedReminders, subscriptionCurrency, subscriptionTitle, type PlannedReminder } from './subscriptions';
 import type { Account, Subscription } from '../types/models';
 import { accountLabel } from './pockets';
@@ -180,15 +188,29 @@ let syncing: Promise<void> | null = null;
 let again = false;
 /** Signature of the last schedule written to the OS; an identical plan skips the native calls. */
 let lastSignature: string | null = null;
+let retryAttempt = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-interface Planned {
-  id: string;
-  fireAt: Date;
-  title: string;
-  body: string;
-  url: string;
-  channelId: string;
+function resetRetries(): void {
+  retryAttempt = 0;
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
 }
+
+function scheduleRetry(): void {
+  if (retryTimer) return;
+  const delay = nextRetryDelayMs(retryAttempt);
+  if (delay === null) return;
+  retryAttempt += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    scheduleSync({ preserveRetries: true });
+  }, delay);
+}
+
+type Planned = PlannedNotification;
 
 /** Everything that should be scheduled right now, soonest subscription reminders first. */
 function buildSchedule(now: Date): Planned[] {
@@ -219,30 +241,52 @@ async function syncNow(): Promise<void> {
   await configureNotifications();
   if ((await getReminderPermission()) !== 'granted') {
     lastSignature = null;
+    resetRetries();
     return;
   }
 
   const schedule = buildSchedule(new Date());
   const signature = signatureOf(schedule);
-  // Same plan as last time and the OS still holds exactly those reminders: nothing to do.
-  // (Runs on every foreground and data change, so this skips dozens of native calls.)
-  if (signature === lastSignature) {
-    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-    const ids = new Set(scheduled.map((n) => n.identifier));
-    if (ids.size === schedule.length && schedule.every((p) => ids.has(p.id))) return;
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  const snapshots = scheduled.map(snapshotFromScheduled);
+
+  // Same plan as the last successful sync and normalized OS snapshots match in full: nothing to do.
+  if (signature === lastSignature && isScheduleSynced(schedule, snapshots)) {
+    resetRetries();
+    return;
+  }
+
+  const diff = diffReminders(schedule, snapshots);
+  if (diff.toCancel.length === 0 && diff.toSchedule.length === 0) {
+    lastSignature = signature;
+    resetRetries();
+    return;
   }
 
   lastSignature = null;
-  // Tally schedules nothing else, so replacing everything keeps it simple and never leaves stale reminders.
-  await Notifications.cancelAllScheduledNotificationsAsync();
-  for (const p of schedule) {
-    await Notifications.scheduleNotificationAsync({
-      identifier: p.id,
-      content: { title: p.title, body: p.body, data: { url: p.url }, sound: true },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: p.fireAt, channelId: p.channelId },
-    });
+  const result = await executeReconcile(diff, {
+    cancel: (id) => Notifications.cancelScheduledNotificationAsync(id),
+    schedule: (p) =>
+      Notifications.scheduleNotificationAsync({
+        identifier: p.id,
+        content: {
+          title: p.title,
+          body: p.body,
+          data: { url: p.url, fireAt: p.fireAt.getTime(), channelId: p.channelId },
+          sound: true,
+        },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: p.fireAt, channelId: p.channelId },
+      }).then(() => undefined),
+    now: () => Date.now(),
+  });
+  if (result.allSucceeded) {
+    lastSignature = signature;
+    resetRetries();
+  } else if (result.failed > 0) {
+    scheduleRetry();
+  } else {
+    resetRetries();
   }
-  lastSignature = signature;
 }
 
 /** Rebuilds the reminder schedule (coalesces overlapping calls). Never throws. */
@@ -252,7 +296,9 @@ export function syncReminders(): Promise<void> {
     return syncing;
   }
   syncing = syncNow()
-    .catch(() => undefined)
+    .catch(() => {
+      scheduleRetry();
+    })
     .finally(() => {
       syncing = null;
       if (again) {
@@ -264,7 +310,8 @@ export function syncReminders(): Promise<void> {
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
-function scheduleSync(): void {
+function scheduleSync(options?: { preserveRetries?: boolean }): void {
+  if (!options?.preserveRetries) resetRetries();
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
     timer = null;
@@ -302,6 +349,10 @@ export function startReminders(): () => void {
     useTransactionsStore.subscribe((s, prev) => {
       if (s.transactions.length !== prev.transactions.length) scheduleSync();
     }),
+    // Foreign-subscription notification bodies include FX-converted estimates.
+    useFxStore.subscribe((s, prev) => {
+      if (s.market !== prev.market || s.manual !== prev.manual || s.markups !== prev.markups) scheduleSync();
+    }),
   ];
   // Rolling window: top the schedule up whenever the app is opened.
   const appState = AppState.addEventListener('change', (state) => {
@@ -323,6 +374,10 @@ export function startReminders(): () => void {
     unsubs.forEach((u) => u());
     appState.remove();
     tapSub.remove();
-    if (timer) clearTimeout(timer);
+    resetRetries();
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
   };
 }

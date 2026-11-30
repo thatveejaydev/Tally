@@ -3,8 +3,8 @@
  */
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns';
 import type { Category, Transaction } from '../types/models';
-import { dayKey } from './dates';
-import { isAdjustmentCategory } from './interest';
+import { dayKey } from './dates.ts';
+import { isAdjustmentCategory } from './interest.ts';
 
 export interface DateRange {
   start: Date;

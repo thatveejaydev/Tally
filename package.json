@@ -34,6 +34,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@types/react": "~19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
@@ -44,8 +45,8 @@
     "start": "node scripts/generate-logos.js && expo start",
     "android": "node scripts/generate-logos.js && expo start --android",
     "ios": "node scripts/generate-logos.js && expo start --ios",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test src/lib/__tests__/core.test.ts",
+    "typecheck": "tsc --noEmit && tsc --project tsconfig.test.json --noEmit",
+    "test": "node --test \"src/lib/__tests__/*.test.ts\"",
     "lint": "expo lint",
     "build:apk": "node scripts/generate-logos.js && npx eas-cli@latest build -p android --profile preview",
     "ota": "node scripts/generate-logos.js && npx eas-cli@latest update --channel preview --environment preview"

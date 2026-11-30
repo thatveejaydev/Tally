@@ -69,7 +69,7 @@ export interface Transaction {
   note?: string;
   /** Set when this expense was recorded as a payment of a subscription. */
   subscriptionId?: string;
-  /** Original billing day for this payment, independent of when it was paid. */
+  /** Original local billing day (yyyy-MM-dd), independent of when it was paid. */
   subscriptionChargeDate?: string;
   /**
    * Subscription payments: the provider's price for this charge, in the subscription's
@@ -105,6 +105,8 @@ export interface Subscription {
    * learned from the last payment (what the card was actually charged ÷ the price).
    */
   homeRate?: number;
+  /** App currency `homeRate` is in (older data: missing until tagged with the app currency on load). */
+  homeRateCurrency?: string;
   /** Card it's charged to. May point at a deleted card (the subscription is then stopped). */
   accountId: string;
   /** Expense category used for its payments. */
@@ -113,18 +115,18 @@ export interface Subscription {
   /** Every `interval` cycles (1 = every month, 2 = every other month…). */
   interval: number;
   /**
-   * Billing date that charge #0 falls on (ISO). Charge #n is computed from this, never from the
+   * Local billing day that charge #0 falls on (yyyy-MM-dd). Charge #n is computed from this, never from the
    * previous charge, so a subscription billed on the 31st returns to the 31st after short months.
    */
   anchorDate: string;
   /** Index of the next unresolved charge on the regular schedule. */
   nextIndex: number;
-  /** Billing days reopened from payment history, in chronological order. */
+  /** Local billing days (yyyy-MM-dd) reopened from payment history, in chronological order. */
   reopenedChargeDates?: string[];
   status: SubscriptionStatus;
   remindersEnabled: boolean;
   remindDaysBefore: ReminderLead;
-  /** When the free trial ends (ISO), if this started as a trial. */
+  /** Local day the free trial ends (yyyy-MM-dd), if this started as a trial. */
   trialEndsAt?: string;
   /** Account the subscription is registered to, for reference (optional). */
   email?: string;
@@ -173,14 +175,20 @@ export interface Settings {
 }
 
 /** Shape of a JSON backup file. */
+export interface BackupFx {
+  manual: Record<string, number>;
+  markups: Record<string, number>;
+}
+
 export interface BackupFile {
   app: 'tally';
-  /** 1 = before subscriptions (still importable), 2 = adds `subscriptions`. */
-  schemaVersion: 2;
+  /** Older versions remain importable. Version 3 adds portable FX preferences. */
+  schemaVersion: 3;
   exportedAt: string;
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];
   subscriptions: Subscription[];
   settings: Settings;
+  fx?: BackupFx;
 }

@@ -11,6 +11,7 @@ import {
 } from '../../constants/providers';
 import { radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
+import { cardGradientName } from '../../lib/colorNames';
 import { haptic } from '../../lib/haptics';
 import { canEarnInterest } from '../../lib/interest';
 import { parseToCentavos } from '../../lib/money';
@@ -133,7 +134,7 @@ export function CardDetailsForm({ draft, onChange, showErrors, existingBalance }
                         onChange({ customGradient: g });
                       }}
                       accessibilityRole="button"
-                      accessibilityLabel={`Color ${g[0]}`}
+                      accessibilityLabel={`${cardGradientName(g)} card color`}
                       accessibilityState={{ selected }}
                       style={[styles.swatch, { borderColor: selected ? colors.text : colors.transparent }]}
                     >

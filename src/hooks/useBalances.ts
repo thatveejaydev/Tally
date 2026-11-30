@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { buildAccountLabelMap } from '../lib/accountLabels';
 import { computeBalances, computeTotalBalance } from '../lib/balance';
 import { accountLabel, spendableSplit, withPocketsGrouped } from '../lib/pockets';
 import { sortAccounts, useAccountsStore } from '../store/accountsStore';
@@ -69,10 +70,33 @@ export function useSpendableSplit(): { spendable: number; saved: number } {
   return useMemo(() => spendableSplit(accounts, balances), [accounts, balances]);
 }
 
-/** Labels for pickers and rows: "Maya · Savings" for pockets (see `accountLabel`). */
+let labelCache: {
+  accounts: Account[];
+  labels: ReadonlyMap<string, string>;
+  labeler: (a: Account | undefined, fallback?: string) => string;
+} | null = null;
+
+function sharedLabelCache(accounts: Account[]) {
+  if (labelCache?.accounts !== accounts) {
+    const labels = buildAccountLabelMap(accounts);
+    const labeler = (a: Account | undefined, fallback = ''): string => {
+      if (!a) return fallback;
+      return labels.get(a.id) ?? accountLabel(a, accounts);
+    };
+    labelCache = { accounts, labels, labeler };
+  }
+  return labelCache;
+}
+
+/** O(1) lookup for a single account's display label; only re-renders when that label changes. */
+export function useAccountLabel(id: string | undefined, fallback = ''): string {
+  return useAccountsStore((s) => (id ? (sharedLabelCache(s.accounts).labels.get(id) ?? fallback) : fallback));
+}
+
+/** Labels for pickers and rows: "Maya · Savings" for pockets (precomputed Map per accounts change). */
 export function useAccountLabeler(): (a: Account | undefined, fallback?: string) => string {
   const accounts = useAccountsStore((s) => s.accounts);
-  return useMemo(() => (a, fallback = '') => (a ? accountLabel(a, accounts) : fallback), [accounts]);
+  return sharedLabelCache(accounts).labeler;
 }
 
 export function useAccount(id: string | undefined): Account | undefined {

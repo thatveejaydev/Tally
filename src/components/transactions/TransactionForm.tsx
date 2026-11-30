@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { parseISO } from 'date-fns';
@@ -23,8 +23,8 @@ import { useAccountLabeler, useBalances, useSortedAccounts } from '../../hooks/u
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
-import { format, isFutureDay, isSameDay, withTimeOf, yesterdayAtNow } from '../../lib/dates';
-import { afterDismiss } from '../../lib/deferred';
+import { format, isFutureDay, isSameDay, parseBillingDay, withTimeOf, yesterdayAtNow } from '../../lib/dates';
+import { flushStorage } from '../../lib/storage';
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory } from '../../lib/interest';
 import { centavosToInput, currencySymbol, parseToCentavos } from '../../lib/money';
@@ -40,7 +40,6 @@ import type { Account, Transaction, TransactionType } from '../../types/models';
 
 export const NOTE_MAX = 200;
 /** About the modal dismiss animation (Android fade_from_bottom ~210 ms). */
-const COMMIT_DELAY_MS = 250;
 
 interface Props {
   /** Existing transaction → edit mode. */
@@ -122,10 +121,60 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
   const [note, setNote] = useState(existing?.note ?? '');
   const [submitted, setSubmitted] = useState(false);
   const [sheet, setSheet] = useState<Sheet>(reopenOnMount && subscription ? 'reopen' : null);
-  const [billingDate, setBillingDate] = useState(() => existing ? new Date(existing.subscriptionChargeDate ?? existing.date) : new Date());
+  const [billingDate, setBillingDate] = useState(() =>
+    existing ? (existing.subscriptionChargeDate ? parseBillingDay(existing.subscriptionChargeDate) : parseISO(existing.date)) : new Date(),
+  );
   const [reopenError, setReopenError] = useState(false);
   const [iosDate, setIosDate] = useState(date);
   const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // A widget or shortcut tap while this form is open changes the route params: follow the new
+  // intent (type and any account it names) and keep everything else the user entered.
+  const [routeIntent, setRouteIntent] = useState({ initialType, initialAccountId, initialToAccountId });
+  if (
+    !existing &&
+    (routeIntent.initialType !== initialType ||
+      routeIntent.initialAccountId !== initialAccountId ||
+      routeIntent.initialToAccountId !== initialToAccountId)
+  ) {
+    setRouteIntent({ initialType, initialAccountId, initialToAccountId });
+    const nextFrom = initialAccountId && active.some((a) => a.id === initialAccountId) ? initialAccountId : accountId;
+    if (nextFrom !== accountId) setAccountId(nextFrom);
+    if (initialType && initialType !== type) {
+      setType(initialType);
+      setCategoryId(undefined);
+      if (initialType !== 'transfer') {
+        setFee('');
+        setFeeOpen(false);
+      }
+    }
+    // The type this form is switching to (the old `type` is still in scope this render).
+    if ((initialType ?? type) === 'transfer') {
+      const to = initialToAccountId && initialToAccountId !== nextFrom && active.some((a) => a.id === initialToAccountId)
+        ? initialToAccountId
+        : toAccountId && toAccountId !== nextFrom ? toAccountId : active.find((a) => a.id !== nextFrom)?.id;
+      if (to !== toAccountId) setToAccountId(to);
+    }
+  }
+
+  // A transfer opened with one card, then a second one was added: it becomes the "To" card.
+  if (!existing && type === 'transfer' && accountId !== undefined && toAccountId === undefined && active.length > 1) {
+    const to = active.find((a) => a.id !== accountId)?.id;
+    if (to) setToAccountId(to);
+  }
+
+  // Opened with no cards, then one was added from the picker: select it.
+  if (!existing && accountId === undefined && active.length > 0) {
+    const s = useSettingsStore.getState();
+    const first = pickDefaultAccount(active, initialAccountId, [s.defaultAccountId, s.lastUsedAccountId]);
+    if (first) {
+      setAccountId(first);
+      if (type === 'transfer' && toAccountId === undefined) {
+        const to = active.find((a) => a.id !== first)?.id;
+        if (to) setToAccountId(to);
+      }
+    }
+  }
 
   const typeColor = type === 'expense' ? colors.expense : type === 'income' ? colors.income : colors.transfer;
   const isTransfer = type === 'transfer';
@@ -156,6 +205,20 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
   const fromOptions = useMemo(() => (type === 'expense' ? spendableFirst(selectable) : selectable), [type, selectable]);
 
   const changeType = (t: TransactionType) => {
+    if (t === type) return;
+    // A subscription payment must stay an expense: as income or a transfer it would lose its
+    // link while the charge stays marked paid. Reopening the charge is the explicit way out.
+    if (subscription) {
+      Alert.alert(
+        `This is a ${subscription.name} payment`,
+        'It can only be an expense. To record it differently, reopen the charge first (this removes the payment), then add a new transaction.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Reopen charge…', onPress: remove },
+        ],
+      );
+      return;
+    }
     setType(t);
     // Reset incompatible fields.
     setCategoryId(undefined);
@@ -277,15 +340,14 @@ export function TransactionForm({ existing, initialAccountId, initialToAccountId
     };
     // Don't remember set-aside pockets as the go-to account.
     if (from && isSpendable(from)) useSettingsStore.getState().update({ lastUsedAccountId: accountId });
+    // Record it before confirming: a "saved" toast must never describe a transaction that a
+    // killed process could still lose. The write is then flushed to disk right away.
+    if (isEdit && existing) updateTransaction(existing.id, input);
+    else addTransaction(input);
+    void flushStorage();
     haptic.success();
     useUIStore.getState().showToast({ message: isEdit ? 'Transaction updated' : 'Transaction saved', tone: 'success' });
     router.back();
-    // Record it once the modal is mostly closed: the screens underneath (balances, lists, charts)
-    // then re-render after the dismiss animation instead of competing with it.
-    afterDismiss(() => {
-      if (isEdit && existing) updateTransaction(existing.id, input);
-      else addTransaction(input);
-    }, COMMIT_DELAY_MS);
   };
 
   const removeExpense = () => {

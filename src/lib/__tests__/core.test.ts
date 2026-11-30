@@ -294,7 +294,7 @@ test('trial reminder fires the day before the trial ends', () => {
 test('foreign-currency subscriptions convert with the rate from the last payment', () => {
   const usd = sub({ id: 'n', currency: 'USD', amount: 1549 }); // $15.49
   assert.equal(toHome(usd, 1549, 'PHP'), null); // never paid: unknown
-  const paid = { ...usd, homeRate: 90500 / 1549 }; // card was charged ₱905.00
+  const paid = { ...usd, homeRate: 90500 / 1549, homeRateCurrency: 'PHP' }; // card was charged ₱905.00
   assert.equal(toHome(paid, 1549, 'PHP'), 90500);
   assert.equal(toHome(paid, 1999, 'PHP'), Math.round(1999 * (90500 / 1549))); // after a price change
   assert.equal(toHome(sub({ currency: 'PHP' }), 54900, 'PHP'), 54900);
@@ -305,7 +305,7 @@ test('monthly total keeps unconverted currencies separate', () => {
   const total = totalMonthlyCost(
     [
       sub({ id: 'a', amount: 54900 }),
-      sub({ id: 'b', currency: 'USD', amount: 1000, homeRate: 58 }),
+      sub({ id: 'b', currency: 'USD', amount: 1000, homeRate: 58, homeRateCurrency: 'PHP' }),
       sub({ id: 'c', currency: 'USD', amount: 1200, cycle: 'yearly' }),
       sub({ id: 'd', currency: 'EUR', amount: 500 }),
       sub({ id: 'e', amount: 99900, status: 'stopped' }),
@@ -342,9 +342,9 @@ const fx = (partial: Partial<FxSnapshot> = {}): FxSnapshot => ({
 });
 
 test('rate priority: your rate > market + card markup > last payment', () => {
-  const usd = sub({ currency: 'USD', accountId: 'mari', homeRate: 60 });
-  assert.equal(resolveRate(usd, 'PHP', fx({ manual: { USD: 59 } }))?.source, 'manual');
-  const market = resolveRate(usd, 'PHP', fx({ markups: { 'mari:USD': 0.02 } }));
+  const usd = sub({ currency: 'USD', accountId: 'mari', homeRate: 60, homeRateCurrency: 'PHP' });
+  assert.equal(resolveRate(usd, 'PHP', fx({ manual: { 'USD:PHP': 59 } }))?.source, 'manual');
+  const market = resolveRate(usd, 'PHP', fx({ markups: { 'mari:USD:PHP': 0.02 } }));
   assert.equal(market?.source, 'market');
   assert.ok(Math.abs(market!.rate - 59.16) < 1e-9);
   // Market rates fetched for another app currency don't apply.
@@ -470,8 +470,9 @@ test('planBalanceMatch: interest only when the difference looks like interest', 
   assert.deepEqual(planBalanceMatch(-488_100, 5800), { expected: 5800, interest: 0, adjustment: -488_100, suspicious: true });
   // A small shortfall (fees, interest not paid yet) isn't suspicious.
   assert.deepEqual(planBalanceMatch(-500, 3000), { expected: 3000, interest: 0, adjustment: -500, suspicious: false });
-  // No interest expected at all: up to the ₱50 leeway counts as interest, more is suspicious.
-  assert.equal(planBalanceMatch(4000, 0).suspicious, false);
+  // No interest expected at all (e.g. matched again today): a small increase is an adjustment,
+  // not interest (a missed ₱40 deposit isn't booked as interest); more is suspicious.
+  assert.deepEqual(planBalanceMatch(4000, 0), { expected: 0, interest: 0, adjustment: 4000, suspicious: false });
   assert.deepEqual(planBalanceMatch(9000, 0), { expected: 0, interest: 0, adjustment: 9000, suspicious: true });
   // Up to 2x the expected amount is still interest (e.g. a promo rate).
   assert.equal(planBalanceMatch(11_000, 6000).suspicious, false);

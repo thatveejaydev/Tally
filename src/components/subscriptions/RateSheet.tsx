@@ -6,6 +6,7 @@ import { radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { currencySymbol } from '../../lib/money';
+import { legacyManualRate, manualRate } from '../../lib/subscriptions';
 import { FX_ATTRIBUTION, useFxStore } from '../../store/fxStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useUIStore } from '../../store/uiStore';
@@ -43,11 +44,15 @@ function RateSheetBody({ currency, onClose }: { currency: string; onClose: () =>
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const home = useSettingsStore((s) => s.currency);
-  const manual = useFxStore((s) => s.manual[currency]);
+  const manual = useFxStore((s) => manualRate(s, currency, home));
   const market = useFxStore((s) => (s.base === home ? s.market[currency] : undefined));
   const fetchedAt = useFxStore((s) => s.fetchedAt);
   const refreshing = useFxStore((s) => s.refreshing);
-  const [value, setValue] = useState(() => (manual ? formatRate(manual) : market ? formatRate(market) : ''));
+  // A rate set in an older version, whose app currency isn't known: offered for confirmation.
+  const legacy = useFxStore((s) => (manual === undefined ? legacyManualRate(s, currency) : undefined));
+  const [value, setValue] = useState(() =>
+    manual ? formatRate(manual) : legacy ? formatRate(legacy) : market ? formatRate(market) : '',
+  );
   const parsed = Number(value);
   const valid = value !== '' && Number.isFinite(parsed) && parsed > 0;
 
@@ -56,14 +61,14 @@ function RateSheetBody({ currency, onClose }: { currency: string; onClose: () =>
       haptic.error();
       return;
     }
-    useFxStore.getState().setManual(currency, parsed);
+    useFxStore.getState().setManual(currency, home, parsed);
     haptic.success();
     useUIStore.getState().showToast({ message: `${currency} rate saved`, tone: 'success' });
     onClose();
   };
 
   const useMarket = () => {
-    useFxStore.getState().setManual(currency, null);
+    useFxStore.getState().setManual(currency, home, null);
     haptic.success();
     useUIStore.getState().showToast({ message: `Using the market ${currency} rate`, tone: 'success' });
     onClose();
@@ -108,6 +113,11 @@ function RateSheetBody({ currency, onClose }: { currency: string; onClose: () =>
             />
           </View>
 
+          {legacy !== undefined ? (
+            <AppText variant="caption" tone="warning">
+              {`This is a rate you set in an older version of Tally. Check that it's in ${home}, then save it to use it.`}
+            </AppText>
+          ) : null}
           <AppText variant="caption" tone="subtle">
             {market
               ? `Market rate ${currencySymbol(home)}${formatRate(market)}${fetchedAt ? `, updated ${formatDistanceToNow(new Date(fetchedAt), { addSuffix: true })}` : ''}. Tally adds what your card usually charges on top once you've confirmed a payment.`
@@ -117,8 +127,10 @@ function RateSheetBody({ currency, onClose }: { currency: string; onClose: () =>
           </AppText>
 
           <View style={styles.actions}>
-            {manual !== undefined && market ? (
+            {(manual !== undefined || legacy !== undefined) && market ? (
               <Button label="Use market rate" variant="secondary" onPress={useMarket} style={styles.flex} />
+            ) : legacy !== undefined ? (
+              <Button label="Discard older rate" variant="secondary" onPress={useMarket} style={styles.flex} />
             ) : !market ? (
               <Button label="Retry" variant="secondary" onPress={() => void retry()} loading={refreshing} style={styles.flex} />
             ) : null}

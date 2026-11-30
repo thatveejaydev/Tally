@@ -6,9 +6,7 @@ import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { DEFAULT_CURRENCY } from '../lib/money';
 import { reorderSubset } from '../lib/reorder';
 import { canHavePockets, isPocket } from '../lib/pockets';
-import { useTransactionsStore } from './transactionsStore';
 import { useSettingsStore } from './settingsStore';
-import { useSubscriptionsStore } from './subscriptionsStore';
 
 export interface AccountInput {
   providerId: string;
@@ -52,8 +50,6 @@ interface AccountsState {
   /** Records the last month that has an interest entry. */
   /** Records that the balance was just matched against the bank (clears the interest reminder). */
   setInterestCheckedAt: (id: string, at: string) => void;
-  /** Deletes the account (and its pockets) AND every transaction that references them. Their subscriptions are stopped. */
-  deleteAccount: (id: string) => void;
   /**
    * Puts the given accounts in this order, within the slots they already hold (e.g. only the
    * active ones; archived accounts keep their place). Orders are renumbered 0…n-1.
@@ -224,18 +220,6 @@ export const useAccountsStore = create<AccountsState>()(
           accounts: s.accounts.map((a) => (a.id === id && a.interest ? { ...a, interest: { ...a.interest, checkedAt: at } } : a)),
         })),
 
-      deleteAccount: (id) => {
-        // Deleting a card deletes its pockets as well.
-        const ids = [id, ...get().accounts.filter((a) => a.parentId === id).map((a) => a.id)];
-        for (const x of ids) {
-          useTransactionsStore.getState().removeByAccount(x);
-          useSubscriptionsStore.getState().stopByAccount(x);
-        }
-        const gone = new Set(ids);
-        set((s) => ({ accounts: s.accounts.filter((a) => !gone.has(a.id)) }));
-        for (const x of ids) clearAccountReferences(x);
-      },
-
       reorderAccounts: (orderedIds) => {
         const next = reorderSubset(sortAccounts(get().accounts), orderedIds);
         const order = new Map(next.map((a, i) => [a.id, i]));
@@ -247,6 +231,7 @@ export const useAccountsStore = create<AccountsState>()(
     {
       name: STORAGE_KEYS.accounts,
       version: 1,
+      skipHydration: true,
       storage: asyncJSONStorage<Pick<AccountsState, 'accounts'>>(),
       partialize: (s) => ({ accounts: s.accounts }),
     },

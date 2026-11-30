@@ -1,18 +1,25 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { HIT_TARGET, spacing } from '../../constants/theme';
-import { useAccountLabeler } from '../../hooks/useBalances';
+import { useAccountLabel } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { monthLabel } from '../../lib/interest';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { formatTime } from '../../lib/dates';
-import { useAccountsStore } from '../../store/accountsStore';
 import { useCategoriesStore } from '../../store/categoriesStore';
-import type { Transaction } from '../../types/models';
+import type { Category, Transaction } from '../../types/models';
 import { CategoryIcon } from '../CategoryIcon';
 import { AppText } from '../ui/AppText';
 import { Icon } from '../ui/Icon';
+
+let categoryCache: { categories: Category[]; byId: ReadonlyMap<string, Category> } | null = null;
+function categoryMap(categories: Category[]): ReadonlyMap<string, Category> {
+  if (categoryCache?.categories !== categories) {
+    categoryCache = { categories, byId: new Map(categories.map((c) => [c.id, c])) };
+  }
+  return categoryCache.byId;
+}
 
 interface Props {
   tx: Transaction;
@@ -24,26 +31,29 @@ interface Props {
 export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspectiveAccountId }: Props) {
   const { colors } = useTheme();
   const money = useMoney();
-  const category = useCategoriesStore((s) => (tx.categoryId ? s.categories.find((c) => c.id === tx.categoryId) : undefined));
-  const from = useAccountsStore((s) => s.accounts.find((a) => a.id === tx.accountId));
-  const to = useAccountsStore((s) => (tx.toAccountId ? s.accounts.find((a) => a.id === tx.toAccountId) : undefined));
-  const label = useAccountLabeler();
-
   const isTransfer = tx.type === 'transfer';
+  const note = tx.note?.trim();
+  const category = useCategoriesStore((s) => (tx.categoryId ? categoryMap(s.categories).get(tx.categoryId) : undefined));
+  const fromLabel = useAccountLabel(
+    isTransfer || (!note && !tx.interestMonth) ? tx.accountId : undefined,
+    isTransfer ? 'Deleted' : 'Deleted account',
+  );
+  const toLabel = useAccountLabel(isTransfer ? tx.toAccountId : undefined, 'Deleted');
+
   const fee = tx.transferFee ?? 0;
 
   let title: string;
   let subtitle: string;
   if (isTransfer) {
     title = category && tx.categoryId ? category.name : 'Transfer';
-    subtitle = `${label(from, 'Deleted')} → ${label(to, 'Deleted')}`;
+    subtitle = `${fromLabel} → ${toLabel}`;
   } else {
     title = category?.name ?? 'Uncategorized';
-    subtitle = tx.note?.trim()
-      ? tx.note.trim()
+    subtitle = note
+      ? note
       : tx.interestMonth
         ? monthLabel(tx.interestMonth)
-        : label(from, 'Deleted account');
+        : fromLabel;
   }
 
   let amountText: string;

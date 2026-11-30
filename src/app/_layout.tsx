@@ -10,7 +10,9 @@ import { useSettingsStore } from '../store/settingsStore';
 import { useUIStore } from '../store/uiStore';
 import { ToastHost } from '../components/ui/Toast';
 import { AppLockGate } from '../components/AppLockGate';
+import { StorageRecovery } from '../components/StorageRecovery';
 import { startAutoBackup } from '../lib/autoBackup';
+import { cleanSharedExportCache } from '../lib/export';
 import { startReminders } from '../lib/reminders';
 import { startFxSync } from '../lib/fxSync';
 
@@ -21,18 +23,20 @@ export const unstable_settings = { initialRouteName: '(tabs)' };
 
 export default function RootLayout() {
   const { colors, isDark } = useTheme();
-  const hydrated = useHydration();
+  const hydration = useHydration();
+  const hydrated = hydration === 'ready';
 
   // Once persisted state is loaded: apply "hide balances by default" and hide the splash.
   useEffect(() => {
-    if (!hydrated) return;
-    useUIStore.getState().setBalancesHidden(useSettingsStore.getState().hideBalancesByDefault);
+    if (hydration === 'loading') return;
+    if (hydrated) useUIStore.getState().setBalancesHidden(useSettingsStore.getState().hideBalancesByDefault);
     SplashScreen.hideAsync().catch(() => undefined);
-  }, [hydrated]);
+  }, [hydration, hydrated]);
 
   // Daily on-device snapshots, only once real data is loaded (never snapshot an empty pre-load state).
   useEffect(() => {
     if (!hydrated) return;
+    cleanSharedExportCache();
     return startAutoBackup();
   }, [hydrated]);
 
@@ -69,7 +73,7 @@ export default function RootLayout() {
     };
   }, [isDark, colors]);
 
-  if (!hydrated) {
+  if (hydration === 'loading') {
     return <View style={[styles.flex, { backgroundColor: colors.background }]} />;
   }
 
@@ -85,36 +89,40 @@ export default function RootLayout() {
     <GestureHandlerRootView style={[styles.flex, { backgroundColor: colors.background }]}>
       <ThemeProvider value={navTheme}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        <AppLockGate>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: colors.background },
-            }}
-          >
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="transaction/new" options={modal} />
-            <Stack.Screen name="transaction/[id]" options={modal} />
-            <Stack.Screen name="card/new" options={modal} />
-            <Stack.Screen name="card/[id]" />
-            <Stack.Screen name="card/edit" options={modal} />
-            <Stack.Screen name="card/balance" options={modal} />
-            <Stack.Screen name="card/pocket" options={modal} />
-            <Stack.Screen name="categories" />
-            <Stack.Screen name="settings/preferences" />
-            <Stack.Screen name="settings/money" />
-            <Stack.Screen name="settings/rates" />
-            <Stack.Screen name="settings/reminders" />
-            <Stack.Screen name="settings/privacy" />
-            <Stack.Screen name="settings/data" />
-            <Stack.Screen name="settings/about" />
-            <Stack.Screen name="transactions" />
-            <Stack.Screen name="cards" />
-            <Stack.Screen name="subscription/new" options={modal} />
-            <Stack.Screen name="subscription/edit" options={modal} />
-            <Stack.Screen name="subscription/pay" options={modal} />
-            <Stack.Screen name="subscription/[id]" />
-          </Stack>
+        <AppLockGate key={hydration}>
+          {hydration === 'failed' ? (
+            <StorageRecovery />
+          ) : (
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: colors.background },
+              }}
+            >
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="transaction/new" options={modal} />
+              <Stack.Screen name="transaction/[id]" options={modal} />
+              <Stack.Screen name="card/new" options={modal} />
+              <Stack.Screen name="card/[id]" />
+              <Stack.Screen name="card/edit" options={modal} />
+              <Stack.Screen name="card/balance" options={modal} />
+              <Stack.Screen name="card/pocket" options={modal} />
+              <Stack.Screen name="categories" />
+              <Stack.Screen name="settings/preferences" />
+              <Stack.Screen name="settings/money" />
+              <Stack.Screen name="settings/rates" />
+              <Stack.Screen name="settings/reminders" />
+              <Stack.Screen name="settings/privacy" />
+              <Stack.Screen name="settings/data" />
+              <Stack.Screen name="settings/about" />
+              <Stack.Screen name="transactions" />
+              <Stack.Screen name="cards" />
+              <Stack.Screen name="subscription/new" options={modal} />
+              <Stack.Screen name="subscription/edit" options={modal} />
+              <Stack.Screen name="subscription/pay" options={modal} />
+              <Stack.Screen name="subscription/[id]" />
+            </Stack>
+          )}
         </AppLockGate>
         <ToastHost />
       </ThemeProvider>

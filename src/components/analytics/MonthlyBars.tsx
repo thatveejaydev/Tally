@@ -37,7 +37,7 @@ export function MonthlyBars({ data, selectedIndex, color, formatValue, onSelect,
   const plot = height - LABEL_SPACE;
 
   return (
-    <View style={[styles.wrap, { height: height + LABEL_SPACE }]} accessibilityRole="adjustable" accessibilityLabel="Monthly totals">
+    <View style={[styles.wrap, { height: height + LABEL_SPACE }]} accessibilityLabel="Monthly totals">
       {data.map((d, i) => {
         const selected = i === selectedIndex;
         const barH = d.value > 0 ? Math.max(MIN_BAR, (d.value / max) * (plot - LABEL_SPACE)) : 0;

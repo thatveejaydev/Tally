@@ -189,12 +189,15 @@ export interface BalanceMatchPlan {
  * Splits a Match bank difference into interest and an adjustment, so a missed transaction is
  * never booked as interest. `diff` = bank balance − Tally balance.
  *
+ * - Nothing expected (just matched, or no rate): an increase is an adjustment, never assumed
+ *   to be interest; the user can still type an interest amount.
  * - Up to about 2× the expected interest (min. ₱50 leeway): all of it is interest.
  * - A small shortfall (within the leeway): no interest paid yet, the rest is an adjustment.
  * - Much more is suspicious: the expected interest is suggested, the rest is an adjustment.
  * - Much less is suspicious too: no interest is suggested, all of it is an adjustment.
  */
 export function planBalanceMatch(diff: number, expected: number): BalanceMatchPlan {
+  if (expected <= 0 && diff > 0) return { expected, interest: 0, adjustment: diff, suspicious: diff > INTEREST_LEEWAY };
   const ceiling = Math.max(expected * 2, expected + INTEREST_LEEWAY);
   if (diff >= 0 && diff <= ceiling) return { expected, interest: diff, adjustment: 0, suspicious: false };
   if (diff < 0 && diff >= -INTEREST_LEEWAY) return { expected, interest: 0, adjustment: diff, suspicious: false };

@@ -17,7 +17,7 @@ import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { accruedInterest, lastInterestDate, planBalanceMatch } from '../../lib/interest';
-import { updateAccountBalance } from '../../lib/interestActions';
+import { markBalanceChecked, updateAccountBalance } from '../../lib/interestActions';
 import { centavosToInput, parseToCentavos } from '../../lib/money';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
@@ -95,6 +95,8 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
       return;
     }
     if (diff === 0) {
+      // Nothing to record, but the check itself still clears the interest reminder.
+      markBalanceChecked(account);
       haptic.success();
       useUIStore.getState().showToast({ message: `${label(account)} already matches`, tone: 'success' });
       router.back();
@@ -109,6 +111,10 @@ function UpdateBalanceForm({ account, accounts, onPickAccount }: { account: Acco
     useUIStore.getState().showToast({
       message: `${label(account)} updated${parts.length > 0 ? ` · ${parts.join(' · ')}` : ''}`,
       tone: 'success',
+      actionLabel: 'Undo',
+      onAction: () => {
+        if (!result.undo()) useUIStore.getState().showToast({ message: 'This balance changed since. Match it again to correct it.' });
+      },
     });
     router.back();
   };

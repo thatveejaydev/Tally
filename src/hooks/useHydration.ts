@@ -1,32 +1,154 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import type { StorageValue } from 'zustand/middleware';
 import { useAccountsStore } from '../store/accountsStore';
 import { useBackupStore } from '../store/backupStore';
 import { useCategoriesStore } from '../store/categoriesStore';
-import { useSettingsStore } from '../store/settingsStore';
+import { getSettingsSnapshot, useSettingsStore } from '../store/settingsStore';
 import { useFxStore } from '../store/fxStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
+import { blockStorageWrite, configureStorageVersion, restoreStorage, setStorageHydrated, STORAGE_KEYS } from '../lib/storage';
+import { prepareBackupReplacement } from '../lib/backupSnapshot';
+import { useUIStore } from '../store/uiStore';
+import type { Account, BackupFile } from '../types/models';
 
-const stores = [
-  useAccountsStore,
-  useTransactionsStore,
-  useCategoriesStore,
-  useSettingsStore,
-  useBackupStore,
-  useSubscriptionsStore,
-  useFxStore,
-] as const;
-
-function allHydrated(): boolean {
-  return stores.every((s) => s.persist.hasHydrated());
+const stores = {
+  [STORAGE_KEYS.accounts]: useAccountsStore,
+  [STORAGE_KEYS.transactions]: useTransactionsStore,
+  [STORAGE_KEYS.categories]: useCategoriesStore,
+  [STORAGE_KEYS.settings]: useSettingsStore,
+  [STORAGE_KEYS.backup]: useBackupStore,
+  [STORAGE_KEYS.subscriptions]: useSubscriptionsStore,
+  [STORAGE_KEYS.fx]: useFxStore,
+};
+type StoreKey = keyof typeof stores;
+const keys = Object.keys(stores) as StoreKey[];
+for (const key of keys) {
+  const { version = 0, migrate } = stores[key].persist.getOptions();
+  configureStorageVersion(key, version, !!migrate);
 }
+
+type HydrationStatus = 'loading' | 'ready' | 'failed';
+let status: HydrationStatus = 'loading';
+let failedKeys: StoreKey[] = [];
+let attempt: Promise<boolean> | null = null;
+const listeners = new Set<() => void>();
 
 function subscribe(onChange: () => void): () => void {
-  const unsubs = stores.map((s) => s.persist.onFinishHydration(onChange));
-  return () => unsubs.forEach((u) => u());
+  listeners.add(onChange);
+  return () => { listeners.delete(onChange); };
 }
 
-/** True once every persisted store has finished loading from AsyncStorage. */
-export function useHydration(): boolean {
-  return useSyncExternalStore(subscribe, allHydrated, allHydrated);
+const getStatus = () => status;
+
+/** Zustand reports failed hydration by leaving hasHydrated false after rehydrate settles. */
+export function retryHydration(reloadAll = false): Promise<boolean> {
+  if (attempt) return attempt;
+  attempt = (async () => {
+    await Promise.allSettled(keys.map((key) => {
+      const store = stores[key];
+      if (reloadAll || !store.persist.hasHydrated()) return store.persist.rehydrate();
+    }));
+    failedKeys = keys.filter((key) => !stores[key].persist.hasHydrated());
+    failedKeys.forEach(blockStorageWrite);
+    status = failedKeys.length === 0 ? 'ready' : 'failed';
+    setStorageHydrated(status === 'ready');
+    listeners.forEach((listener) => listener());
+    return status === 'ready';
+  })().finally(() => { attempt = null; });
+  return attempt;
+}
+
+/** Startup restore writes a validated snapshot before reopening the app. */
+export async function restoreDuringHydration(backup: BackupFile): Promise<void> {
+  const current = getSettingsSnapshot();
+  const settings = {
+    ...backup.settings,
+    ...(failedKeys.includes(STORAGE_KEYS.settings) ? null : {
+      appLockEnabled: current.appLockEnabled,
+      lockOnBackground: current.lockOnBackground,
+    }),
+  };
+  const { values } = prepareBackupReplacement({ ...backup, settings }, {
+    clearMarketCache: failedKeys.includes(STORAGE_KEYS.fx),
+    resetBackupMeta: failedKeys.includes(STORAGE_KEYS.backup),
+  });
+  await recover(values);
+}
+
+export function recoveryResetKind(): 'preferences' | 'ledger' {
+  const ledgerKeys: StoreKey[] = [STORAGE_KEYS.accounts, STORAGE_KEYS.transactions, STORAGE_KEYS.categories, STORAGE_KEYS.subscriptions];
+  return failedKeys.some((key) => ledgerKeys.includes(key)) ? 'ledger' : 'preferences';
+}
+
+/** Replaces only unreadable stores after keeping their original bytes. */
+export async function resetFailedStores(): Promise<void> {
+  await recover(failedKeys.map((key) => stored(key, recoveryDefault(key))));
+}
+
+function recoveryDefault(key: StoreKey): unknown {
+  switch (key) {
+    case STORAGE_KEYS.accounts: {
+      // The other stores may still have readable history. Keep every referenced account ID
+      // so that ledger entries remain restorable, even though the original card details are lost.
+      const ids = new Set<string>();
+      if (!failedKeys.includes(STORAGE_KEYS.transactions)) {
+        for (const tx of useTransactionsStore.getState().transactions) {
+          ids.add(tx.accountId);
+          if (tx.toAccountId) ids.add(tx.toAccountId);
+        }
+      }
+      if (!failedKeys.includes(STORAGE_KEYS.subscriptions)) {
+        for (const sub of useSubscriptionsStore.getState().subscriptions) ids.add(sub.accountId);
+      }
+      const currency = failedKeys.includes(STORAGE_KEYS.settings)
+        ? useSettingsStore.getInitialState().currency
+        : getSettingsSnapshot().currency;
+      const createdAt = new Date().toISOString();
+      const accounts: Account[] = [...ids].map((id, order) => ({
+        id,
+        providerId: 'custom',
+        name: `Recovered card ${order + 1}`,
+        kind: 'bank',
+        startingBalance: 0,
+        currency,
+        order,
+        archived: true,
+        createdAt,
+      }));
+      return { accounts };
+    }
+    case STORAGE_KEYS.transactions: return { transactions: [] };
+    case STORAGE_KEYS.categories: return { categories: useCategoriesStore.getInitialState().categories };
+    case STORAGE_KEYS.subscriptions: return { subscriptions: [] };
+    case STORAGE_KEYS.settings: {
+      const store = useSettingsStore;
+      return store.persist.getOptions().partialize!(store.getInitialState());
+    }
+    case STORAGE_KEYS.backup: {
+      const store = useBackupStore;
+      return store.persist.getOptions().partialize!(store.getInitialState());
+    }
+    case STORAGE_KEYS.fx: {
+      const store = useFxStore;
+      return store.persist.getOptions().partialize!(store.getInitialState());
+    }
+  }
+}
+
+async function recover(values: [string, StorageValue<unknown>][]): Promise<void> {
+  await restoreStorage(values, failedKeys);
+  useUIStore.getState().setFocusedAccountId(null);
+  if (!(await retryHydration(true))) throw new Error('Tally could not reopen its data after recovery.');
+}
+
+function stored(name: StoreKey, state: unknown): [string, StorageValue<unknown>] {
+  return [name, { state, version: stores[name].persist.getOptions().version }];
+}
+
+export function useHydration(): HydrationStatus {
+  useEffect(() => {
+    if (status === 'loading') void retryHydration();
+  }, []);
+  return useSyncExternalStore(subscribe, getStatus, getStatus);
 }

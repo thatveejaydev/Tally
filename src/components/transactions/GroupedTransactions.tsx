@@ -6,6 +6,7 @@ import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { dayLabel } from '../../lib/dates';
+import { useToday } from '../../hooks/useSubscriptions';
 import { groupByDay, type TransactionSection } from '../../lib/selectors';
 import type { Transaction } from '../../types/models';
 import { AppText } from '../ui/AppText';
@@ -86,7 +87,9 @@ interface Props {
  */
 export function GroupedTransactions({ transactions, perspectiveAccountId }: Props) {
   const { colors } = useTheme();
-  const sections = useMemo(() => groupByDay(transactions, dayLabel), [transactions]);
+  // "Today" / "Yesterday" headers move on at midnight.
+  const today = useToday();
+  const sections = useMemo(() => groupByDay(transactions, (iso) => dayLabel(iso, today)), [transactions, today]);
   return (
     <View style={styles.wrap}>
       {sections.map((section) => (

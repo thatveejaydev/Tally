@@ -8,7 +8,7 @@ import { spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { CURRENCIES, currencySymbol, type CurrencyInfo } from '../../lib/money';
-import { isForeign, subscriptionCurrency } from '../../lib/subscriptions';
+import { isForeign, legacyManualRate, manualRate, subscriptionCurrency } from '../../lib/subscriptions';
 import { useFxStore } from '../../store/fxStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
@@ -30,8 +30,10 @@ export default function ExchangeRatesScreen() {
   }, [subs, home]);
 
   const describe = (code: string) => {
-    const manual = fxManual[code];
+    const manual = manualRate({ manual: fxManual }, code, home);
     const rate = manual ?? (fxBase === home ? fxMarket[code] : undefined);
+    const legacy = manual === undefined ? legacyManualRate({ manual: fxManual }, code) : undefined;
+    if (legacy !== undefined) return `Your older rate ${formatRate(legacy)} · tap to confirm${rate !== undefined ? ` (market ${currencySymbol(home)}${formatRate(rate)})` : ''}`;
     if (rate === undefined) return 'No rate yet';
     return `1 ${code} = ${currencySymbol(home)}${formatRate(rate)} · ${manual !== undefined ? 'your rate' : 'market'}`;
   };

@@ -1,4 +1,4 @@
-import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID } from '../lib/interest';
+import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID } from '../lib/interest.ts';
 import type { Category } from '../types/models';
 
 /** Fixed ID used for the implicit "Transfer" pseudo-category. Not stored. */

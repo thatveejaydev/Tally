@@ -1,11 +1,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { isSameDay, setHours, startOfDay } from 'date-fns';
+import { isSameDay } from 'date-fns';
+import { billingDayKey } from '../lib/dates';
 import type { BillingCycle, ReminderLead, Subscription, SubscriptionStatus, Transaction } from '../types/models';
 import { newId, nowISO } from '../lib/id';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { formatMoney } from '../lib/money';
-import { chargeDate, firstIndexOnOrAfter, isForeign, migrateSubscription, nextChargeDate, resolveNextCharge, subscriptionCurrency, subscriptionTitle } from '../lib/subscriptions';
+import { chargeDate, firstIndexOnOrAfter, isForeign, migrateBillingDates, migrateSubscription, nextChargeDate, resolveNextCharge, subscriptionCurrency, subscriptionTitle } from '../lib/subscriptions';
 import { useFxStore } from './fxStore';
 import { useSettingsStore } from './settingsStore';
 import { useTransactionsStore } from './transactionsStore';
@@ -72,11 +73,8 @@ interface SubscriptionsState {
   stopByAccount: (accountId: string) => number;
   reassignCategory: (fromCategoryId: string, toCategoryId: string) => void;
   replaceAll: (subscriptions: Subscription[]) => void;
-}
-
-/** Stores a calendar day at local noon so time zones / DST never move it to another day. */
-function dayISO(d: Date): string {
-  return setHours(startOfDay(d), 12).toISOString();
+  /** Drops older payment rates that have no app currency recorded (relearned on the next payment). */
+  dropLegacyHomeRates: () => void;
 }
 
 function clean(input: SubscriptionInput) {
@@ -99,6 +97,18 @@ function clean(input: SubscriptionInput) {
   };
 }
 
+/** A payment rate from an older version, with no record of the app currency it was learned in. */
+function isUntaggedRate(sub: Subscription): boolean {
+  return sub.homeRate !== undefined && sub.homeRateCurrency === undefined;
+}
+
+/** Older payment rates of unknown currency are dropped rather than guessed; the next payment relearns it. */
+function dropUntaggedRate(sub: Subscription): Subscription {
+  if (!isUntaggedRate(sub)) return sub;
+  const { homeRate: _drop, ...rest } = sub;
+  return rest;
+}
+
 export function subscriptionsUsingAccount(subs: readonly Subscription[], accountId: string): Subscription[] {
   return subs.filter((s) => s.accountId === accountId);
 }
@@ -110,7 +120,7 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
 
       addSubscription: (input) => {
         const ts = nowISO();
-        const anchorDate = dayISO(input.nextChargeDate);
+        const anchorDate = billingDayKey(input.nextChargeDate);
         const sub: Subscription = {
           ...clean(input),
           id: newId(),
@@ -134,20 +144,20 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
               base.cycle !== sub.cycle || base.interval !== sub.interval || !isSameDay(input.nextChargeDate, chargeDate(sub, sub.nextIndex));
             // A new schedule starts over from the chosen next billing date.
             const schedule = scheduleChanged
-              ? { anchorDate: dayISO(input.nextChargeDate), nextIndex: 0 }
+              ? { anchorDate: billingDayKey(input.nextChargeDate), nextIndex: 0 }
               : { anchorDate: sub.anchorDate, nextIndex: sub.nextIndex };
             const trialEndsAt = input.isTrial
               ? scheduleChanged || !sub.trialEndsAt
-                ? dayISO(input.nextChargeDate)
+                ? billingDayKey(input.nextChargeDate)
                 : sub.trialEndsAt
               : undefined;
             // A rate learned for another currency no longer applies.
-            const homeRate = base.currency === subscriptionCurrency(sub, base.currency) ? sub.homeRate : undefined;
+            const keepRate = base.currency === subscriptionCurrency(sub, base.currency) && sub.homeRate !== undefined;
             const next: Subscription = {
               ...base,
               ...schedule,
               ...(sub.reopenedChargeDates?.length ? { reopenedChargeDates: sub.reopenedChargeDates } : null),
-              ...(homeRate !== undefined ? { homeRate } : null),
+              ...(keepRate ? { homeRate: sub.homeRate, ...(sub.homeRateCurrency ? { homeRateCurrency: sub.homeRateCurrency } : null) } : null),
               id: sub.id,
               status: sub.status,
               createdAt: sub.createdAt,
@@ -170,7 +180,7 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
       markPaid: (id, payment) => {
         const sub = get().subscriptions.find((s) => s.id === id);
         if (!sub || sub.status !== 'active') return undefined;
-        const billingDate = nextChargeDate(sub).toISOString();
+        const billingDate = billingDayKey(nextChargeDate(sub));
         if (payment.expectedChargeDate !== undefined && payment.expectedChargeDate !== billingDate) return undefined;
         const resolution = payment.advance === false ? {} : resolveNextCharge(sub);
         const home = useSettingsStore.getState().currency;
@@ -202,7 +212,7 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
                   // Remember the card used; it's usually where the next charge lands too.
                   accountId: payment.accountId,
                   ...(payment.updatePrice ? { amount: price } : null),
-                  ...(foreign && price > 0 ? { homeRate: amount / price } : null),
+                  ...(foreign && price > 0 ? { homeRate: amount / price, homeRateCurrency: home } : null),
                   updatedAt: nowISO(),
                 }
               : x,
@@ -213,7 +223,7 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
 
       skipCharge: (id, expectedChargeDate) => {
         const sub = get().subscriptions.find((s) => s.id === id);
-        if (!sub || sub.status !== 'active' || nextChargeDate(sub).toISOString() !== expectedChargeDate) return false;
+        if (!sub || sub.status !== 'active' || billingDayKey(nextChargeDate(sub)) !== expectedChargeDate) return false;
         const resolution = resolveNextCharge(sub);
         set((s) => ({
           subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, ...resolution, updatedAt: nowISO() } : x)),
@@ -225,8 +235,8 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
         const sub = get().subscriptions.find((s) => s.id === id);
         if (!sub || !Number.isFinite(date.getTime())) return undefined;
         const reopened = sub.reopenedChargeDates ?? [];
-        if (reopened.some((value) => isSameDay(new Date(value), date))) return undefined;
-        const value = dayISO(date);
+        const value = billingDayKey(date);
+        if (reopened.includes(value)) return undefined;
         const reopenedChargeDates = [...reopened, value].sort();
         set((s) => ({
           subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, reopenedChargeDates, updatedAt: nowISO() } : x)),
@@ -263,16 +273,27 @@ export const useSubscriptionsStore = create<SubscriptionsState>()(
           ),
         })),
 
-      replaceAll: (subscriptions) => set({ subscriptions: subscriptions.map(migrateSubscription) }),
+      replaceAll: (subscriptions) => {
+        // A payment rate with no recorded app currency (older backups) can't be trusted: drop it.
+        // The next payment teaches it again; market and manual rates still give estimates.
+        set({ subscriptions: subscriptions.map((x) => dropUntaggedRate(migrateBillingDates(migrateSubscription(x)))) });
+      },
+
+      dropLegacyHomeRates: () => {
+        const subs = get().subscriptions;
+        if (!subs.some(isUntaggedRate)) return;
+        set({ subscriptions: subs.map(dropUntaggedRate) });
+      },
     }),
     {
       name: STORAGE_KEYS.subscriptions,
-      version: 2,
+      version: 3,
+      skipHydration: true,
       storage: asyncJSONStorage<Pick<SubscriptionsState, 'subscriptions'>>(),
-      // v2: 'paused' and 'cancelled' merge into 'stopped'.
+      // v2: old statuses merge into stopped. v3: billing dates use local calendar-day keys.
       migrate: (persisted) => {
         const s = persisted as Partial<Pick<SubscriptionsState, 'subscriptions'>> | undefined;
-        return { subscriptions: (s?.subscriptions ?? []).map(migrateSubscription) };
+        return { subscriptions: (s?.subscriptions ?? []).map((sub) => migrateBillingDates(migrateSubscription(sub))) };
       },
       partialize: (s) => ({ subscriptions: s.subscriptions }),
     },

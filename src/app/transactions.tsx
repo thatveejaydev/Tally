@@ -19,6 +19,7 @@ import { useFilteredTransactions } from '../hooks/useFilteredTransactions';
 import { useMoney } from '../hooks/useMoney';
 import { useTheme } from '../hooks/useTheme';
 import { dayLabel } from '../lib/dates';
+import { useToday } from '../hooks/useSubscriptions';
 import { groupByDay, inRange, type DateRange } from '../lib/selectors';
 import { useCategoriesStore } from '../store/categoriesStore';
 import type { TransactionType } from '../types/models';
@@ -93,15 +94,17 @@ export default function AllTransactionsScreen() {
   // Typing stays responsive: the full-history filter runs on the deferred query.
   const deferredQuery = useDeferredValue(query);
   const list = useFilteredTransactions({ accountId, query: deferredQuery });
+  // Period filters ("This month", "Last 3 months"…) and day headers move on at midnight.
+  const today = useToday();
   const filtered = useMemo(() => {
-    const range = periodRange(period);
+    const range = periodRange(period, today);
     return list.filter(
       (t) => (type === 'all' || t.type === type) && (!range || inRange(t, range)) && (!categoryId || t.categoryId === categoryId),
     );
-  }, [list, type, period, categoryId]);
+  }, [list, type, period, categoryId, today]);
   // One category is all one type, so its total is meaningful (and matches Analytics).
   const categoryTotal = categoryId ? filtered.reduce((sum, t) => sum + t.amount, 0) : null;
-  const sections = useMemo(() => groupByDay(filtered, dayLabel), [filtered]);
+  const sections = useMemo(() => groupByDay(filtered, (iso) => dayLabel(iso, today)), [filtered, today]);
 
   const card = accountId ? all.find((a) => a.id === accountId) : undefined;
   const cardOptions: SheetOption<string | null>[] = [
@@ -195,7 +198,7 @@ export default function AllTransactionsScreen() {
       <OptionSheet
         visible={sheet === 'period'}
         title="Date"
-        options={periodOptions()}
+        options={periodOptions(today)}
         selected={period}
         onSelect={(v) => {
           setPeriod(v);

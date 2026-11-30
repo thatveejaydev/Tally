@@ -93,43 +93,36 @@ export function resolveLook(account: CardDisplayData): ResolvedLook {
 }
 
 /** Brand-styled card face. `size="mini"` is used in pickers and lists. */
-export const AccountCard = memo(function AccountCard({
-  account,
-  size = 'full',
-  width,
-  balance,
-  revealBalance,
-  style,
-  showBalance = true,
-  headerBalance = false,
-  footerAction,
-  pocketSummary = 'chips',
-}: Props) {
+export const AccountCard = memo(function AccountCard(props: Props) {
+  const showBalance = props.showBalance ?? true;
+  if (showBalance && props.balance === undefined) {
+    return <LiveAccountCard {...props} showBalance />;
+  }
+  if (showBalance) {
+    return <FormattedAccountCard {...props} showBalance balance={props.balance!} />;
+  }
+  if (props.account.parentId) {
+    return <StaticPocketCard {...props} showBalance={false} />;
+  }
+  return <AccountCardFace {...props} showBalance={false} />;
+});
+
+/** Subscribes to live balances, accounts, and currency only when no explicit balance prop is passed. */
+function LiveAccountCard(props: Props & { showBalance: true }) {
+  const { account, size = 'full', revealBalance, headerBalance = false, pocketSummary = 'chips' } = props;
   const accounts = useAccountsStore((st) => st.accounts);
   const balances = useBalances();
   const money = useMoney();
-  // A pocket is drawn with its card's look and name; its own balance stays its own.
+  const mini = size === 'mini';
   const parent = account.parentId ? accounts.find((a) => a.id === account.parentId) : undefined;
-  const face: CardDisplayData = parent
-    ? { ...parent, id: account.id, kind: account.kind, last4: undefined, archived: account.archived }
-    : account;
   const pockets = useMemo(
     () => (account.id && !account.parentId ? pocketsOf(accounts, account.id).filter((p) => !p.archived) : []),
     [accounts, account.id, account.parentId],
   );
-  const derived = account.id ? (pockets.length > 0 ? groupBalance(account.id, accounts, balances) : (balances[account.id] ?? 0)) : 0;
-  const value = balance ?? derived;
-  const height = width / CARD_RATIO;
-  const s = width / CARD_W; // scale factor from design space
-  const look = resolveLook(face);
-  const isCash = look.provider.id === CASH_PROVIDER_ID;
-  const mini = size === 'mini';
-  const radius = cardCornerRadius(size, width);
+  const value = account.id ? (pockets.length > 0 ? groupBalance(account.id, accounts, balances) : (balances[account.id] ?? 0)) : 0;
   const balanceText = money(value, { mask: !revealBalance, compact: mini });
-  const brand = look.provider.id === CUSTOM_PROVIDER_ID ? '' : `${look.provider.displayName} `;
-  const title = parent ? `${parent.name} ${account.name}` : account.name;
   const pocketChips =
-    showBalance && !mini && !headerBalance && pocketSummary === 'chips' && pockets.length > 0 && account.id
+    !mini && !headerBalance && pocketSummary === 'chips' && pockets.length > 0 && account.id
       ? [
           { label: mainPocketName(account), value: balances[account.id] ?? 0 },
           ...pockets.map((p) => ({ label: p.name, value: balances[p.id] ?? 0 })),
@@ -137,9 +130,79 @@ export const AccountCard = memo(function AccountCard({
       : [];
   const chipText = pocketChips.slice(0, MAX_POCKET_CHIPS).map((c) => ({ label: c.label, value: money(c.value, { mask: !revealBalance, compact: true }) }));
   const moreChips = pocketChips.length - chipText.length;
+  const pocketA11y = pocketChips.map((c) => `, ${c.label} ${money(c.value, { mask: !revealBalance })}`).join('');
+
+  return (
+    <AccountCardFace
+      {...props}
+      parent={parent}
+      hasPockets={pockets.length > 0}
+      balanceText={balanceText}
+      chipText={chipText}
+      moreChips={moreChips}
+      pocketA11y={pocketA11y}
+    />
+  );
+}
+
+/** Formats an explicit balance prop without subscribing to live balances or transactions. */
+function FormattedAccountCard(props: Props & { showBalance: true; balance: number }) {
+  const { account, size = 'full', balance, revealBalance } = props;
+  const money = useMoney();
+  const balanceText = money(balance, { mask: !revealBalance, compact: size === 'mini' });
+  if (account.parentId) {
+    return <StaticPocketCard {...props} balanceText={balanceText} />;
+  }
+  return <AccountCardFace {...props} balanceText={balanceText} />;
+}
+
+/** Looks up only the parent card when rendering a pocket without live balances. */
+function StaticPocketCard(props: Props & { balanceText?: string }) {
+  const parentId = props.account.parentId;
+  const parent = useAccountsStore((st) => (parentId ? st.accounts.find((a) => a.id === parentId) : undefined));
+  return <AccountCardFace {...props} parent={parent} />;
+}
+
+interface FaceProps extends Props {
+  parent?: Account;
+  hasPockets?: boolean;
+  balanceText?: string;
+  chipText?: { label: string; value: string }[];
+  moreChips?: number;
+  pocketA11y?: string;
+}
+
+function AccountCardFace({
+  account,
+  parent,
+  size = 'full',
+  width,
+  style,
+  showBalance = true,
+  headerBalance = false,
+  footerAction,
+  pocketSummary = 'chips',
+  hasPockets = false,
+  balanceText,
+  chipText = [],
+  moreChips = 0,
+  pocketA11y = '',
+}: FaceProps) {
+  // A pocket is drawn with its card's look and name; its own balance stays its own.
+  const face: CardDisplayData = parent
+    ? { ...parent, id: account.id, kind: account.kind, last4: undefined, archived: account.archived }
+    : account;
+  const height = width / CARD_RATIO;
+  const s = width / CARD_W; // scale factor from design space
+  const look = resolveLook(face);
+  const isCash = look.provider.id === CASH_PROVIDER_ID;
+  const mini = size === 'mini';
+  const radius = cardCornerRadius(size, width);
+  const brand = look.provider.id === CUSTOM_PROVIDER_ID ? '' : `${look.provider.displayName} `;
+  const title = parent ? `${parent.name} ${account.name}` : account.name;
   const a11y = `${title}, ${brand}${KIND_LABELS[account.kind]}${
-    showBalance ? `, ${pockets.length > 0 ? 'total ' : ''}balance ${balanceText}` : ''
-  }${pocketChips.map((c) => `, ${c.label} ${money(c.value, { mask: !revealBalance })}`).join('')}${account.archived ? ', archived' : ''}`;
+    showBalance && balanceText !== undefined ? `, ${hasPockets ? 'total ' : ''}balance ${balanceText}` : ''
+  }${pocketA11y}${account.archived ? ', archived' : ''}`;
 
   if (isCash && headerBalance && !mini) {
     // Only the wallet's top edge shows in a stack: put the name and balance right there.
@@ -150,7 +213,7 @@ export const AccountCard = memo(function AccountCard({
           <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[styles.embossed, styles.flex, { color: look.ink, fontSize: 18 * s, fontWeight: '800' }]}>
             {account.name}
           </Text>
-          {showBalance ? <HeaderBalance text={balanceText} ink={look.ink} s={s} /> : null}
+          {showBalance && balanceText !== undefined ? <HeaderBalance text={balanceText} ink={look.ink} s={s} /> : null}
         </View>
       </View>
     );
@@ -212,7 +275,7 @@ export const AccountCard = memo(function AccountCard({
             height={(mini ? 34 : 26) * s}
             maxWidth={width * (mini ? 0.8 : 0.55)}
           />
-          {!mini && headerBalance && showBalance ? (
+          {!mini && headerBalance && showBalance && balanceText !== undefined ? (
             <HeaderBalance text={balanceText} ink={look.ink} s={s} />
           ) : !mini ? (
             <View style={[styles.kindPill, { borderColor: hexA(look.ink, 0.35), paddingHorizontal: 9 * s, height: 22 * s }]}>
@@ -244,7 +307,7 @@ export const AccountCard = memo(function AccountCard({
           mini={mini}
           s={s}
           ink={look.ink}
-          name={showBalance && !mini && pocketSummary === 'label' && pockets.length > 0 ? 'Total balance' : undefined}
+          name={showBalance && !mini && pocketSummary === 'label' && hasPockets ? 'Total balance' : undefined}
           balance={showBalance ? balanceText : undefined}
           last4={face.last4}
           pockets={chipText}
@@ -254,7 +317,7 @@ export const AccountCard = memo(function AccountCard({
       {account.archived ? <View style={[StyleSheet.absoluteFill, styles.archivedVeil, { borderRadius: radius }]} /> : null}
     </View>
   );
-});
+}
 
 function HeaderBalance({ text, ink, s }: { text: string; ink: string; s: number }) {
   return (

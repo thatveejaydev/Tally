@@ -11,7 +11,7 @@ import { accruedInterest, interestReminderDue, interestScheduleOf, lastInterestD
 import { sortAccounts, useAccountsStore } from '../../store/accountsStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
-import { useToday } from '../../hooks/useSubscriptions';
+import { useClock } from '../../hooks/useClock';
 import { AppText } from '../ui/AppText';
 import { Icon } from '../ui/Icon';
 import { AccountCard } from './AccountCard';
@@ -27,10 +27,9 @@ export function useInterestNudgeItems() {
   const freq = useSettingsStore((s) => s.interestReminder);
   const monthDay = useSettingsStore((s) => s.interestReminderMonthDay);
   const reminderHour = useSettingsStore((s) => s.reminderHour);
-  // Re-evaluated when the day changes; a reminder passing later today shows on the next open.
-  const today = useToday();
+  // Ticks at midnight and at the reminder hour, so it appears when the phone reminder fires.
+  const now = useClock(reminderHour);
   return useMemo(() => {
-    const now = new Date();
     const sch = interestScheduleOf({ interestReminder: freq, interestReminderMonthDay: monthDay, reminderHour });
     return sortAccounts(accounts)
       .filter((a) => !a.archived && a.interest && interestReminderDue(a.interest, sch, now))
@@ -39,8 +38,7 @@ export function useInterestNudgeItems() {
         // Interest expected since the last match (shown only; recorded by Match bank).
         estimate: accruedInterest(a.interest!, balances[a.id] ?? 0, lastInterestDate(transactions, a.id), now),
       }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts, transactions, balances, freq, monthDay, reminderHour, today]);
+  }, [accounts, transactions, balances, freq, monthDay, reminderHour, now]);
 }
 
 /** Reminders sheet: accounts to match against the bank app so their interest gets recorded. */

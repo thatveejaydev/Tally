@@ -80,6 +80,7 @@ export const useCategoriesStore = create<CategoriesState>()(
     {
       name: STORAGE_KEYS.categories,
       version: 3,
+      skipHydration: true,
       storage: asyncJSONStorage<Pick<CategoriesState, 'categories'>>(),
       // v2: adds the "Balance adjustment" system categories. v3: drops the old `isDefault` flag.
       migrate: (persisted) => {

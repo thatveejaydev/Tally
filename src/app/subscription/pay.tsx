@@ -47,6 +47,25 @@ export default function PaySubscriptionScreen() {
       </View>
     );
   }
+  if (sub.status === 'stopped') {
+    return (
+      <View style={styles.flex}>
+        <ModalHeader title="Confirm payment" />
+        <View style={styles.stopped}>
+          <EmptyState
+            icon="pause-circle-outline"
+            title={`${subscriptionTitle(sub)} is stopped`}
+            message="This subscription is no longer active, so this charge can't be confirmed. Open the subscription to review or resume it."
+          />
+          <Button
+            label="View subscription"
+            icon="arrow-forward"
+            onPress={() => router.replace({ pathname: '/subscription/[id]', params: { id: sub.id } })}
+          />
+        </View>
+      </View>
+    );
+  }
   return <PayForm sub={sub} focusAmount={focus === 'amount'} />;
 }
 
@@ -213,6 +232,7 @@ function PayForm({ sub, focusAmount }: { sub: Subscription; focusAmount?: boolea
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  stopped: { alignItems: 'center', paddingHorizontal: spacing.xl },
   content: { paddingBottom: spacing.xxxl, gap: spacing.lg },
   padded: { paddingHorizontal: spacing.xl },
   hero: { alignItems: 'center', gap: spacing.xs, paddingTop: spacing.sm },

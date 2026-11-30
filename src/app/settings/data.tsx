@@ -9,7 +9,7 @@ import { OptionSheet } from '../../components/ui/OptionSheet';
 import { spacing } from '../../constants/theme';
 import { useSortedAccounts } from '../../hooks/useBalances';
 import { useTheme } from '../../hooks/useTheme';
-import { listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../../lib/autoBackup';
+import { backupEntryLabel, listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../../lib/autoBackup';
 import { backUpNow } from '../../lib/backupActions';
 import { applyBackup, askExportDestination, exportTransactionsCSV, pickBackup, resetAllData, type BackupSummary } from '../../lib/export';
 import { haptic } from '../../lib/haptics';
@@ -28,10 +28,23 @@ export default function DataSettingsScreen() {
   const txCount = useTransactionsStore((st) => st.transactions.length);
   const lastExportAt = useBackupStore((st) => st.lastExportAt);
   const { due: backupDue } = useBackupReminder();
-  const [busy, setBusy] = useState<'backup' | 'csv' | 'restore' | null>(null);
+  const [busy, setBusy] = useState<'backup' | 'csv' | 'restore' | 'reset' | null>(null);
   const [snapshots, setSnapshots] = useState<AutoBackupEntry[]>([]);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const toast = useUIStore.getState().showToast;
+
+  const runReplacement = async (action: 'restore' | 'reset', replace: () => Promise<void>) => {
+    setBusy(action);
+    try {
+      await replace();
+      haptic.success();
+      toast({ message: action === 'restore' ? 'Backup restored' : 'All data was reset', tone: 'success' });
+    } catch {
+      Alert.alert('Could not save changes', 'Tally could not save the recovery copy or the replacement data. Your open data was kept. Free up some space and try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const runBackup = async () => {
     try {
@@ -66,11 +79,7 @@ export default function DataSettingsScreen() {
         {
           text: 'Restore & overwrite',
           style: 'destructive',
-          onPress: () => {
-            applyBackup(backup);
-            haptic.success();
-            toast({ message: 'Backup restored', tone: 'success' });
-          },
+          onPress: () => void runReplacement('restore', () => applyBackup(backup)),
         },
       ],
     );
@@ -119,11 +128,7 @@ export default function DataSettingsScreen() {
             {
               text: 'Erase everything',
               style: 'destructive',
-              onPress: () => {
-                resetAllData();
-                haptic.success();
-                toast({ message: 'All data was reset' });
-              },
+              onPress: () => void runReplacement('reset', resetAllData),
             },
           ]),
       },
@@ -134,7 +139,7 @@ export default function DataSettingsScreen() {
     ...snapshots.map((e, i) => ({
       value: i,
       label: isToday(e.date) ? 'Today' : isYesterday(e.date) ? 'Yesterday' : format(e.date, 'EEEE, MMM d'),
-      description: e.file.modificationTime ? `Auto-backup · saved at ${format(new Date(e.file.modificationTime), 'h:mm a')}` : 'Auto-backup',
+      description: `${backupEntryLabel(e)} · ${format(e.date, 'h:mm a')}`,
       left: <Icon name="time-outline" size={22} color={colors.textMuted} />,
     })),
     {
@@ -154,7 +159,7 @@ export default function DataSettingsScreen() {
           title="Restore"
           message={
             snapshots.length > 0
-              ? 'Pick a daily auto-backup from this phone, or a backup file. Restoring replaces your current data.'
+              ? 'Pick an on-device backup or a backup file. Restoring replaces your current data.'
               : 'No auto-backups on this phone yet. Pick a backup file instead. Restoring replaces your current data.'
           }
           options={restoreOptions}
@@ -172,7 +177,7 @@ export default function DataSettingsScreen() {
         </AppText>
       </View>
 
-      <SettingsSection title="Backups" footer="Tally saves a copy on this phone every day and keeps the last 7. Uninstalling Tally removes them, so tap Back up now to keep a copy off this phone.">
+      <SettingsSection title="Backups" footer="Tally keeps up to 7 daily copies and 5 copies from before restores, resets or card deletions. Uninstalling Tally removes them, so tap Back up now to keep a copy off this phone.">
         <SettingsRow
           icon="shield-checkmark-outline"
           label={busy === 'backup' ? 'Preparing backup…' : 'Back up now'}
@@ -201,7 +206,7 @@ export default function DataSettingsScreen() {
       </SettingsSection>
 
       <SettingsDivider />
-      <SettingsRow icon="trash-outline" label="Reset all data" destructive onPress={confirmReset} />
+      <SettingsRow icon="trash-outline" label="Reset all data" destructive onPress={confirmReset} disabled={busy !== null} />
     </SettingsPage>
   );
 }

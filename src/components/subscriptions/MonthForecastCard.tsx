@@ -40,10 +40,12 @@ export function MonthForecastCard() {
 
   const f = useMemo(() => monthForecast(subs, transactions, home, fx, today), [subs, transactions, home, fx, today]);
   const yearly = useMemo(() => totalMonthlyCost(subs, home, fx), [subs, home, fx]);
-  // Credit cards are skipped: a charge adds to what's owed rather than needing money on the card.
+  // Only cards you can still top up are checked: credit cards are skipped (a charge adds to what's
+  // owed), and so are deleted or archived cards (there's nothing to open or fund).
   const shortfalls = useMemo(() => {
-    const credit = new Set(accounts.filter((a) => a.kind === 'credit').map((a) => a.id));
-    return monthShortfalls(subs, balances, home, fx, today, credit);
+    const usable = new Set(accounts.filter((a) => !a.archived && a.kind !== 'credit').map((a) => a.id));
+    const onUsable = subs.filter((s) => usable.has(s.accountId));
+    return monthShortfalls(onUsable, balances, home, fx, today);
   }, [subs, balances, home, fx, today, accounts]);
 
   /** Foreign currencies used by active subscriptions with no rate (rates are edited in Settings). */
@@ -52,7 +54,7 @@ export function MonthForecastCard() {
     for (const s of subs) {
       if (s.status !== 'active' || !isForeign(s, home)) continue;
       const cur = subscriptionCurrency(s, home);
-      if (resolveRate({ currency: cur, accountId: '', homeRate: s.homeRate }, home, fx) === null) seen.add(cur);
+      if (resolveRate({ currency: cur, accountId: '', homeRate: s.homeRate, homeRateCurrency: s.homeRateCurrency }, home, fx) === null) seen.add(cur);
     }
     return [...seen];
   }, [subs, home, fx]);

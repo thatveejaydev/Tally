@@ -104,36 +104,39 @@ export function PocketsSection({ account }: { account: Account }) {
     <View style={styles.wrap}>
       {header}
       <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        {rows.map((r, i) => (
-          <View key={r.key}>
-            {i > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
-            <PressableScale
-              onPress={r.onPress}
-              scaleTo={0.98}
-              accessibilityRole="button"
-              accessibilityLabel={`${r.name}, ${money(r.balance)}. ${r.a11y}`}
-              style={[styles.row, r.archived && styles.dim]}
-            >
-              <View style={[styles.badge, { backgroundColor: colors.surfaceAlt }]}>
-                <AppText variant="bodyStrong">
-                  {r.name.charAt(0).toUpperCase()}
+        {rows.map((r, i) => {
+          const balanceText = money(r.balance, { mask: true });
+          return (
+            <View key={r.key}>
+              {i > 0 ? <View style={[styles.sep, { backgroundColor: colors.separator }]} /> : null}
+              <PressableScale
+                onPress={r.onPress}
+                scaleTo={0.98}
+                accessibilityRole="button"
+                accessibilityLabel={`${r.name}, ${balanceText}. ${r.a11y}`}
+                style={[styles.row, r.archived && styles.dim]}
+              >
+                <View style={[styles.badge, { backgroundColor: colors.surfaceAlt }]}>
+                  <AppText variant="bodyStrong">
+                    {r.name.charAt(0).toUpperCase()}
+                  </AppText>
+                </View>
+                <View style={styles.flex}>
+                  <AppText variant="bodyStrong" numberOfLines={1}>
+                    {r.name}
+                  </AppText>
+                  <AppText variant="caption" tone="subtle" numberOfLines={1}>
+                    {r.hint}
+                  </AppText>
+                </View>
+                <AppText variant="bodyStrong" tabular numberOfLines={1}>
+                  {balanceText}
                 </AppText>
-              </View>
-              <View style={styles.flex}>
-                <AppText variant="bodyStrong" numberOfLines={1}>
-                  {r.name}
-                </AppText>
-                <AppText variant="caption" tone="subtle" numberOfLines={1}>
-                  {r.hint}
-                </AppText>
-              </View>
-              <AppText variant="bodyStrong" tabular numberOfLines={1}>
-                {money(r.balance)}
-              </AppText>
-              <Icon name={i === 0 ? 'create-outline' : 'chevron-forward'} size={16} color={colors.textSubtle} />
-            </PressableScale>
-          </View>
-        ))}
+                <Icon name={i === 0 ? 'create-outline' : 'chevron-forward'} size={16} color={colors.textSubtle} />
+              </PressableScale>
+            </View>
+          );
+        })}
       </View>
       <BottomSheet visible={renaming} title="Rename balance" message={`The name of ${account.name}'s own balance, next to its pockets.`} onClose={() => setRenaming(false)}>
         <TextField value={mainName} onChangeText={setMainName} placeholder="e.g. Wallet" maxLength={20} autoCapitalize="words" autoFocus />

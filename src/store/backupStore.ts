@@ -26,6 +26,7 @@ export const useBackupStore = create<BackupState>()(
     {
       name: STORAGE_KEYS.backup,
       version: 1,
+      skipHydration: true,
       storage: asyncJSONStorage<BackupMeta>(),
       partialize: (s) => ({ lastExportAt: s.lastExportAt, reminderSnoozedUntil: s.reminderSnoozedUntil }),
     },

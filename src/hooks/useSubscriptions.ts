@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState } from 'react-native';
-import { isSameDay } from 'date-fns';
+import { useCallback, useMemo } from 'react';
+import { useClock } from './useClock';
 import {
   dueCharges,
   nextChargeDate,
@@ -9,6 +8,7 @@ import {
   remindedCharges,
   upcomingCharges,
   type FxSnapshot,
+  type MonthlyTotal,
   type DueCharge,
   type RemindedCharge,
   type UpcomingCharge,
@@ -19,16 +19,9 @@ import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useMoney } from './useMoney';
 import type { Subscription } from '../types/models';
 
-/** Today's date, refreshed when the app returns to the foreground on a new day. */
+/** Today's date, refreshed at midnight while open and on returning to the foreground on a new day. */
 export function useToday(): Date {
-  const [today, setToday] = useState(() => new Date());
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setToday((prev) => (isSameDay(prev, new Date()) ? prev : new Date()));
-    });
-    return () => sub.remove();
-  }, []);
-  return today;
+  return useClock();
 }
 
 export interface SortedSubscriptions {
@@ -74,8 +67,10 @@ export function useUpcomingCharges(days: number): UpcomingCharge[] {
 /** Upcoming charges whose phone reminder has already gone off (what the bell lists). */
 export function useRemindedCharges(): RemindedCharge[] {
   const subs = useSubscriptionsStore((s) => s.subscriptions);
-  const today = useToday();
-  return useMemo(() => remindedCharges(subs, today), [subs, today]);
+  const hour = useSettingsStore((s) => s.reminderHour);
+  // Also ticks at the reminder hour, when the phone notifications fire.
+  const now = useClock(hour);
+  return useMemo(() => remindedCharges(subs, now, hour), [subs, now, hour]);
 }
 
 /** Formats an amount in a subscription's own currency (e.g. "$15.49" for a USD plan). */
@@ -86,6 +81,25 @@ export function useSubscriptionMoney() {
     (sub: Subscription, amount: number = sub.amount, opts: { mask?: boolean } = {}) =>
       money(amount, { ...opts, currency: subscriptionCurrency(sub, home) }),
     [money, home],
+  );
+}
+
+/**
+ * Formats a monthly total with the amounts that couldn't be converted yet kept visible,
+ * e.g. "₱549.00 + $20.00", rather than showing ₱0 for a card whose only plan is in USD.
+ */
+export function useMonthlyTotalText() {
+  const money = useMoney();
+  return useCallback(
+    (t: MonthlyTotal, opts: { multiplier?: number; mask?: boolean } = {}) => {
+      const k = opts.multiplier ?? 1;
+      const parts = [
+        t.total > 0 || t.unconverted.length === 0 ? money(t.total * k, { mask: opts.mask }) : null,
+        ...t.unconverted.map((u) => money(u.amount * k, { currency: u.currency, mask: opts.mask })),
+      ].filter((p): p is string => p !== null);
+      return parts.join(' + ');
+    },
+    [money],
   );
 }
 

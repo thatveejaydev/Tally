@@ -12,12 +12,19 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CURRENCIES } from '../lib/money';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
-import { impliedMarkup, markupKey, type FxSnapshot } from '../lib/subscriptions';
+import { impliedMarkup, legacyManualKey, markupKey, pairKey, setAsideLegacyFx, type FxSnapshot } from '../lib/subscriptions';
 
 const SOURCE = 'https://open.er-api.com/v6/latest/';
 export const FX_ATTRIBUTION = { label: 'Rates by Exchange Rate API', url: 'https://www.exchangerate-api.com' };
 const REFRESH_AFTER_MS = 12 * 60 * 60 * 1000;
 const TIMEOUT_MS = 10_000;
+let marketRequest: AbortController | undefined;
+
+/** A data reset must not let an older request repopulate the market cache. */
+export function cancelFxMarketRequest(): void {
+  marketRequest?.abort();
+  marketRequest = undefined;
+}
 
 export type RefreshResult = 'ok' | 'skipped' | 'error';
 
@@ -25,10 +32,15 @@ interface FxState extends FxSnapshot {
   refreshing: boolean;
   /** Fetches market rates for the app currency when they're missing or older than 12 hours. */
   refresh: (home: string, opts?: { force?: boolean }) => Promise<RefreshResult>;
-  /** `null` clears the override and goes back to the market rate. */
-  setManual: (currency: string, rate: number | null) => void;
+  /** Sets the rate for `currency` in the app currency `home`; `null` goes back to the market rate. */
+  setManual: (currency: string, home: string, rate: number | null) => void;
   /** Learns a card's markup from a confirmed payment (`charged` in app currency, `price` in `currency`). */
   learnMarkup: (accountId: string, currency: string, home: string, charged: number, price: number) => void;
+  /**
+   * Older rates and markups had no app currency. Manual ones are set aside (legacyManualKey) for
+   * the user to confirm; markups are dropped. Scoped entries are untouched, so it's safe to repeat.
+   */
+  setAsideLegacy: () => void;
 }
 
 function snapshotOf(s: FxSnapshot): FxSnapshot {
@@ -52,6 +64,7 @@ export const useFxStore = create<FxState>()(
         if (fresh && !opts.force) return 'skipped';
         set({ refreshing: true });
         const controller = new AbortController();
+        marketRequest = controller;
         const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
         try {
           const res = await fetch(`${SOURCE}${encodeURIComponent(home)}`, { signal: controller.signal });
@@ -64,21 +77,28 @@ export const useFxStore = create<FxState>()(
             const perHome = data.rates[code];
             if (code !== home && typeof perHome === 'number' && perHome > 0) market[code] = 1 / perHome;
           }
+          if (marketRequest !== controller) return 'skipped';
           set({ base: home, market, fetchedAt: new Date().toISOString() });
           return 'ok';
         } catch {
           return 'error';
         } finally {
           clearTimeout(timer);
-          set({ refreshing: false });
+          if (marketRequest === controller) {
+            marketRequest = undefined;
+            set({ refreshing: false });
+          }
         }
       },
 
-      setManual: (currency, rate) =>
+      setManual: (currency, home, rate) =>
         set((s) => {
           const manual = { ...s.manual };
-          if (rate !== null && rate > 0) manual[currency] = rate;
-          else delete manual[currency];
+          const key = pairKey(currency, home);
+          if (rate !== null && Number.isFinite(rate) && rate > 0) manual[key] = rate;
+          else delete manual[key];
+          // Saving or clearing a rate settles any set-aside older rate for this currency.
+          delete manual[legacyManualKey(currency)];
           return { manual };
         }),
 
@@ -88,12 +108,18 @@ export const useFxStore = create<FxState>()(
         if (market === undefined) return;
         const m = impliedMarkup(charged, price, market);
         if (m === null) return;
-        set({ markups: { ...s.markups, [markupKey(accountId, currency)]: m } });
+        set({ markups: { ...s.markups, [markupKey(accountId, currency, home)]: m } });
+      },
+
+      setAsideLegacy: () => {
+        const scoped = setAsideLegacyFx(get());
+        if (scoped) set(scoped);
       },
     }),
     {
       name: STORAGE_KEYS.fx,
       version: 1,
+      skipHydration: true,
       storage: asyncJSONStorage<FxSnapshot>(),
       partialize: (s) => snapshotOf(s),
     },

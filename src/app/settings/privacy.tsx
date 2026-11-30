@@ -1,26 +1,47 @@
+import { useRef } from 'react';
 import { Alert } from 'react-native';
 import { authenticate, canUseDeviceAuth } from '../../components/AppLockGate';
 import { SettingsPage, SettingsRow, SettingsSection } from '../../components/settings/SettingsList';
 import { haptic } from '../../lib/haptics';
+import { withLockSuppressed } from '../../lib/lockSuppression';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useUIStore } from '../../store/uiStore';
 
 export default function PrivacySettingsScreen() {
   const s = useSettingsStore();
+  const toggling = useRef(false);
 
   const toggleAppLock = async (next: boolean) => {
-    if (next) {
-      const check = await canUseDeviceAuth();
-      if (!check.ok) {
-        Alert.alert('App Lock unavailable', check.reason);
-        return;
+    if (toggling.current) return;
+    toggling.current = true;
+    try {
+      if (next) {
+        const check = await canUseDeviceAuth();
+        if (check.status !== 'ready') {
+          Alert.alert('App Lock unavailable', check.reason);
+          return;
+        }
+        if (await withLockSuppressed(() => authenticate('Confirm to turn on App Lock'))) {
+          s.update({ appLockEnabled: true });
+          haptic.success();
+        }
+      } else {
+        const check = await canUseDeviceAuth();
+        if (check.status === 'error') {
+          Alert.alert('Could not verify device lock', check.reason);
+          return;
+        }
+        // Removing the OS screen lock already requires the current device credential, so a
+        // definite 'not-enrolled' result implies the holder knew it and nothing remains to prompt.
+        if (
+          check.status === 'not-enrolled' ||
+          (await withLockSuppressed(() => authenticate('Confirm to turn off App Lock')))
+        ) {
+          s.update({ appLockEnabled: false });
+        }
       }
-      if (await authenticate('Confirm to turn on App Lock')) {
-        s.update({ appLockEnabled: true });
-        haptic.success();
-      }
-    } else if (await authenticate('Confirm to turn off App Lock')) {
-      s.update({ appLockEnabled: false });
+    } finally {
+      toggling.current = false;
     }
   };
 

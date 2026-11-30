@@ -2,8 +2,7 @@ import { Fragment, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { radius, spacing } from '../../constants/theme';
-import { useMoney } from '../../hooks/useMoney';
-import { useFx } from '../../hooks/useSubscriptions';
+import { useFx, useMonthlyTotalText } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
 import { format } from '../../lib/dates';
 import { nextChargeDate, totalMonthlyCost } from '../../lib/subscriptions';
@@ -24,10 +23,10 @@ const MAX_AVATARS = 3;
  */
 export function CardSubscriptions({ subscriptions, cardName }: { subscriptions: Subscription[]; cardName: string }) {
   const { colors } = useTheme();
-  const money = useMoney();
   const home = useSettingsStore((s) => s.currency);
   const fx = useFx();
   const [open, setOpen] = useState(false);
+  const totalText = useMonthlyTotalText();
 
   if (subscriptions.length === 0) return null;
 
@@ -38,7 +37,7 @@ export function CardSubscriptions({ subscriptions, cardName }: { subscriptions: 
   const approx = '≈ ';
   const summary =
     active.length > 0
-      ? `${approx}${money(perMonth.total)}/mo${next ? ` · next ${format(next, 'MMM d')}` : ''}`
+      ? `${approx}${totalText(perMonth)}/mo${next ? ` · next ${format(next, 'MMM d')}` : ''}`
       : 'None active';
   const count = `${subscriptions.length} subscription${subscriptions.length === 1 ? '' : 's'}`;
 
@@ -77,7 +76,7 @@ export function CardSubscriptions({ subscriptions, cardName }: { subscriptions: 
       <BottomSheet
         visible={open}
         title={`Subscriptions on ${cardName}`}
-        message={active.length > 0 ? `${approx}${money(perMonth.total)}/mo charged to this card` : undefined}
+        message={active.length > 0 ? `${approx}${totalText(perMonth)}/mo charged to this card` : undefined}
         onClose={() => setOpen(false)}
       >
         <ScrollView style={styles.list}>

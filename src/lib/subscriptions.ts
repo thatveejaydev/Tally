@@ -8,23 +8,33 @@
  */
 import { addMonths, addWeeks, differenceInCalendarDays, endOfDay, format, setHours, startOfDay, startOfMonth, subDays } from 'date-fns';
 import type { BillingCycle, Subscription, Transaction } from '../types/models';
+import { billingDayKey, parseBillingDay } from './dates.ts';
 
 type Schedule = Pick<Subscription, 'anchorDate' | 'cycle' | 'interval'>;
 
 const CYCLE_MONTHS: Record<Exclude<BillingCycle, 'weekly'>, number> = { monthly: 1, quarterly: 3, yearly: 12 };
 
-/** Safety cap for catch-up loops (e.g. a weekly subscription untouched for years). */
-const MAX_STEPS = 5000;
-
-/** Date of charge #index. Always computed from the anchor, so month-end dates don't drift. */
 /** Older data had separate 'paused' and 'cancelled' statuses; both now mean 'stopped'. */
 export function migrateSubscription(sub: Subscription): Subscription {
   const status = sub.status as string;
   return status === 'paused' || status === 'cancelled' ? { ...sub, status: 'stopped' } : sub;
 }
 
+/** Interpret legacy ISO timestamps in the device's timezone at migration time. */
+export function migrateBillingDates(sub: Subscription): Subscription {
+  return {
+    ...sub,
+    anchorDate: billingDayKey(sub.anchorDate),
+    ...(sub.trialEndsAt === undefined ? null : { trialEndsAt: billingDayKey(sub.trialEndsAt) }),
+    ...(sub.reopenedChargeDates === undefined ? null : {
+      reopenedChargeDates: [...new Set(sub.reopenedChargeDates.map(billingDayKey))].sort(),
+    }),
+  };
+}
+
+/** Date of charge #index. Always computed from the anchor, so month-end dates don't drift. */
 export function chargeDate(sub: Schedule, index: number): Date {
-  const anchor = new Date(sub.anchorDate);
+  const anchor = parseBillingDay(sub.anchorDate);
   const steps = Math.max(1, Math.round(sub.interval)) * index;
   return sub.cycle === 'weekly' ? addWeeks(anchor, steps) : addMonths(anchor, CYCLE_MONTHS[sub.cycle] * steps);
 }
@@ -32,7 +42,7 @@ export function chargeDate(sub: Schedule, index: number): Date {
 export function nextChargeDate(sub: Subscription): Date {
   const scheduled = chargeDate(sub, sub.nextIndex);
   const reopened = sub.reopenedChargeDates?.[0];
-  if (reopened && startOfDay(new Date(reopened)) < startOfDay(scheduled)) return new Date(reopened);
+  if (reopened && startOfDay(parseBillingDay(reopened)) < startOfDay(scheduled)) return parseBillingDay(reopened);
   return scheduled;
 }
 
@@ -41,16 +51,19 @@ export function resolveNextCharge(sub: Subscription): Pick<Subscription, 'nextIn
   const day = startOfDay(nextChargeDate(sub)).getTime();
   return {
     nextIndex: sub.nextIndex + Number(startOfDay(chargeDate(sub, sub.nextIndex)).getTime() === day),
-    reopenedChargeDates: sub.reopenedChargeDates?.filter((date) => startOfDay(new Date(date)).getTime() !== day),
+    reopenedChargeDates: sub.reopenedChargeDates?.filter((date) => startOfDay(parseBillingDay(date)).getTime() !== day),
   };
 }
 
 /** First charge index whose calendar day is on or after `day`. */
 export function firstIndexOnOrAfter(sub: Schedule, day: Date): number {
-  const target = startOfDay(day).getTime();
-  let i = 0;
-  while (i < MAX_STEPS && startOfDay(chargeDate(sub, i)).getTime() < target) i++;
-  return i;
+  const target = startOfDay(day);
+  const anchor = parseBillingDay(sub.anchorDate);
+  const interval = Math.max(1, Math.round(sub.interval));
+  if (sub.cycle === 'weekly') return Math.max(0, Math.ceil(differenceInCalendarDays(target, anchor) / (7 * interval)));
+  const monthDelta = (target.getFullYear() - anchor.getFullYear()) * 12 + target.getMonth() - anchor.getMonth();
+  const index = Math.max(0, Math.floor(monthDelta / (CYCLE_MONTHS[sub.cycle] * interval)));
+  return index + Number(startOfDay(chargeDate(sub, index)) < target);
 }
 
 /** Number of charges whose day has arrived but that haven't been paid or skipped. */
@@ -60,17 +73,18 @@ export function pendingCount(sub: Subscription, now: Date = new Date()): number 
 }
 
 function unresolvedCountBefore(sub: Subscription, limit: number): number {
+  const indexAtLimit = firstIndexOnOrAfter(sub, new Date(limit));
+  const end = indexAtLimit + Number(chargeDate(sub, indexAtLimit).getTime() < limit);
   const days = new Set<number>();
-  for (let n = 0; n < MAX_STEPS; n++) {
-    const date = chargeDate(sub, sub.nextIndex + n);
-    if (!(date.getTime() < limit)) break;
-    days.add(startOfDay(date).getTime());
-  }
   for (const value of sub.reopenedChargeDates ?? []) {
-    const date = new Date(value);
-    if (date.getTime() < limit) days.add(startOfDay(date).getTime());
+    const date = parseBillingDay(value);
+    if (date.getTime() >= limit) continue;
+    const index = firstIndexOnOrAfter(sub, date);
+    if (index < sub.nextIndex || index >= end || differenceInCalendarDays(chargeDate(sub, index), date) !== 0) {
+      days.add(startOfDay(date).getTime());
+    }
   }
-  return days.size;
+  return Math.max(0, end - sub.nextIndex) + days.size;
 }
 
 export interface DueCharge {
@@ -116,24 +130,28 @@ export interface RemindedCharge extends UpcomingCharge {
 
 /**
  * Upcoming (not yet due) charges whose phone reminder has gone off, so the in-app list matches
- * the notifications: from `remindDaysBefore` days ahead, or from the day before a trial ends.
+ * the notifications: from `remindDaysBefore` days ahead, or from the day before a trial ends,
+ * each from the reminder `hour` on (the time the phone notification fires), not from midnight.
  * Nothing when the subscription's reminders are off.
  */
-export function remindedCharges(subs: readonly Subscription[], now: Date = new Date()): RemindedCharge[] {
+export function remindedCharges(subs: readonly Subscription[], now: Date = new Date(), hour: number = REMINDER_HOUR): RemindedCharge[] {
   const out: RemindedCharge[] = [];
+  const firedBy = (day: Date) => setHours(startOfDay(day), hour).getTime() <= now.getTime();
   for (const s of subs) {
     if (s.status !== 'active' || !s.remindersEnabled || pendingCount(s, now) > 0) continue;
     if (isInTrial(s, now) && s.trialEndsAt) {
-      const end = new Date(s.trialEndsAt);
+      const end = parseBillingDay(s.trialEndsAt);
       const daysAway = differenceInCalendarDays(end, now);
-      if (daysAway <= 1) {
+      if (daysAway <= 1 && firedBy(subDays(end, 1))) {
         out.push({ subscription: s, date: end, daysAway, trial: true });
         continue;
       }
     }
     const date = nextChargeDate(s);
     const daysAway = differenceInCalendarDays(date, now);
-    if (daysAway >= 1 && daysAway <= s.remindDaysBefore) out.push({ subscription: s, date, daysAway, trial: false });
+    if (daysAway >= 1 && daysAway <= s.remindDaysBefore && firedBy(subDays(date, s.remindDaysBefore))) {
+      out.push({ subscription: s, date, daysAway, trial: false });
+    }
   }
   return out.sort((a, b) => a.date.getTime() - b.date.getTime());
 }
@@ -171,7 +189,10 @@ export interface FxSnapshot {
   market: Record<string, number>;
   /** ISO time of the last successful fetch. */
   fetchedAt: string | null;
-  /** Rates the user typed in (same units). They win over everything else. */
+  /**
+   * Rates the user typed in, by pairKey(currency, appCurrency): app-currency units per 1 unit of
+   * the currency. They win over everything else, but only for the app currency they were set in.
+   */
   manual: Record<string, number>;
   /** Learned card markup over the market rate, by markupKey() (0.012 = +1.2%). */
   markups: Record<string, number>;
@@ -179,8 +200,55 @@ export interface FxSnapshot {
 
 export const EMPTY_FX: FxSnapshot = { base: null, market: {}, fetchedAt: null, manual: {}, markups: {} };
 
-export function markupKey(accountId: string, currency: string): string {
-  return `${accountId}:${currency}`;
+/** Key of a user-set rate: `currency` priced in `home` (the app currency), e.g. "USD:PHP". */
+export function pairKey(currency: string, home: string): string {
+  return `${currency}:${home}`;
+}
+
+/** Key of a learned card markup for `currency` charged in `home`. */
+export function markupKey(accountId: string, currency: string, home: string): string {
+  return `${accountId}:${currency}:${home}`;
+}
+
+/** Where a user rate from an older version waits for confirmation (its app currency is unknown). */
+export function legacyManualKey(currency: string): string {
+  return `legacy:${currency}`;
+}
+
+/** A set-aside older rate for `currency`, shown in Exchange rates to confirm. Not used for estimates. */
+export function legacyManualRate(fx: Pick<FxSnapshot, 'manual'>, currency: string): number | undefined {
+  const r = fx.manual[legacyManualKey(currency)];
+  return r !== undefined && r > 0 ? r : undefined;
+}
+
+/** The rate the user set for `currency` in the app currency `home`, if any. */
+export function manualRate(fx: Pick<FxSnapshot, 'manual'>, currency: string, home: string): number | undefined {
+  const r = fx.manual[pairKey(currency, home)];
+  return r !== undefined && r > 0 ? r : undefined;
+}
+
+/**
+ * Older versions stored user rates by currency alone ("USD") and markups by card and currency
+ * ("card:USD"), with no app currency, which can't be established afterwards: manual rates are set aside
+ * under legacyManualKey() for the user to confirm, learned markups are dropped (relearned on the
+ * next payment). Nothing is guessed. Already-scoped entries are kept.
+ */
+export function setAsideLegacyFx(fx: Pick<FxSnapshot, 'manual' | 'markups'>): Pick<FxSnapshot, 'manual' | 'markups'> | null {
+  let changed = false;
+  const manual: Record<string, number> = {};
+  for (const [k, v] of Object.entries(fx.manual)) {
+    if (k.includes(':')) manual[k] = v;
+    else {
+      changed = true;
+      manual[legacyManualKey(k)] ??= v;
+    }
+  }
+  const markups: Record<string, number> = {};
+  for (const [k, v] of Object.entries(fx.markups)) {
+    if (k.split(':').length >= 3) markups[k] = v;
+    else changed = true;
+  }
+  return changed ? { manual, markups } : null;
 }
 
 export type RateSource = 'manual' | 'market' | 'payment';
@@ -193,7 +261,7 @@ export interface ResolvedRate {
   markup: number;
 }
 
-type Convertible = Pick<Subscription, 'currency' | 'homeRate' | 'accountId'>;
+type Convertible = Pick<Subscription, 'currency' | 'homeRate' | 'homeRateCurrency' | 'accountId'>;
 
 /**
  * Best available rate for a foreign-currency subscription:
@@ -203,14 +271,17 @@ type Convertible = Pick<Subscription, 'currency' | 'homeRate' | 'accountId'>;
 export function resolveRate(sub: Convertible, home: string, fx: FxSnapshot = EMPTY_FX): ResolvedRate | null {
   const cur = subscriptionCurrency(sub, home);
   if (cur === home) return { rate: 1, source: 'manual', markup: 0 };
-  const manual = fx.manual[cur];
-  if (manual !== undefined && manual > 0) return { rate: manual, source: 'manual', markup: 0 };
+  const manual = manualRate(fx, cur, home);
+  if (manual !== undefined) return { rate: manual, source: 'manual', markup: 0 };
   const market = fx.base === home ? fx.market[cur] : undefined;
   if (market !== undefined && market > 0) {
-    const markup = fx.markups[markupKey(sub.accountId, cur)] ?? 0;
+    const markup = fx.markups[markupKey(sub.accountId, cur, home)] ?? 0;
     return { rate: market * (1 + markup), source: 'market', markup };
   }
-  if (sub.homeRate !== undefined && sub.homeRate > 0) return { rate: sub.homeRate, source: 'payment', markup: 0 };
+  // The last payment's rate only counts in the app currency it was paid in.
+  if (sub.homeRate !== undefined && sub.homeRate > 0 && sub.homeRateCurrency === home) {
+    return { rate: sub.homeRate, source: 'payment', markup: 0 };
+  }
   return null;
 }
 
@@ -273,7 +344,7 @@ export function cycleSuffix(cycle: BillingCycle, interval: number): string {
 }
 
 export function isInTrial(sub: Subscription, now: Date = new Date()): boolean {
-  return sub.trialEndsAt !== undefined && startOfDay(new Date(sub.trialEndsAt)).getTime() >= startOfDay(now).getTime();
+  return sub.trialEndsAt !== undefined && startOfDay(parseBillingDay(sub.trialEndsAt)).getTime() >= startOfDay(now).getTime();
 }
 
 /** "Today", "Tomorrow", "In 3 days", "2 days ago", "Dec 12". */
@@ -539,7 +610,7 @@ export function plannedReminders(sub: Subscription, now: Date = new Date(), perS
   if (sub.status !== 'active' || !sub.remindersEnabled) return [];
   const out: PlannedReminder[] = [];
   const at = (d: Date) => setHours(startOfDay(d), hour);
-  const trialEnd = isInTrial(sub, now) && sub.trialEndsAt ? new Date(sub.trialEndsAt) : null;
+  const trialEnd = isInTrial(sub, now) && sub.trialEndsAt ? parseBillingDay(sub.trialEndsAt) : null;
 
   if (trialEnd) {
     const fireAt = at(subDays(trialEnd, 1));
@@ -551,7 +622,7 @@ export function plannedReminders(sub: Subscription, now: Date = new Date(), perS
   const dates = new Map<number, { date: Date; key: number | string }>();
   const today = startOfDay(now).getTime();
   for (const value of sub.reopenedChargeDates ?? []) {
-    const date = new Date(value);
+    const date = parseBillingDay(value);
     const day = startOfDay(date).getTime();
     if (day >= today) dates.set(day, { date, key: value });
   }

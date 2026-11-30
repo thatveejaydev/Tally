@@ -82,10 +82,8 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
       {state.routes.slice(0, half).map((_, i) => renderTab(i))}
       <View style={styles.addSlot}>
         <PressableScale
-          onPress={() => {
-            haptic.medium();
-            router.push('/transaction/new');
-          }}
+          onPress={() => router.push('/transaction/new')}
+          hapticFeedback="medium"
           pressOnTouch
           scaleTo={0.93}
           accessibilityRole="button"

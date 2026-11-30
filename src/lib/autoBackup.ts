@@ -6,69 +6,171 @@
  */
 import { AppState } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
+import { moveAsync } from 'expo-file-system/legacy';
 import { format, parse } from 'date-fns';
 import { useAccountsStore } from '../store/accountsStore';
 import { useCategoriesStore } from '../store/categoriesStore';
+import { useFxStore } from '../store/fxStore';
+import { useSettingsStore } from '../store/settingsStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
-import { buildBackup, validateBackup, type BackupSummary } from './export';
+import { buildBackup } from './backupSnapshot';
+import { validateBackup, type BackupSummary } from './backupSchema';
+import { newId } from './id';
+import { isStorageHydrated } from './storage';
+import type { BackupFile } from '../types/models';
 
 const KEEP_DAYS = 7;
+const KEEP_PRE_OPERATION = 5;
 const DEBOUNCE_MS = 4000;
-const PREFIX = 'auto-';
 const DATE_FMT = 'yyyy-MM-dd';
+const DAILY_NAME = /^auto-(\d{4}-\d{2}-\d{2})(?:-(\d+)-[\w-]+)?\.json$/;
+const PRE_OPERATION_NAME = /^pre-(restore|reset|delete)-(\d+)-[\w-]+\.json$/;
+type Operation = 'restore' | 'reset' | 'delete';
+let lastStamp: number | undefined;
+
+function snapshotStamp(now: number): number {
+  // Start above the last saved generation even if the device clock changed since then.
+  lastStamp ??= scanBackups().reduce((latest, entry) => Math.max(latest, entry.date.getTime()), 0);
+  lastStamp = Math.max(now, lastStamp + 1);
+  return lastStamp;
+}
 
 function backupDir(): Directory {
   return new Directory(Paths.document, 'auto-backups');
 }
 
-function todayFileName(): string {
-  return `${PREFIX}${format(new Date(), DATE_FMT)}.json`;
-}
-
-/** True when today's snapshot is already on disk. */
-function hasTodaySnapshot(): boolean {
-  try {
-    return new File(backupDir(), todayFileName()).exists;
-  } catch {
-    return false;
-  }
-}
-
 export interface AutoBackupEntry {
-  /** Day the snapshot was taken. */
+  kind: 'daily' | Operation;
   date: Date;
   file: File;
 }
 
-/** Snapshots on this device, newest first. */
-export function listAutoBackups(): AutoBackupEntry[] {
+interface ScannedBackupEntry extends AutoBackupEntry {
+  name: string;
+  day?: string;
+}
+
+export function backupEntryLabel(entry: AutoBackupEntry): string {
+  switch (entry.kind) {
+    case 'restore': return 'Before restoring data';
+    case 'reset': return 'Before resetting data';
+    case 'delete': return 'Before deleting a card or pocket';
+    case 'daily': return 'Daily auto-backup';
+  }
+}
+
+function scanBackups(): ScannedBackupEntry[] {
   try {
     const dir = backupDir();
     if (!dir.exists) return [];
     return dir
       .list()
-      .filter((f): f is File => f instanceof File && f.name.startsWith(PREFIX) && f.name.endsWith('.json'))
-      .map((file) => ({ file, date: parse(file.name.slice(PREFIX.length, -'.json'.length), DATE_FMT, new Date()) }))
-      .filter((e) => !Number.isNaN(e.date.getTime()))
+      .flatMap((file): ScannedBackupEntry[] => {
+        if (!(file instanceof File)) return [];
+        try {
+          const name = file.name;
+          const pre = PRE_OPERATION_NAME.exec(name);
+          const daily = DAILY_NAME.exec(name);
+          if (!pre && !daily) return [];
+          const day = daily?.[1];
+          let stamp = pre?.[2] ?? daily?.[2];
+          if (stamp === undefined) {
+            try {
+              const modified = file.modificationTime;
+              if (modified && Number.isFinite(modified)) stamp = String(modified);
+            } catch {
+              // Legacy files also encode the day in their name.
+            }
+          }
+          const date = stamp === undefined ? parse(day ?? '', DATE_FMT, new Date()) : new Date(Number(stamp));
+          if (!Number.isFinite(date.getTime())) return [];
+          return [{ file, date, name, day, kind: pre ? (pre[1] as Operation) : 'daily' }];
+        } catch {
+          return [];
+        }
+      })
       .sort((a, b) => b.date.getTime() - a.date.getTime());
   } catch {
     return [];
   }
 }
 
+function splitBackups() {
+  const daily = new Map<string, ScannedBackupEntry>();
+  const preOperation: ScannedBackupEntry[] = [];
+  const superseded: ScannedBackupEntry[] = [];
+  for (const entry of scanBackups()) {
+    if (!entry.day) {
+      preOperation.push(entry);
+      continue;
+    }
+    if (daily.has(entry.day)) superseded.push(entry);
+    else daily.set(entry.day, entry);
+  }
+  return { daily, preOperation, superseded };
+}
+
+/** Snapshots on this device, newest first, including rollback points for destructive actions. */
+export function listAutoBackups(): AutoBackupEntry[] {
+  const { daily, preOperation } = splitBackups();
+  return [...daily.values(), ...preOperation].sort((a, b) => b.date.getTime() - a.date.getTime());
+}
+
+async function publishSnapshot(backup: BackupFile, name: string): Promise<void> {
+  const dir = backupDir();
+  dir.create({ idempotent: true, intermediates: true });
+  const tempName = `.${name}.tmp`;
+  const temp = new File(dir, tempName);
+  temp.create();
+  try {
+    await temp.write(JSON.stringify(backup));
+    // Expo's overwrite move deletes the destination first. Publish to a new name so the
+    // previous snapshot survives a failed write, rename, or process exit.
+    // Legacy move uses a native rename for file URIs even before Android API 26.
+    await moveAsync({ from: temp.uri, to: new File(dir, name).uri });
+  } finally {
+    const leftover = new File(dir, tempName);
+    try {
+      if (leftover.exists) leftover.delete();
+    } catch {
+      // An unpublished temp file is invisible to restore.
+    }
+  }
+}
+
+function pruneBackups(keepName: string): void {
+  const { daily, preOperation, superseded } = splitBackups();
+  for (const entry of [...superseded, ...[...daily.values()].slice(KEEP_DAYS), ...preOperation.slice(KEEP_PRE_OPERATION)]) {
+    if (entry.name === keepName) continue;
+    try {
+      entry.file.delete();
+    } catch {
+      // The snapshot is already published. Retry cleanup on the next write.
+    }
+  }
+}
+
+/** Destructive actions wait for this rollback point before replacing live data. */
+export async function writePreOperationBackup(operation: Operation): Promise<void> {
+  if (!isStorageHydrated()) throw new Error('Tally has not loaded all saved data.');
+  const backup = buildBackup();
+  const name = `pre-${operation}-${snapshotStamp(Date.now())}-${newId()}.json`;
+  await publishSnapshot(backup, name);
+  pruneBackups(name);
+}
+
 /** Writes (or overwrites) today's snapshot and prunes old ones. Best effort, never throws. */
 export async function writeAutoBackup(): Promise<void> {
+  if (!isStorageHydrated()) return;
   const backup = buildBackup();
   // Never replace a good snapshot with an empty store (after a reset or a failed load).
   if (backup.accounts.length === 0 && backup.transactions.length === 0 && backup.subscriptions.length === 0) return;
   try {
-    const dir = backupDir();
-    dir.create({ idempotent: true, intermediates: true });
-    const file = new File(dir, todayFileName());
-    file.create({ overwrite: true });
-    await file.write(JSON.stringify(backup));
-    for (const old of listAutoBackups().slice(KEEP_DAYS)) old.file.delete();
+    const now = new Date();
+    const name = `auto-${format(now, DATE_FMT)}-${snapshotStamp(now.getTime())}-${newId()}.json`;
+    await publishSnapshot(backup, name);
+    pruneBackups(name);
   } catch {
     // Storage full or unavailable: skip this snapshot.
   }
@@ -103,14 +205,18 @@ export function startAutoBackup(): () => void {
     useAccountsStore.subscribe(schedule),
     useTransactionsStore.subscribe(schedule),
     useCategoriesStore.subscribe(schedule),
+    useSettingsStore.subscribe(schedule),
     useSubscriptionsStore.subscribe(schedule),
+    useFxStore.subscribe((state, previous) => {
+      if (state.manual !== previous.manual || state.markups !== previous.markups) schedule();
+    }),
   ];
   const appState = AppState.addEventListener('change', (state) => {
     if (state !== 'active' && timer) flush();
   });
   // Make sure today has a snapshot. Later changes reschedule above, so a launch with today's
   // file already saved skips serializing and rewriting everything.
-  if (!hasTodaySnapshot()) schedule();
+  if (!splitBackups().daily.has(format(new Date(), DATE_FMT))) schedule();
 
   return () => {
     unsubs.forEach((u) => u());

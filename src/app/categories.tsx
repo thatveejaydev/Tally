@@ -16,6 +16,7 @@ import { TextField } from '../components/ui/TextField';
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../constants/categories';
 import { HIT_TARGET, radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
+import { categoryColorName } from '../lib/colorNames';
 import { haptic } from '../lib/haptics';
 import { isAdjustmentCategory } from '../lib/interest';
 import { canDeleteCategory, useCategoriesStore } from '../store/categoriesStore';
@@ -235,7 +236,7 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
                 }}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: c === color }}
-                accessibilityLabel={`Color ${c}`}
+                accessibilityLabel={categoryColorName(c)}
                 style={[styles.colorRing, { borderColor: c === color ? c : colors.transparent }]}
               >
                 <View style={[styles.colorDot, { backgroundColor: c }]} />

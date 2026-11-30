@@ -60,14 +60,14 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard, 
   }, [current, position]);
 
   const settle = useCallback(
-    (target: number) => {
-      if (target !== index) {
-        settledByGesture.current = target;
+    (target: number, fromGesture = false) => {
+      if (target !== current) {
+        if (fromGesture) settledByGesture.current = target;
         haptic.selection();
         onIndexChange(target);
       }
     },
-    [index, onIndexChange],
+    [current, onIndexChange],
   );
 
   const pan = usePanGesture({
@@ -94,7 +94,7 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard, 
       target = Math.max(base - 1, Math.min(base + 1, target));
       target = Math.max(0, Math.min(n - 1, target));
       position.set(withSpring(target, SNAP_SPRING));
-      scheduleOnRN(settle, target);
+      scheduleOnRN(settle, target, true);
     },
   });
 
@@ -103,7 +103,7 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard, 
   return (
     <View>
       <GestureDetector gesture={pan}>
-        <Animated.View style={{ height: containerHeight, width }} accessibilityRole="adjustable" accessibilityLabel="Card stack">
+        <Animated.View style={{ height: containerHeight, width }}>
           {/* Render last → first so lower indexes paint on top. Only cards that can be on
               screen are mounted: the one swiped away behind, the front, and the peeking ones
               (+1 so the next card is ready while dragging). */}
@@ -127,7 +127,7 @@ export function CardStack({ accounts, width, index, onIndexChange, onPressCard, 
             ))}
         </Animated.View>
       </GestureDetector>
-      {n > 1 ? <Dots count={n} position={position} /> : null}
+      {n > 1 ? <Dots count={n} current={current} position={position} onSelect={settle} /> : null}
     </View>
   );
 }
@@ -222,9 +222,35 @@ function AddTile({ width, height }: { width: number; height: number }) {
   );
 }
 
-function Dots({ count, position }: { count: number; position: SharedValue<number> }) {
+function Dots({
+  count,
+  current,
+  position,
+  onSelect,
+}: {
+  count: number;
+  current: number;
+  position: SharedValue<number>;
+  onSelect: (index: number) => void;
+}) {
   return (
-    <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View
+      style={styles.dots}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Card stack"
+      accessibilityHint="Swipe up or down to switch cards"
+      accessibilityValue={{ min: 1, max: count, now: current + 1, text: `${current + 1} of ${count}` }}
+      accessibilityActions={[
+        { name: 'increment', label: 'Next card' },
+        { name: 'decrement', label: 'Previous card' },
+      ]}
+      onAccessibilityAction={(e) => {
+        const delta = e.nativeEvent.actionName === 'increment' ? 1 : e.nativeEvent.actionName === 'decrement' ? -1 : 0;
+        if (delta === 0) return;
+        onSelect(Math.max(0, Math.min(count - 1, current + delta)));
+      }}
+    >
       {Array.from({ length: count }, (_, i) => (
         <Dot key={i} i={i} position={position} />
       ))}
@@ -249,6 +275,6 @@ const styles = StyleSheet.create({
   dim: {},
   add: { borderRadius: 20, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
   addIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
-  dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: spacing.sm, height: 10 },
+  dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: spacing.xs, minHeight: 24 },
   dot: { height: 7, borderRadius: radius.pill },
 });

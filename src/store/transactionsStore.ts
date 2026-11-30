@@ -4,9 +4,12 @@ import type { Transaction, TransactionType } from '../types/models';
 import { newId, nowISO } from '../lib/id';
 import { confirmEstimate, migrateLegacyAdjustment } from '../lib/interest';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
+import { billingDayKey } from '../lib/dates';
 
 /** Brings a stored (or imported) transaction up to date. */
-const migrateTransaction = (t: Transaction): Transaction => confirmEstimate(migrateLegacyAdjustment(t));
+const migrateTransaction = (t: Transaction): Transaction => confirmEstimate(migrateLegacyAdjustment(
+  t.subscriptionChargeDate ? { ...t, subscriptionChargeDate: billingDayKey(t.subscriptionChargeDate) } : t,
+));
 
 export interface TransactionInput {
   type: TransactionType;
@@ -33,7 +36,6 @@ interface TransactionsState {
   removeTransaction: (id: string) => Transaction | undefined;
   /** Re-inserts a previously removed transaction (Undo). */
   restoreTransaction: (tx: Transaction) => void;
-  removeByAccount: (accountId: string) => void;
   /** Adds, changes and removes several transactions in one update (interest reconciling). */
   applyBatch: (batch: { add?: TransactionInput[]; update?: { id: string; patch: Partial<TransactionInput> }[]; remove?: string[] }) => void;
   reassignCategory: (fromCategoryId: string, toCategoryId: string) => void;
@@ -63,7 +65,7 @@ export function normalizeTransactionInput(input: TransactionInput): TransactionI
     ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : null),
     ...(input.type === 'expense' && input.subscriptionId ? { subscriptionId: input.subscriptionId } : null),
     ...(input.type === 'expense' && input.subscriptionId && input.subscriptionChargeDate
-      ? { subscriptionChargeDate: input.subscriptionChargeDate }
+      ? { subscriptionChargeDate: billingDayKey(input.subscriptionChargeDate) }
       : null),
     ...(input.type === 'expense' && input.subscriptionId && input.subscriptionPrice !== undefined
       ? { subscriptionPrice: Math.abs(Math.round(input.subscriptionPrice)) }
@@ -125,13 +127,6 @@ export const useTransactionsStore = create<TransactionsState>()(
           s.transactions.some((t) => t.id === tx.id) ? s : { transactions: [...s.transactions, tx] },
         ),
 
-      removeByAccount: (accountId) =>
-        set((s) => ({
-          transactions: s.transactions.filter(
-            (t) => t.accountId !== accountId && t.toAccountId !== accountId,
-          ),
-        })),
-
       reassignCategory: (fromCategoryId, toCategoryId) =>
         set((s) => ({
           transactions: s.transactions.map((t) =>
@@ -160,10 +155,12 @@ export const useTransactionsStore = create<TransactionsState>()(
     }),
     {
       name: STORAGE_KEYS.transactions,
-      version: 3,
+      version: 4,
+      skipHydration: true,
       storage: asyncJSONStorage<Pick<TransactionsState, 'transactions'>>(),
       // v2: balance adjustments move from "Others" to their own category.
       // v3: interest estimates become ordinary interest entries.
+      // v4: subscription billing dates use local calendar-day keys.
       migrate: (persisted) => {
         const s = persisted as Partial<Pick<TransactionsState, 'transactions'>> | undefined;
         return { transactions: (s?.transactions ?? []).map(migrateTransaction) };

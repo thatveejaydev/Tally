@@ -24,6 +24,7 @@ import { useUIStore } from '../../store/uiStore';
 import { FADE_IN, enterUp } from '../../constants/motion';
 import { RemindersButton } from '../../components/RemindersButton';
 import { BalanceBreakdownSheet } from '../../components/BalanceBreakdownSheet';
+import { useToday } from '../../hooks/useSubscriptions';
 
 const RECENT_LIMIT = 20;
 
@@ -44,7 +45,9 @@ export default function OverviewScreen() {
   const cardWidth = Math.min(width - spacing.xl * 2, 440);
   const focusedIndex = Math.max(0, active.findIndex((a) => a.id === focusedId));
 
-  const month = useMemo(() => summarize(transactions, monthRange()), [transactions]);
+  // Rolls over to the new month at midnight even when no transaction changes.
+  const today = useToday();
+  const month = useMemo(() => summarize(transactions, monthRange(today)), [transactions, today]);
   const recent = useFocusedValue(useFilteredTransactions({ accountId: null, limit: RECENT_LIMIT }));
   const openMonth = (type: 'income' | 'expense') =>
     router.push({ pathname: '/transactions', params: { type, period: `m:${format(new Date(), 'yyyy-MM')}` } });

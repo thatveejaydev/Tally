@@ -37,7 +37,8 @@ import { useAccountsStore } from '../../store/accountsStore';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
-import type { Subscription, SubscriptionStatus } from '../../types/models';
+import { setSubscriptionStatusWithUndo } from '../../lib/subscriptionActions';
+import type { Subscription } from '../../types/models';
 
 export default function SubscriptionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -73,26 +74,13 @@ function Detail({ sub }: { sub: Subscription }) {
   const trial = sub.status === 'active' && isInTrial(sub, today);
   const next = nextChargeDate(sub);
 
-  const setStatus = (status: SubscriptionStatus, message: string) => {
-    const prev = sub;
-    useSubscriptionsStore.getState().setStatus(sub.id, status);
-    haptic.success();
-    useUIStore.getState().showToast({
-      message,
-      actionLabel: 'Undo',
-      // Restore the exact previous state (re-activating would otherwise skip charges that were due).
-      onAction: () =>
-        useSubscriptionsStore.setState((s) => ({ subscriptions: s.subscriptions.map((x) => (x.id === prev.id ? prev : x)) })),
-    });
-  };
-
   const confirmStop = () =>
     Alert.alert(
       `Stop tracking ${sub.name}?`,
       "No more charges or reminders. Your payment history stays. If you're ending it, remember to cancel with the provider too.",
       [
         { text: 'Keep tracking', style: 'cancel' },
-        { text: 'Stop tracking', style: 'destructive', onPress: () => setStatus('stopped', `Stopped tracking ${sub.name}`) },
+        { text: 'Stop tracking', style: 'destructive', onPress: () => setSubscriptionStatusWithUndo(sub.id, 'stopped') },
       ],
     );
 
@@ -224,7 +212,7 @@ function Detail({ sub }: { sub: Subscription }) {
           {sub.status === 'active' ? (
             <Action icon="stop-circle" label="Stop tracking" onPress={confirmStop} />
           ) : (
-            <Action icon="play" label="Resume tracking" onPress={() => setStatus('active', `Tracking ${sub.name} again`)} />
+            <Action icon="play" label="Resume tracking" onPress={() => setSubscriptionStatusWithUndo(sub.id, 'active')} />
           )}
           <Action icon="trash" label="Delete" onPress={confirmDelete} destructive />
         </View>

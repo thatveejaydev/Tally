@@ -17,8 +17,10 @@ import { radius, shadow, spacing } from '../../constants/theme';
 import { useAccount, useAccountBalance, useAccountLabeler } from '../../hooks/useBalances';
 import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
 import { useMoney } from '../../hooks/useMoney';
+import { useToday } from '../../hooks/useSubscriptions';
 import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
+import { deleteAccountWithHistory, toggleAccountArchived } from '../../lib/accountActions';
 import { haptic } from '../../lib/haptics';
 import { isAdjustmentCategory, monthProjection } from '../../lib/interest';
 import { canHavePockets, pocketsEnabled } from '../../lib/pockets';
@@ -61,25 +63,20 @@ function CardOverview({ account }: { account: Account }) {
   const noun = isPocket ? 'pocket' : 'card';
   const { width } = useWindowDimensions();
   const money = useMoney();
+  const today = useToday();
   const balance = useAccountBalance(account.id);
   const transactions = useFilteredTransactions({ accountId: account.id });
-  const sections = useMemo(() => groupByDay(transactions, dayLabel), [transactions]);
-  const setArchived = useAccountsStore((s) => s.setArchived);
-  const deleteAccount = useAccountsStore((s) => s.deleteAccount);
+  const sections = useMemo(() => groupByDay(transactions, (iso) => dayLabel(iso, today)), [transactions, today]);
+  const [deleting, setDeleting] = useState(false);
   const cardWidth = Math.min(width - spacing.xl * 2, 440);
   const allSubs = useSubscriptionsStore((s) => s.subscriptions);
   const subscriptions = useMemo(
     () => subscriptionsUsingAccount(allSubs, account.id).sort((a, b) => a.name.localeCompare(b.name)),
     [allSubs, account.id],
   );
-  const activeSubs = subscriptions.filter((s) => s.status === 'active').length;
-  const subsNote =
-    activeSubs > 0
-      ? `\n\n${activeSubs} subscription${activeSubs === 1 ? '' : 's'} charged to this card will stop being tracked until you pick another card.`
-      : '';
 
   const month = useMemo(() => {
-    const range = monthRange();
+    const range = monthRange(today);
     let inflow = 0;
     let outflow = 0;
     for (const tx of transactions) {
@@ -90,58 +87,54 @@ function CardOverview({ account }: { account: Account }) {
       else outflow -= e;
     }
     return { inflow, outflow };
-  }, [transactions, account.id]);
+  }, [transactions, account.id, today]);
 
-  const toggleArchive = () => {
-    const next = !account.archived;
-    setArchived(account.id, next);
-    haptic.success();
-    useUIStore.getState().showToast({
-      message: next
-        ? `${title} archived${pocketIds.length > 0 ? ' with its pockets' : ''}`
-        : `${title} restored`,
-      actionLabel: 'Undo',
-      onAction: () => useAccountsStore.getState().setArchived(account.id, !next),
-    });
-  };
+  const toggleArchive = () => toggleAccountArchived(account.id, title);
 
-  const doDelete = () => {
-    deleteAccount(account.id);
+  const doDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await deleteAccountWithHistory(account.id);
+    } catch {
+      setDeleting(false);
+      Alert.alert('Could not delete', 'Tally could not save the recovery copy or the changes. Your open data was kept.');
+      return;
+    }
     haptic.warning();
     useUIStore.getState().showToast({ message: `${title} deleted`, tone: 'danger' });
     router.back();
   };
 
   const confirmDelete = () => {
+    if (deleting) return;
     haptic.warning();
     const ids = new Set([account.id, ...pocketIds]);
     const n = allTransactions.filter((t) => ids.has(t.accountId) || (t.toAccountId !== undefined && ids.has(t.toAccountId))).length;
-    const pocketsNote =
-      pocketIds.length > 0 ? ` Its ${pocketIds.length} pocket${pocketIds.length === 1 ? '' : 's'} will be deleted too.` : '';
-    if (n === 0) {
-      Alert.alert(`Delete ${noun}?`, `"${title}" will be removed.${pocketsNote} This can't be undone.${subsNote}`, [
+    const activeSubs = allSubs.filter((sub) => sub.status === 'active' && ids.has(sub.accountId)).length;
+    const subsNote = activeSubs > 0
+      ? `\n\n${activeSubs} subscription${activeSubs === 1 ? '' : 's'} will stop being tracked until you pick another card.`
+      : '';
+    const pocketsNote = pocketIds.length ? ' Its pockets will be deleted too.' : '';
+    const confirmPermanent = () => Alert.alert(
+      `Delete ${noun} permanently?`,
+      `This removes “${title}” and its history.${pocketsNote}${n ? ' Transfers to or from other cards are converted to balance adjustments on those cards. Their balances and any fees they paid are kept.' : ''}${subsNote}`,
+      [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: doDelete },
-      ]);
+        { text: 'Delete permanently', style: 'destructive', onPress: doDelete },
+      ],
+    );
+    if (account.archived) {
+      confirmPermanent();
       return;
     }
     Alert.alert(
-      `Delete ${noun} and its transactions?`,
-      `"${title}"${pocketIds.length > 0 ? ' and its pockets have' : ' has'} ${n} transaction${n === 1 ? '' : 's'}.${pocketsNote} Deleting it will permanently delete ${
-        n === 1 ? 'it' : 'all of them'
-      } too, including transfers to or from other cards, which changes those cards' balances.${subsNote}\n\nTip: Archive instead to hide the ${noun} but keep its history.`,
+      `Archive or delete this ${noun}?`,
+      'Archive to hide it and keep its history.',
       [
         { text: 'Cancel', style: 'cancel' },
-        ...(account.archived ? [] : [{ text: 'Archive instead', onPress: toggleArchive }]),
-        {
-          text: 'Delete everything',
-          style: 'destructive' as const,
-          onPress: () =>
-            Alert.alert('Are you absolutely sure?', `This permanently deletes "${title}" and ${n} transaction${n === 1 ? '' : 's'}.`, [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Delete permanently', style: 'destructive', onPress: doDelete },
-            ]),
-        },
+        { text: 'Continue to delete', style: 'destructive', onPress: confirmPermanent },
+        { text: 'Archive instead', onPress: toggleArchive, isPreferred: true },
       ],
     );
   };
@@ -269,9 +262,9 @@ function CardOverview({ account }: { account: Account }) {
 
             <View style={[styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <View style={styles.statRow}>
-                <Stat label="In this month" value={money(month.inflow)} tone="income" />
+                <Stat label="In this month" value={money(month.inflow, { mask: true })} tone="income" />
                 <View style={[styles.statDivider, { backgroundColor: colors.separator }]} />
-                <Stat label="Out this month" value={money(month.outflow)} tone="expense" />
+                <Stat label="Out this month" value={money(month.outflow, { mask: true })} tone="expense" />
               </View>
               {account.interest ? (
                 <View style={[styles.interest, { borderTopColor: colors.separator }]}>
@@ -279,7 +272,7 @@ function CardOverview({ account }: { account: Account }) {
                     Interest {account.interest.rate}%/yr
                   </AppText>
                   <AppText variant="caption" tone="income" weight="600">
-                    {`≈ +${money(monthProjection(balance, account.interest))} this month`}
+                    {`≈ +${money(monthProjection(balance, account.interest), { mask: true })} this month`}
                   </AppText>
                 </View>
               ) : null}
