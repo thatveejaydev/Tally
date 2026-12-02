@@ -13,7 +13,7 @@ import { PressableScale } from '../components/ui/PressableScale';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SortableList } from '../components/ui/SortableList';
 import { TextField } from '../components/ui/TextField';
-import { CATEGORY_COLORS, CATEGORY_ICONS } from '../constants/categories';
+import { CATEGORY_COLORS, CATEGORY_ICONS, FEE_CATEGORY_ID } from '../constants/categories';
 import { HIT_TARGET, radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
 import { categoryColorName } from '../lib/colorNames';
@@ -150,7 +150,7 @@ export default function CategoriesScreen() {
         <CategoryEditor
           editing={editing}
           onClose={() => setEditing(null)}
-          onDelete={editing.mode === 'edit' ? () => requestDelete(editing.category) : undefined}
+          onDelete={editing.mode === 'edit' && editing.category.id !== FEE_CATEGORY_ID ? () => requestDelete(editing.category) : undefined}
         />
       ) : null}
 
@@ -220,6 +220,11 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
             </AppText>
           </View>
           <TextField label="Name" value={name} onChangeText={setName} maxLength={24} placeholder="e.g. Coffee" error={showError ? 'Name is required' : null} autoCapitalize="words" />
+          {initial?.id === FEE_CATEGORY_ID ? (
+            <AppText variant="caption" tone="muted">
+              Built in: fees on expenses and transfers are counted here. You can rename it, but not delete it.
+            </AppText>
+          ) : null}
           <AppText variant="caption" tone="muted" style={styles.label}>
             Color
           </AppText>

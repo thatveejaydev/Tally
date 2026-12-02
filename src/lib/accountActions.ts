@@ -1,3 +1,4 @@
+import { FEE_CATEGORY_ID } from '../constants/categories';
 import { useAccountsStore } from '../store/accountsStore';
 import { useUIStore } from '../store/uiStore';
 import { ledgerAfterAccountDeletion } from './accountDeletion';
@@ -32,7 +33,7 @@ export async function deleteAccountWithHistory(id: string): Promise<void> {
   if (!current.accounts.some((account) => account.id === id)) return;
   const removedIds = new Set([id, ...current.accounts.filter((account) => account.parentId === id).map((account) => account.id)]);
   const expenseCategories = current.categories.filter((category) => category.type === 'expense' && !isAdjustmentCategory(category.id));
-  const feeCategory = expenseCategories.find((category) => category.id === 'exp-fees') ?? expenseCategories[0];
+  const feeCategory = expenseCategories.find((category) => category.id === FEE_CATEGORY_ID) ?? expenseCategories[0];
   const timestamp = nowISO();
   const settings = { ...current.settings };
   if (settings.defaultAccountId && removedIds.has(settings.defaultAccountId)) settings.defaultAccountId = null;

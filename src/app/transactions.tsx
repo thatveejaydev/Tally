@@ -22,9 +22,10 @@ import { useMoney } from '../hooks/useMoney';
 import { useTheme } from '../hooks/useTheme';
 import { dayLabel } from '../lib/dates';
 import { useToday } from '../hooks/useSubscriptions';
-import { groupByDay, inRange, type DateRange } from '../lib/selectors';
+import { FEE_CATEGORY_ID } from '../constants/categories';
+import { categoryShare, feeOf, groupByDay, inRange, type DateRange } from '../lib/selectors';
 import { useCategoriesStore } from '../store/categoriesStore';
-import type { TransactionType } from '../types/models';
+import type { Transaction, TransactionType } from '../types/models';
 
 type TypeFilter = 'all' | TransactionType;
 /** 'all', 'last3', 'year', or one month as 'm:yyyy-MM'. */
@@ -100,12 +101,13 @@ export default function AllTransactionsScreen() {
   const today = useToday();
   const filtered = useMemo(() => {
     const range = periodRange(period, today);
-    return list.filter(
-      (t) => (type === 'all' || t.type === type) && (!range || inRange(t, range)) && (!categoryId || t.categoryId === categoryId),
-    );
+    // Fees also lists expenses and transfers that carry a fee.
+    const inCategory = (t: Transaction) =>
+      !categoryId || t.categoryId === categoryId || (categoryId === FEE_CATEGORY_ID && feeOf(t) > 0);
+    return list.filter((t) => (type === 'all' || t.type === type) && (!range || inRange(t, range)) && inCategory(t));
   }, [list, type, period, categoryId, today]);
-  // One category is all one type, so its total is meaningful (and matches Analytics).
-  const categoryTotal = categoryId ? filtered.reduce((sum, t) => sum + t.amount, 0) : null;
+  // Only the part that counts toward the category (an expense's fee goes to Fees), matching Analytics.
+  const categoryTotal = categoryId ? filtered.reduce((sum, t) => sum + categoryShare(t, categoryId), 0) : null;
   const sections = useMemo(() => groupByDay(filtered, (iso) => dayLabel(iso, today)), [filtered, today]);
 
   const card = accountId ? all.find((a) => a.id === accountId) : undefined;

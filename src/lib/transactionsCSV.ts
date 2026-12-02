@@ -19,7 +19,7 @@ export function buildTransactionsCSV({
   const accounts = new Map(allAccounts.map((a) => [a.id, accountLabel(a, allAccounts)]));
   const categories = new Map(allCategories.map((c) => [c.id, c.name]));
   const subscriptions = new Map(allSubscriptions.map((s) => [s.id, s.name]));
-  const header = ['Date', 'Time', 'Type', 'Amount', 'Currency', 'Account', 'To Account', 'Transfer Fee', 'Category', 'Note', 'Subscription'];
+  const header = ['Date', 'Time', 'Type', 'Amount', 'Currency', 'Account', 'To Account', 'Fee', 'Category', 'Note', 'Subscription'];
   const rows = [...transactions]
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
     .map((t) => {
@@ -32,7 +32,7 @@ export function buildTransactionsCSV({
         currency,
         accounts.get(t.accountId) ?? '',
         t.toAccountId ? (accounts.get(t.toAccountId) ?? '') : '',
-        t.type === 'transfer' ? centavosToInput(t.transferFee ?? 0) : '',
+        t.type === 'transfer' || (t.type === 'expense' && (t.transferFee ?? 0) > 0) ? centavosToInput(t.transferFee ?? 0) : '',
         t.categoryId ? (categories.get(t.categoryId) ?? '') : t.type === 'transfer' ? 'Transfer' : '',
         t.note ?? '',
         t.subscriptionId ? (subscriptions.get(t.subscriptionId) ?? '') : '',

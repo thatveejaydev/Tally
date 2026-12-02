@@ -9,6 +9,7 @@ import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { blockStorageWrite, configureStorageVersion, restoreStorage, setStorageHydrated, STORAGE_KEYS } from '../lib/storage';
 import { prepareBackupReplacement } from '../lib/backupSnapshot';
+import { ensureFeeCategory } from '../constants/categories';
 import { useUIStore } from '../store/uiStore';
 import type { Account, BackupFile } from '../types/models';
 
@@ -53,10 +54,28 @@ export function retryHydration(reloadAll = false): Promise<boolean> {
     failedKeys.forEach(blockStorageWrite);
     status = failedKeys.length === 0 ? 'ready' : 'failed';
     setStorageHydrated(status === 'ready');
+    if (status === 'ready') restoreFeeCategory();
     listeners.forEach((listener) => listener());
     return status === 'ready';
   })().finally(() => { attempt = null; });
   return attempt;
+}
+
+/**
+ * The built-in Fees category spans three stores (adopting a user's own "Fees" rewrites references),
+ * so it's checked once everything has loaded rather than in a single store's migration.
+ */
+function restoreFeeCategory(): void {
+  const current = {
+    categories: useCategoriesStore.getState().categories,
+    transactions: useTransactionsStore.getState().transactions,
+    subscriptions: useSubscriptionsStore.getState().subscriptions,
+  };
+  const next = ensureFeeCategory(current);
+  if (next === current) return;
+  if (next.transactions !== current.transactions) useTransactionsStore.setState({ transactions: next.transactions });
+  if (next.subscriptions !== current.subscriptions) useSubscriptionsStore.setState({ subscriptions: next.subscriptions });
+  useCategoriesStore.setState({ categories: next.categories });
 }
 
 /** Startup restore writes a validated snapshot before reopening the app. */

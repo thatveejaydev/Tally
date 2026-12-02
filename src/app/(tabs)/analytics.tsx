@@ -84,7 +84,8 @@ export default function AnalyticsScreen() {
   const runRate = totalText(totalMonthlyCost(subscriptions, home, fx));
   const showSubs = kind === 'expense' && (subscriptions.length > 0 || subBars.some((b) => b.value > 0));
 
-  // Category totals exclude transfer fees, so percentages use the categorized sum.
+  // Fees count under the Fees category; percentages still use the categorized sum in case
+  // something has no category.
   const categorizedTotal = rows.reduce((sum, r) => sum + r.total, 0);
 
   if (transactions.length === 0) {
@@ -205,7 +206,7 @@ export default function AnalyticsScreen() {
           )}
           {kind === 'expense' && summary.expenses > categorizedTotal ? (
             <AppText variant="caption" tone="subtle" style={styles.note}>
-              Plus {money(summary.expenses - categorizedTotal)} in transfer fees.
+              Plus {money(summary.expenses - categorizedTotal)} without a category.
             </AppText>
           ) : null}
         </View>

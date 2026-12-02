@@ -3,6 +3,7 @@
  */
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns';
 import type { Category, Transaction } from '../types/models';
+import { FEE_CATEGORY_ID } from '../constants/categories.ts';
 import { dayKey } from './dates.ts';
 import { isAdjustmentCategory } from './interest.ts';
 
@@ -40,9 +41,26 @@ export function monthRange(date: Date = new Date()): DateRange {
 
 export interface PeriodSummary {
   income: number;
-  /** Expenses + transfer fees. */
+  /** Expenses, including expense and transfer fees. */
   expenses: number;
   net: number;
+}
+
+/** Fee paid on an expense or transfer (centavos, 0 if none). */
+export const feeOf = (tx: Transaction): number => (tx.type === 'income' ? 0 : tx.transferFee ?? 0);
+
+/** Spending a transaction adds to the period's expenses: amount + fee for expenses, the fee for transfers. */
+const spentBy = (tx: Transaction): number => (tx.type === 'expense' ? tx.amount + feeOf(tx) : feeOf(tx));
+
+/**
+ * How much of `tx` counts toward `categoryId` in category totals. An expense's amount counts under
+ * its own category; fees on expenses and transfers count under the built-in Fees category.
+ */
+export function categoryShare(tx: Transaction, categoryId: string): number {
+  if (isAdjustmentCategory(tx.categoryId)) return 0;
+  let share = tx.type !== 'transfer' && tx.categoryId === categoryId ? tx.amount : 0;
+  if (categoryId === FEE_CATEGORY_ID) share += feeOf(tx);
+  return share;
 }
 
 /**
@@ -58,8 +76,7 @@ export function summarize(transactions: readonly Transaction[], range: DateRange
     const t = txTime(tx);
     if (t < start || t >= end || isAdjustmentCategory(tx.categoryId)) continue;
     if (tx.type === 'income') income += tx.amount;
-    else if (tx.type === 'expense') expenses += tx.amount;
-    else expenses += tx.transferFee ?? 0;
+    else expenses += spentBy(tx);
   }
   return { income, expenses, net: income - expenses };
 }
@@ -82,20 +99,33 @@ export interface CategoryTotal {
   count: number;
 }
 
-/** Totals by category for a type within a range, sorted by total descending. */
+/**
+ * Totals by category for a type within a range, sorted by total descending. For expenses, fees on
+ * expenses and transfers go to the built-in Fees category (see `categoryShare`).
+ */
 export function totalsByCategory(
   transactions: readonly Transaction[],
   type: 'expense' | 'income',
   range?: DateRange,
 ): CategoryTotal[] {
   const map = new Map<string, CategoryTotal>();
-  for (const tx of transactions) {
-    if (tx.type !== type || tx.categoryId === undefined || isAdjustmentCategory(tx.categoryId)) continue;
-    if (range && !inRange(tx, range)) continue;
-    const cur = map.get(tx.categoryId) ?? { categoryId: tx.categoryId, total: 0, count: 0 };
-    cur.total += tx.amount;
+  const add = (categoryId: string, value: number) => {
+    const cur = map.get(categoryId) ?? { categoryId, total: 0, count: 0 };
+    cur.total += value;
     cur.count += 1;
-    map.set(tx.categoryId, cur);
+    map.set(categoryId, cur);
+  };
+  for (const tx of transactions) {
+    if (isAdjustmentCategory(tx.categoryId)) continue;
+    if (range && !inRange(tx, range)) continue;
+    const fee = type === 'expense' ? feeOf(tx) : 0;
+    const ownCategory = tx.type === type ? tx.categoryId : undefined;
+    // An expense already in Fees counts there once, with its fee included.
+    if (ownCategory !== undefined && ownCategory === FEE_CATEGORY_ID) add(ownCategory, tx.amount + fee);
+    else {
+      if (ownCategory !== undefined) add(ownCategory, tx.amount);
+      if (fee > 0) add(FEE_CATEGORY_ID, fee);
+    }
   }
   return [...map.values()].sort((a, b) => b.total - a.total);
 }
@@ -154,8 +184,7 @@ export function totalsByMonth(
     const i = bucketOf(bounds, txTime(tx));
     if (i < 0) continue;
     if (tx.type === 'income') income[i]! += tx.amount;
-    else if (tx.type === 'expense') expenses[i]! += tx.amount;
-    else expenses[i]! += tx.transferFee ?? 0;
+    else expenses[i]! += spentBy(tx);
   }
   return starts.slice(0, count).map((start, i) => ({
     income: income[i]!,

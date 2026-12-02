@@ -1,5 +1,5 @@
 import { parseISO } from 'date-fns';
-import { DEFAULT_CATEGORIES, TRANSFER_CATEGORY_ID, withSystemCategories } from '../constants/categories.ts';
+import { DEFAULT_CATEGORIES, ensureFeeCategory, TRANSFER_CATEGORY_ID, withSystemCategories } from '../constants/categories.ts';
 import { DEFAULT_SETTINGS } from '../constants/settings.ts';
 import type { Account, AccountKind, BackupFile, BackupFx, BillingCycle, Category, CategoryType, Settings, Subscription, Transaction } from '../types/models.ts';
 import { confirmEstimate, isAdjustmentCategory, migrateLegacyAdjustment, INTEREST_CATEGORY_ID } from './interest.ts';
@@ -262,15 +262,17 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
     };
   });
 
+  const withFees = ensureFeeCategory({ categories: cats, transactions: ledger, subscriptions: subscriptionList });
+
   return {
     backup: {
       app: 'tally',
       schemaVersion: 3,
       exportedAt: isDateString(data.exportedAt) ? data.exportedAt : new Date().toISOString(),
       accounts: accountList,
-      transactions: ledger,
-      categories: cats,
-      subscriptions: subscriptionList,
+      transactions: withFees.transactions,
+      categories: withFees.categories,
+      subscriptions: withFees.subscriptions,
       settings: mergedSettings,
       ...(fx === undefined ? null : { fx: { manual: fx.manual, markups: fx.markups } }),
     },

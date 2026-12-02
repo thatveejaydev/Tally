@@ -60,9 +60,11 @@ export function normalizeTransactionInput(input: TransactionInput): TransactionI
       ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : null),
     };
   }
+  const expenseFee = input.type === 'expense' ? Math.max(0, Math.round(input.transferFee ?? 0)) : 0;
   return {
     ...base,
     ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : null),
+    ...(expenseFee > 0 ? { transferFee: expenseFee } : null),
     ...(input.type === 'expense' && input.subscriptionId ? { subscriptionId: input.subscriptionId } : null),
     ...(input.type === 'expense' && input.subscriptionId && input.subscriptionChargeDate
       ? { subscriptionChargeDate: billingDayKey(input.subscriptionChargeDate) }

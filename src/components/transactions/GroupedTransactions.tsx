@@ -20,7 +20,7 @@ export function sectionNet(section: TransactionSection, perspectiveAccountId?: s
   for (const tx of section.data) {
     if (perspectiveAccountId) net += transactionEffectOnAccount(tx, perspectiveAccountId);
     else if (tx.type === 'income') net += tx.amount;
-    else if (tx.type === 'expense') net -= tx.amount;
+    else if (tx.type === 'expense') net -= tx.amount + (tx.transferFee ?? 0);
     else net -= tx.transferFee ?? 0;
   }
   return net;

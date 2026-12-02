@@ -3,14 +3,14 @@ import type { Account, Transaction } from '../types/models';
 /**
  * Applies a single transaction's effect to a balance map (mutates `balances`).
  *
- * - expense:  source −amount
+ * - expense:  source −(amount + fee)
  * - income:   source +amount
  * - transfer: source −(amount + fee), destination +amount
  */
 function applyTransaction(balances: Record<string, number>, tx: Transaction): void {
   switch (tx.type) {
     case 'expense':
-      if (tx.accountId in balances) balances[tx.accountId]! -= tx.amount;
+      if (tx.accountId in balances) balances[tx.accountId]! -= tx.amount + (tx.transferFee ?? 0);
       break;
     case 'income':
       if (tx.accountId in balances) balances[tx.accountId]! += tx.amount;
@@ -29,7 +29,7 @@ function applyTransaction(balances: Record<string, number>, tx: Transaction): vo
 /**
  * Derives the current balance of every account (centavos). Pure function.
  *
- * balance = starting + income − expenses − transfersOut − transferFees + transfersIn
+ * balance = starting + income − expenses − transfersOut − fees + transfersIn
  *
  * Archived accounts are included (their balance still exists); callers decide
  * whether to show them. Transactions referencing unknown accounts are ignored.
@@ -68,7 +68,7 @@ export function computeTotalBalance(
  */
 export function transactionEffectOnAccount(tx: Transaction, accountId: string): number {
   let effect = 0;
-  if (tx.type === 'expense' && tx.accountId === accountId) effect -= tx.amount;
+  if (tx.type === 'expense' && tx.accountId === accountId) effect -= tx.amount + (tx.transferFee ?? 0);
   if (tx.type === 'income' && tx.accountId === accountId) effect += tx.amount;
   if (tx.type === 'transfer') {
     if (tx.accountId === accountId) effect -= tx.amount + (tx.transferFee ?? 0);

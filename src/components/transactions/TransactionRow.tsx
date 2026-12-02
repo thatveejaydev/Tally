@@ -73,8 +73,9 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
     amountColor = colors.income;
   }
 
+  const hasFee = tx.type !== 'income' && fee > 0;
   const a11y = `${title}, ${subtitle}, ${isTransfer ? 'transfer' : tx.type} ${money(tx.amount)}${
-    isTransfer && fee > 0 ? `, fee ${money(fee)}` : ''
+    hasFee ? `, fee ${money(fee)}` : ''
   }, ${formatTime(tx.date)}`;
 
   return (
@@ -106,7 +107,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
           {amountText}
         </AppText>
         <AppText variant="caption" tone="subtle" tabular numberOfLines={1}>
-          {isTransfer && fee > 0 ? `fee ${money(fee)}` : formatTime(tx.date)}
+          {isTransfer && fee > 0 ? `fee ${money(fee)}` : hasFee ? `+ ${money(fee)} fee` : formatTime(tx.date)}
         </AppText>
       </View>
     </Pressable>

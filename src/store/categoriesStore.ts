@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Category, CategoryType } from '../types/models';
-import { DEFAULT_CATEGORIES, withSystemCategories } from '../constants/categories';
+import { DEFAULT_CATEGORIES, FEE_CATEGORY_ID, withSystemCategories } from '../constants/categories';
 import { newId } from '../lib/id';
 import { isAdjustmentCategory } from '../lib/interest';
 import { reorderSubset } from '../lib/reorder';
@@ -31,9 +31,9 @@ interface CategoriesState {
   replaceAll: (categories: Category[]) => void;
 }
 
-/** False for the hidden adjustment categories and for the only remaining category of its type. */
+/** False for the built-in Fees category, the hidden adjustment categories, and the only remaining category of its type. */
 export function canDeleteCategory(categories: readonly Category[], cat: Category): boolean {
-  if (isAdjustmentCategory(cat.id)) return false;
+  if (isAdjustmentCategory(cat.id) || cat.id === FEE_CATEGORY_ID) return false;
   return categories.some((c) => c.id !== cat.id && c.type === cat.type && !isAdjustmentCategory(c.id));
 }
 

@@ -20,6 +20,7 @@ import { IconButton } from '../ui/IconButton';
 import { ModalHeader } from '../ui/ModalHeader';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { TextField } from '../ui/TextField';
+import { FEE_CATEGORY_ID } from '../../constants/categories';
 import { radius, spacing } from '../../constants/theme';
 import { useAccountLabeler, useBalances, useSortedAccounts } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
@@ -87,7 +88,7 @@ function otherDayLabel(d: Date): string {
 
 /**
  * Add / edit a transaction. Layout: type switch, a boxed amount, one details card (account,
- * category, date — each opens a sheet), the transfer fee for transfers, and a note row.
+ * category, date — each opens a sheet), an optional fee for expenses and transfers, and a note row.
  */
 export function TransactionForm({ existing, template, initialAccountId, initialToAccountId, initialType, reopenOnMount }: Props) {
   const { colors, isDark } = useTheme();
@@ -159,7 +160,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     if (initialType && initialType !== type) {
       setType(initialType);
       setCategoryId(undefined);
-      if (initialType !== 'transfer') {
+      if (initialType === 'income') {
         setFee('');
         setFeeOpen(false);
       }
@@ -193,7 +194,10 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   }
 
   const typeColor = type === 'expense' ? colors.expense : type === 'income' ? colors.income : colors.transfer;
+  const typeSoft = type === 'expense' ? colors.expenseSoft : colors.transferSoft;
   const isTransfer = type === 'transfer';
+  const hasFeeField = type !== 'income';
+  const feeCategoryName = categories.find((c) => c.id === FEE_CATEGORY_ID)?.name ?? 'Fees';
 
   // Accounts selectable here: active ones, plus any archived account this transaction already uses.
   const selectable = useMemo(() => {
@@ -240,7 +244,8 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     setCategoryId(undefined);
     if (t === 'transfer') {
       if (!toAccountId || toAccountId === accountId) setToAccountId(selectable.find((a) => a.id !== accountId)?.id);
-    } else {
+    } else if (t === 'income') {
+      // Expenses and transfers both take a fee, so it's kept when switching between them.
       setFee('');
       setFeeOpen(false);
     }
@@ -305,19 +310,19 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
       toError = 'From and To must be different accounts';
       errors.push(toError);
     }
-    if (feeCentavos === null) {
-      feeError = 'Enter a valid fee';
-      errors.push(feeError);
-    }
   } else if (!categoryId || !typeCategories.some((c) => c.id === categoryId)) {
     categoryError = 'Pick a category';
     errors.push(categoryError);
+  }
+  if (hasFeeField && feeCentavos === null) {
+    feeError = 'Enter a valid fee';
+    errors.push(feeError);
   }
   if (note.length > NOTE_MAX) errors.push(`Note must be ${NOTE_MAX} characters or less`);
   const valid = errors.length === 0;
 
   // ── Negative balance warning (non-blocking) ──
-  const totalOut = (amountCentavos ?? 0) + (isTransfer ? (feeCentavos ?? 0) : 0);
+  const totalOut = (amountCentavos ?? 0) + (hasFeeField ? (feeCentavos ?? 0) : 0);
   let negativeWarning: string | null = null;
   if (accountId && type !== 'income' && totalOut > 0) {
     const current = balances[accountId] ?? 0;
@@ -352,7 +357,8 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
       accountId,
       date: date.toISOString(),
       note,
-      ...(isTransfer ? { toAccountId, transferFee: feeCentavos ?? 0 } : { categoryId }),
+      ...(isTransfer ? { toAccountId } : { categoryId }),
+      ...(hasFeeField ? { transferFee: feeCentavos ?? 0 } : null),
     };
     // Don't remember set-aside pockets as the go-to account.
     if (from && isSpendable(from)) useSettingsStore.getState().update({ lastUsedAccountId: accountId });
@@ -504,30 +510,31 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
           </View>
         )}
 
-        {/* Transfer fee */}
-        {isTransfer ? (
+        {/* Fee (expenses and transfers): deducted on top of the amount, counted under Fees */}
+        {hasFeeField ? (
           feeOpen ? (
             <View style={[styles.feeCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <View style={styles.rowBetween}>
-                <FieldLabel text="Transfer fee" />
-                <PressableScale onPress={removeFee} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove transfer fee" style={styles.removeFee}>
+                <FieldLabel text={isTransfer ? 'Transfer fee' : 'Fee'} />
+                <PressableScale onPress={removeFee} hitSlop={8} accessibilityRole="button" accessibilityLabel={isTransfer ? 'Remove transfer fee' : 'Remove fee'} style={styles.removeFee}>
                   <Icon name="close" size={14} color={colors.textMuted} />
                   <AppText variant="caption" tone="muted" weight="600">Remove</AppText>
                 </PressableScale>
               </View>
               <View style={styles.feeRow}>
                 <View style={styles.flex}>
-                  <AmountInput value={fee} onChangeText={setFee} error={feeError} placeholder="0.00" accessibilityLabel="Transfer fee" />
+                  <AmountInput value={fee} onChangeText={setFee} error={feeError} placeholder="0.00" accessibilityLabel={isTransfer ? 'Transfer fee' : 'Fee'} />
                 </View>
                 {FEE_PRESETS.map((p) => (
-                  <Chip key={p} squared label={`${currencySymbol(currency)}${p}`} selected={feeCentavos === p * 100} color={colors.transfer} onPress={() => setFee(String(p))} />
+                  <Chip key={p} squared label={`${currencySymbol(currency)}${p}`} selected={feeCentavos === p * 100} color={typeColor} onPress={() => setFee(String(p))} />
                 ))}
               </View>
-              <View style={[styles.helper, { backgroundColor: colors.transferSoft }]}>
-                <Icon name="information-circle" size={16} color={colors.transfer} />
-                <AppText variant="caption" color={colors.transfer} style={styles.flex}>
+              <View style={[styles.helper, { backgroundColor: typeSoft }]}>
+                <Icon name="information-circle" size={16} color={typeColor} />
+                <AppText variant="caption" color={typeColor} style={styles.flex}>
                   {money(totalOut)} will be deducted from {fromName}
                   {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0)} + ${money(feeCentavos ?? 0)} fee)` : ''}.
+                  {(feeCentavos ?? 0) > 0 ? ` The fee counts under ${feeCategoryName}.` : ''}
                 </AppText>
               </View>
             </View>

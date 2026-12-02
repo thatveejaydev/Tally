@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import test from 'node:test';
+import { FEE_CATEGORY_ID } from '../../constants/categories.ts';
 import { DEFAULT_SETTINGS } from '../../constants/settings.ts';
 import type { Account, BackupFile, Category, Subscription, Transaction } from '../../types/models.ts';
 import { validateBackup } from '../backupSchema.ts';
@@ -77,7 +78,9 @@ function expectInvalid(input: unknown, reason: RegExp) {
 
 test('preserves custom visible categories and leaves legacy FX rates untagged during validation', () => {
   const result = restored(valid);
-  assert.deepEqual(result.categories.filter((category) => category.icon !== 'sync'), categories);
+  assert.deepEqual(result.categories.filter((category) => category.icon !== 'sync' && category.id !== FEE_CATEGORY_ID), categories);
+  // Backups without the built-in Fees category get it back.
+  assert.equal(result.categories.filter((category) => category.id === FEE_CATEGORY_ID).length, 1);
   assert.equal(result.subscriptions[0]!.homeRate, 55);
   assert.equal(result.subscriptions[0]!.homeRateCurrency, undefined);
   assert.equal(result.settings.defaultAccountId, account.id);

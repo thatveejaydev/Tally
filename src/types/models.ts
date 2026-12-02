@@ -60,7 +60,11 @@ export interface Transaction {
   accountId: string;
   /** Transfer only. */
   toAccountId?: string;
-  /** Transfer only, centavos, default 0. */
+  /**
+   * Fee on a transfer or expense, centavos, default 0. Deducted from the source account on top of
+   * `amount` and counted under the built-in Fees category. (Named before expenses had fees; kept
+   * for backup compatibility.)
+   */
   transferFee?: number;
   /** Required for expense/income; optional for transfer. */
   categoryId?: string;

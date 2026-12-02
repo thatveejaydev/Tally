@@ -4,6 +4,12 @@ import type { Category } from '../types/models';
 /** Fixed ID used for the implicit "Transfer" pseudo-category. Not stored. */
 export const TRANSFER_CATEGORY_ID = 'transfer';
 
+/**
+ * Built-in "Fees" category. Expense and transfer fees are counted here in spending totals.
+ * It can be renamed or restyled but not deleted, and is restored on load if missing.
+ */
+export const FEE_CATEGORY_ID = 'exp-fees';
+
 /** Palette offered when creating/editing a category. */
 export const CATEGORY_COLORS = [
   '#F97316', '#EF4444', '#EC4899', '#D946EF', '#8B5CF6', '#6366F1',
@@ -47,7 +53,7 @@ export const SYSTEM_CATEGORIES: Category[] = [
   { id: ADJUST_OUT_CATEGORY_ID, name: 'Balance adjustment', type: 'expense', icon: 'sync', color: '#94A3B8' },
 ];
 
-/** Seeded on first launch and after a reset. All of them can be edited or deleted. */
+/** Seeded on first launch and after a reset. All can be edited; all but Fees can be deleted. */
 export const DEFAULT_CATEGORIES: Category[] = [
   expense('food', 'Food & Dining', 'fast-food', '#F97316'),
   expense('groceries', 'Groceries', 'cart', '#22C55E'),
@@ -78,6 +84,41 @@ export const DEFAULT_CATEGORIES: Category[] = [
 /** Category fields only (drops legacy keys such as the old `isDefault` flag). */
 export function cleanCategory(c: Category): Category {
   return { id: c.id, name: c.name, type: c.type, icon: c.icon, color: c.color };
+}
+
+/** Names treated as the user's own fees category when the built-in one is missing. */
+const FEE_NAME = /^(bank |transfer |service )?(fees?|charges)( (&|and) charges)?$/i;
+
+export interface FeeCategoryLedger<C extends { categoryId?: string }, S extends { categoryId: string }> {
+  categories: Category[];
+  transactions: C[];
+  subscriptions: S[];
+}
+
+/**
+ * Makes sure the built-in Fees category exists. If it was deleted (older versions allowed that)
+ * and the user has an expense category with a fees-like name, that one is adopted: it takes the
+ * built-in ID and everything using it follows. Otherwise the default Fees category is added.
+ * Returns the input unchanged (same object) when nothing needs to change.
+ */
+export function ensureFeeCategory<C extends { categoryId?: string }, S extends { categoryId: string }>(
+  ledger: FeeCategoryLedger<C, S>,
+): FeeCategoryLedger<C, S> {
+  const { categories, transactions, subscriptions } = ledger;
+  if (categories.some((c) => c.id === FEE_CATEGORY_ID)) return ledger;
+  const adopt = categories.find((c) => c.type === 'expense' && !SYSTEM_CATEGORIES.some((s) => s.id === c.id) && FEE_NAME.test(c.name.trim()));
+  if (!adopt) {
+    const fees = DEFAULT_CATEGORIES.find((c) => c.id === FEE_CATEGORY_ID)!;
+    const firstSystem = categories.findIndex((c) => SYSTEM_CATEGORIES.some((s) => s.id === c.id));
+    const at = firstSystem === -1 ? categories.length : firstSystem;
+    return { ...ledger, categories: [...categories.slice(0, at), fees, ...categories.slice(at)] };
+  }
+  const from = adopt.id;
+  return {
+    categories: categories.map((c) => (c.id === from ? { ...c, id: FEE_CATEGORY_ID } : c)),
+    transactions: transactions.map((t) => (t.categoryId === from ? { ...t, categoryId: FEE_CATEGORY_ID } : t)),
+    subscriptions: subscriptions.map((s) => (s.categoryId === from ? { ...s, categoryId: FEE_CATEGORY_ID } : s)),
+  };
 }
 
 /** Ensures the system categories exist (older installs and backups predate them). */

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { format, parseISO } from 'date-fns';
+import { FEE_CATEGORY_ID } from '../../constants/categories';
 import { spacing } from '../../constants/theme';
 import { useAccountLabel } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
@@ -76,6 +77,7 @@ function TransactionDetailsSheet({
   const fromLabel = useAccountLabel(tx.accountId, 'Deleted account');
   const toLabel = useAccountLabel(tx.toAccountId, 'Deleted account');
   const fee = tx.transferFee ?? 0;
+  const feeCategoryName = useCategoriesStore((s) => s.categories.find((c) => c.id === FEE_CATEGORY_ID)?.name ?? 'Fees');
   const note = tx.note?.trim();
 
   const title = category?.name ?? (isTransfer ? 'Transfer' : 'Uncategorized');
@@ -136,6 +138,8 @@ function TransactionDetailsSheet({
           <>
             <Row label="Account" value={fromLabel} />
             <Row label="Category" value={category?.name ?? 'Uncategorized'} />
+            {tx.type === 'expense' && fee > 0 ? <Row label="Fee" value={`${money(fee)} · ${feeCategoryName}`} /> : null}
+            {tx.type === 'expense' && fee > 0 ? <Row label="Total deducted" value={money(tx.amount + fee)} /> : null}
           </>
         )}
         {tx.interestMonth ? <Row label="Interest for" value={monthLabel(tx.interestMonth)} /> : null}

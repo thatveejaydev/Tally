@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addDays } from 'date-fns';
 import type { Account, Subscription, Transaction } from '../../types/models.ts';
+import { DEFAULT_CATEGORIES, ensureFeeCategory, FEE_CATEGORY_ID } from '../../constants/categories.ts';
 import { ledgerAfterAccountDeletion } from '../accountDeletion.ts';
-import { computeBalances } from '../balance.ts';
+import { computeBalances, transactionEffectOnAccount } from '../balance.ts';
 import { billingDayKey, dayKey, hourLabel, parseBillingDay, withTimeOf } from '../dates.ts';
-import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID } from '../interest.ts';
-import { monthRange, summarize, totalsByCategory, totalsByMonth } from '../selectors.ts';
+import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID, isAdjustmentCategory } from '../interest.ts';
+import { categoryShare, monthRange, summarize, totalsByCategory, totalsByMonth } from '../selectors.ts';
 import { chargeDate, firstIndexOnOrAfter, migrateBillingDates, pendingCount, plannedReminders } from '../subscriptions.ts';
 import { buildTransactionsCSV } from '../transactionsCSV.ts';
 
@@ -56,8 +57,60 @@ test('analytics excludes adjustments and includes transfer fees in the correct m
   ]);
   assert.deepEqual(totalsByCategory(ledger, 'expense', january), [
     { categoryId: 'food', total: 115, count: 2 }, { categoryId: 'car', total: 80, count: 1 },
+    { categoryId: FEE_CATEGORY_ID, total: 5, count: 1 },
   ]);
   assert.deepEqual(totalsByCategory(ledger, 'income'), [{ categoryId: 'pay', total: 400, count: 1 }]);
+});
+
+test('expense fee: balance drops by amount + fee, the fee counts under Fees', () => {
+  const accounts = [account('main')];
+  const ledger = [
+    tx('send', 'expense', 1000, { categoryId: 'family', transferFee: 15 }),
+    tx('atm', 'expense', 200, { categoryId: FEE_CATEGORY_ID, transferFee: 10 }),
+    tx('move', 'transfer', 300, { toAccountId: 'other', transferFee: 5 }),
+  ];
+  assert.equal(computeBalances(accounts, ledger).main, 1000 - 1015 - 210 - 305);
+  assert.equal(transactionEffectOnAccount(ledger[0]!, 'main'), -1015);
+  const january = monthRange(new Date(at));
+  assert.deepEqual(summarize(ledger, january), { income: 0, expenses: 1230, net: -1230 });
+  assert.equal(totalsByMonth(ledger, 1, new Date(at))[0]!.expenses, 1230);
+  assert.deepEqual(totalsByCategory(ledger, 'expense', january), [
+    { categoryId: 'family', total: 1000, count: 1 },
+    { categoryId: FEE_CATEGORY_ID, total: 230, count: 3 },
+  ]);
+  assert.deepEqual(ledger.map((t) => categoryShare(t, FEE_CATEGORY_ID)), [15, 210, 5]);
+  assert.deepEqual(ledger.map((t) => categoryShare(t, 'family')), [1000, 0, 0]);
+});
+
+test('built-in Fees category is restored, or adopted from a same-named category', () => {
+  const others = DEFAULT_CATEGORIES.filter((c) => c.id !== FEE_CATEGORY_ID);
+  const system = others.filter((c) => isAdjustmentCategory(c.id));
+  const user = others.filter((c) => !isAdjustmentCategory(c.id));
+
+  const intact = { categories: DEFAULT_CATEGORIES, transactions: [], subscriptions: [] };
+  assert.equal(ensureFeeCategory(intact), intact);
+
+  const restored = ensureFeeCategory({ categories: others, transactions: [tx('a', 'expense', 1, { categoryId: 'exp-food' })], subscriptions: [] });
+  assert.equal(restored.categories.filter((c) => c.id === FEE_CATEGORY_ID).length, 1);
+  // Inserted before the hidden system categories.
+  assert.deepEqual(restored.categories.slice(-system.length).map((c) => c.id), system.map((c) => c.id));
+
+  const mine = { id: 'custom-1', name: ' Bank fees ', type: 'expense' as const, icon: 'cash', color: '#000' };
+  const adopted = ensureFeeCategory({
+    categories: [...user, mine, ...system],
+    transactions: [tx('b', 'expense', 1, { categoryId: 'custom-1' }), tx('c', 'expense', 1, { categoryId: 'exp-food' })],
+    subscriptions: [plan({ categoryId: 'custom-1' })],
+  });
+  assert.equal(adopted.categories.find((c) => c.id === FEE_CATEGORY_ID)?.name, ' Bank fees ');
+  assert.equal(adopted.categories.some((c) => c.id === 'custom-1'), false);
+  assert.deepEqual(adopted.transactions.map((t) => t.categoryId), [FEE_CATEGORY_ID, 'exp-food']);
+  assert.equal(adopted.subscriptions[0]!.categoryId, FEE_CATEGORY_ID);
+
+  // An income category named "Fees" isn't adopted.
+  const income = { ...mine, type: 'income' as const };
+  const added = ensureFeeCategory({ categories: [...user, income], transactions: [], subscriptions: [] });
+  assert.ok(added.categories.some((c) => c.id === 'custom-1'));
+  assert.ok(added.categories.some((c) => c.id === FEE_CATEGORY_ID));
 });
 
 test('local date helpers keep billing dates and preserve the selected time of day', () => {
@@ -110,12 +163,14 @@ test('CSV keeps the ledger currency, sorts rows, escapes quotes, and exports fee
     subscriptions: [],
     transactions: [
       tx('older', 'expense', 95, { note: 'Coffee, "large"' }),
+      tx('oldest', 'expense', 1000, { date: new Date(2026, 0, 9, 9).toISOString(), transferFee: 15 }),
       tx('newer', 'transfer', 1500, { date: new Date(2026, 0, 11, 8).toISOString(), toAccountId: 'other', transferFee: 25 }),
     ],
     currency: 'PHP',
   });
-  const [header, transfer, expense] = csv.split('\r\n');
+  const [header, transfer, expense, withFee] = csv.split('\r\n');
   assert.ok(header?.startsWith('\uFEFFDate,Time,Type'));
   assert.equal(transfer, '2026-01-11,08:00,transfer,15,PHP,main,other,0.25,Transfer,,');
   assert.equal(expense, '2026-01-10,10:05,expense,0.95,PHP,main,,,,"Coffee, ""large""",');
+  assert.equal(withFee, '2026-01-09,09:00,expense,10,PHP,main,,0.15,,,');
 });
