@@ -118,6 +118,7 @@ export default function RootLayout() {
               <Stack.Screen name="settings/about" />
               <Stack.Screen name="transactions" />
               <Stack.Screen name="cards" />
+              <Stack.Screen name="subscriptions" />
               <Stack.Screen name="subscription/new" options={modal} />
               <Stack.Screen name="subscription/edit" options={modal} />
               <Stack.Screen name="subscription/pay" options={modal} />

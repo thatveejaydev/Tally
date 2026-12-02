@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { HIT_TARGET, radius, shadow, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
+import { useLoansNeedingAttention } from '../hooks/useLoans';
 import { useDueCount } from '../hooks/useSubscriptions';
 import { haptic } from '../lib/haptics';
 import { AppText } from './ui/AppText';
@@ -12,7 +13,7 @@ import { PressableScale } from './ui/PressableScale';
 const TAB_META: Record<string, { label: string; icon: IconName; iconActive: IconName }> = {
   index: { label: 'Overview', icon: 'home-outline', iconActive: 'home' },
   analytics: { label: 'Analytics', icon: 'pie-chart-outline', iconActive: 'pie-chart' },
-  subscriptions: { label: 'Subscriptions', icon: 'repeat-outline', iconActive: 'repeat' },
+  plan: { label: 'Plan', icon: 'calendar-outline', iconActive: 'calendar' },
   settings: { label: 'Settings', icon: 'settings-outline', iconActive: 'settings' },
 };
 
@@ -21,8 +22,8 @@ const ADD_SIZE = 62;
 /** Custom bottom tab bar: 4 tabs with a raised center "+" that opens the Add Transaction modal. */
 export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { colors } = useTheme();
-  /** Subscription charges waiting for confirmation, shown as a badge. */
-  const dueCount = useDueCount();
+  /** Plan badge: subscription charges to confirm plus loans due today or overdue. */
+  const planCount = useDueCount() + useLoansNeedingAttention().length;
 
   const renderTab = (index: number) => {
     const route = state.routes[index];
@@ -30,7 +31,7 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
     const meta = TAB_META[route.name] ?? { label: route.name, icon: 'ellipse-outline', iconActive: 'ellipse' };
     const focused = state.index === index;
     const color = focused ? colors.accent : colors.textSubtle;
-    const badge = route.name === 'subscriptions' && dueCount > 0 ? dueCount : 0;
+    const badge = route.name === 'plan' ? planCount : 0;
 
     const onPress = () => {
       haptic.selection();
@@ -45,7 +46,7 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
         onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })}
         accessibilityRole="tab"
         accessibilityState={{ selected: focused }}
-        accessibilityLabel={`${meta.label}${badge > 0 ? `, ${badge} to confirm` : ''}, tab ${index + 1} of ${state.routes.length}`}
+        accessibilityLabel={`${meta.label}${badge > 0 ? `, ${badge} need attention` : ''}, tab ${index + 1} of ${state.routes.length}`}
         style={styles.tab}
       >
         <View>

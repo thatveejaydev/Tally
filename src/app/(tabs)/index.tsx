@@ -28,6 +28,7 @@ import { RemindersButton } from '../../components/RemindersButton';
 import { BalanceBreakdownSheet } from '../../components/BalanceBreakdownSheet';
 import { OwedToYouCard } from '../../components/loans/OwedToYouCard';
 import { useToday } from '../../hooks/useSubscriptions';
+import { useOwedTotals } from '../../hooks/useLoans';
 
 const RECENT_LIMIT = 20;
 
@@ -37,6 +38,7 @@ export default function OverviewScreen() {
   const money = useMoney();
   const { cards: active } = useSortedAccounts();
   const total = useTotalBalance();
+  const owesYou = useOwedTotals().openCount > 0;
   const [breakdown, setBreakdown] = useState(false);
   const hidden = useUIStore((s) => s.balancesHidden);
   const toggleHidden = useUIStore((s) => s.toggleBalancesHidden);
@@ -124,10 +126,12 @@ export default function OverviewScreen() {
           />
         </Animated.View>
 
-        {/* Money lent out: kept apart from the total balance */}
-        <Animated.View entering={enterUp(60)} style={styles.owed}>
-          <OwedToYouCard />
-        </Animated.View>
+        {/* Money lent out: kept apart from the total balance, only while someone owes you */}
+        {owesYou ? (
+          <Animated.View entering={enterUp(60)} style={styles.owed}>
+            <OwedToYouCard />
+          </Animated.View>
+        ) : null}
 
         {/* Cards */}
         <View style={styles.sectionHeader}>

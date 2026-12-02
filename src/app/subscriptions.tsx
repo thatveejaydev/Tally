@@ -2,21 +2,21 @@ import { Fragment, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
-import { DueChargeCard } from '../../components/subscriptions/DueChargeCard';
-import { MonthForecastCard } from '../../components/subscriptions/MonthForecastCard';
-import { SubscriptionRow } from '../../components/subscriptions/SubscriptionRow';
-import { AppText } from '../../components/ui/AppText';
-import { EmptyState } from '../../components/ui/EmptyState';
-import { Icon } from '../../components/ui/Icon';
-import { IconButton } from '../../components/ui/IconButton';
-import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
-import { FADE_IN } from '../../constants/motion';
-import { radius, spacing } from '../../constants/theme';
-import { useDueCharges, useFx, useSortedSubscriptions, useToday } from '../../hooks/useSubscriptions';
-import { useTheme } from '../../hooks/useTheme';
-import { sortSubscriptions } from '../../lib/subscriptions';
-import { useSettingsStore } from '../../store/settingsStore';
-import type { Subscription } from '../../types/models';
+import { DueChargeCard } from '../components/subscriptions/DueChargeCard';
+import { MonthForecastCard } from '../components/subscriptions/MonthForecastCard';
+import { SubscriptionRow } from '../components/subscriptions/SubscriptionRow';
+import { AppText } from '../components/ui/AppText';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/ui/Icon';
+import { IconButton } from '../components/ui/IconButton';
+import { ModalHeader } from '../components/ui/ModalHeader';
+import { FADE_IN } from '../constants/motion';
+import { radius, spacing } from '../constants/theme';
+import { useDueCharges, useFx, useSortedSubscriptions, useToday } from '../hooks/useSubscriptions';
+import { useTheme } from '../hooks/useTheme';
+import { sortSubscriptions } from '../lib/subscriptions';
+import { useSettingsStore } from '../store/settingsStore';
+import type { Subscription } from '../types/models';
 
 function openSubscription(sub: Subscription) {
   router.push({ pathname: '/subscription/[id]', params: { id: sub.id } });
@@ -44,9 +44,10 @@ export default function SubscriptionsScreen() {
   }, [active, due, home, fx]);
 
   return (
-    <Screen>
-      <ScreenTitle
+    <View style={styles.flex}>
+      <ModalHeader
         title="Subscriptions"
+        leading="back"
         right={
           <IconButton icon="add" onPress={addSubscription} pressOnTouch accessibilityLabel="Add subscription" background={colors.accentSoft} color={colors.accent} />
         }
@@ -62,7 +63,7 @@ export default function SubscriptionsScreen() {
           />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE }]} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {/* Still due this month, yearly cost, and a warning when a card is short */}
           <MonthForecastCard />
 
@@ -112,8 +113,7 @@ export default function SubscriptionsScreen() {
           ) : null}
         </ScrollView>
       )}
-
-    </Screen>
+    </View>
   );
 }
 
@@ -152,7 +152,7 @@ function SectionTitle({ title, count }: { title: string; count?: number }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', paddingBottom: 80 },
-  content: { paddingHorizontal: spacing.xl },
+  content: { paddingHorizontal: spacing.xl, paddingBottom: 60 },
   section: { marginTop: spacing.xxl, gap: spacing.sm },
   sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sectionHint: { marginTop: -spacing.xs, marginLeft: spacing.xxs },
