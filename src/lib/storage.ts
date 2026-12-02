@@ -188,6 +188,7 @@ export const STORAGE_KEYS = {
   backup: 'tally.backup.v1',
   subscriptions: 'tally.subscriptions.v1',
   fx: 'tally.fx.v1',
+  loans: 'tally.loans.v1',
 } as const;
 
 const collectionKeys = new Map<string, string>([
@@ -195,4 +196,5 @@ const collectionKeys = new Map<string, string>([
   [STORAGE_KEYS.transactions, 'transactions'],
   [STORAGE_KEYS.categories, 'categories'],
   [STORAGE_KEYS.subscriptions, 'subscriptions'],
+  [STORAGE_KEYS.loans, 'loans'],
 ]);

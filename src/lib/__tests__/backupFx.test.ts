@@ -6,12 +6,13 @@ import { validateBackup } from '../backupSchema.ts';
 
 const valid: BackupFile = {
   app: 'tally',
-  schemaVersion: 3,
+  schemaVersion: 4,
   exportedAt: '2026-10-01T09:00:00.000Z',
   accounts: [],
   transactions: [],
   categories: [],
   subscriptions: [],
+  loans: [],
   settings: DEFAULT_SETTINGS,
 };
 

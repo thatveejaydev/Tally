@@ -1,6 +1,6 @@
 /**
- * Local (on-device) reminders via expo-notifications: subscription charges, the month-end
- * "update your interest" nudge and the backup reminder. No server, no push. Each one matches an
+ * Local (on-device) reminders via expo-notifications: subscription charges, loans that are due,
+ * the month-end "update your interest" nudge and the backup reminder. No server, no push. Each one matches an
  * item in the Overview bell (RemindersButton), which lists the same things in the app.
  *
  * The whole schedule is rebuilt from the subscriptions store whenever it changes and when the
@@ -15,11 +15,13 @@ import { format } from 'date-fns';
 import { useAccountsStore } from '../store/accountsStore';
 import { useBackupStore } from '../store/backupStore';
 import { getFxSnapshot, useFxStore } from '../store/fxStore';
+import { useLoansStore } from '../store/loansStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { backupDueFrom, backupNotifyAt } from './backupReminder';
 import { interestReminderTimes, interestScheduleOf } from './interest';
+import { loanTotals, plannedLoanReminders, summarizeLoans, OVERDUE_REMINDER_DAYS } from './loans';
 import { formatMoney } from './money';
 import {
   diffReminders,
@@ -36,6 +38,9 @@ import { accountLabel } from './pockets';
 const CHANNEL_ID = 'subscriptions';
 const INTEREST_CHANNEL_ID = 'interest';
 const BACKUP_CHANNEL_ID = 'backup';
+const LOAN_CHANNEL_ID = 'loans';
+/** Most loan reminders kept scheduled at once (two per loan with a due date). */
+const LOANS_AHEAD = 12;
 /** How many interest nudges to keep scheduled ahead (weekly needs more than monthly). */
 /** Monthly interest reminders kept scheduled ahead. */
 const INTEREST_AHEAD = 2;
@@ -65,6 +70,11 @@ export async function configureNotifications(): Promise<void> {
     await Notifications.setNotificationChannelAsync(INTEREST_CHANNEL_ID, {
       name: 'Interest reminders',
       description: 'Monthly reminder to match the balance of accounts that earn interest',
+      importance: AndroidImportance.DEFAULT,
+    }).catch(() => undefined);
+    await Notifications.setNotificationChannelAsync(LOAN_CHANNEL_ID, {
+      name: 'Loan reminders',
+      description: 'When money you lent is due, and a follow-up if it is still unpaid',
       importance: AndroidImportance.DEFAULT,
     }).catch(() => undefined);
     await Notifications.setNotificationChannelAsync(BACKUP_CHANNEL_ID, {
@@ -182,6 +192,31 @@ function backupNudge(now: Date): InterestNudge | null {
   };
 }
 
+/** Open loans with a due date: on the day, and again a few days later if still unpaid. */
+function loanNudges(now: Date, hour: number): InterestNudge[] {
+  const loans = useLoansStore.getState().loans;
+  if (loans.length === 0) return [];
+  const summaries = summarizeLoans(loans, useTransactionsStore.getState().transactions, now);
+  const byId = new Map(summaries.map((s) => [s.loan.id, s]));
+  const currency = useSettingsStore.getState().currency;
+  return plannedLoanReminders(summaries, now, hour)
+    .slice(0, LOANS_AHEAD)
+    .flatMap((r) => {
+      const s = byId.get(r.loanId);
+      if (!s || !s.due) return [];
+      const owed = formatMoney(s.remaining, { currency });
+      return [{
+        id: r.id,
+        fireAt: r.fireAt,
+        title: r.kind === 'due' ? `Loan to ${s.loan.person} is due today` : `Loan to ${s.loan.person} is ${OVERDUE_REMINDER_DAYS} days overdue`,
+        body: r.kind === 'due'
+          ? `${owed} still owed. Tap to record a repayment in Tally.`
+          : `${owed} still owed (was due ${format(s.due, 'MMM d')}). Tap to review or record a payment.`,
+        url: `/loan/${s.loan.id}`,
+      }];
+    });
+}
+
 // ───────────────────────── Sync ─────────────────────────
 
 let syncing: Promise<void> | null = null;
@@ -218,14 +253,16 @@ function buildSchedule(now: Date): Planned[] {
   const byId = new Map(subs.map((s) => [s.id, s]));
   const hour = useSettingsStore.getState().reminderHour;
   const out: Planned[] = [];
+  const loans = loanNudges(now, hour);
   const planned = subs
     .flatMap((s) => plannedReminders(s, now, undefined, hour))
     .sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime())
-    .slice(0, MAX_SCHEDULED - INTEREST_AHEAD - 1);
+    .slice(0, MAX_SCHEDULED - INTEREST_AHEAD - 1 - loans.length);
   for (const r of planned) {
     const sub = byId.get(r.subscriptionId);
     if (sub) out.push({ id: r.id, fireAt: r.fireAt, ...describe(r, sub), url: urlFor(r), channelId: CHANNEL_ID });
   }
+  for (const n of loans) out.push({ ...n, channelId: LOAN_CHANNEL_ID });
   for (const n of interestNudges(now)) out.push({ ...n, channelId: INTEREST_CHANNEL_ID });
   const backup = backupNudge(now);
   if (backup) out.push({ ...backup, channelId: BACKUP_CHANNEL_ID });
@@ -309,6 +346,19 @@ export function syncReminders(): Promise<void> {
   return syncing;
 }
 
+/** Whether a ledger change moved what's owed on any loan (only checked while loans exist). */
+function loanOwedChanged(next: Parameters<typeof loanTotals>[0], prev: Parameters<typeof loanTotals>[0]): boolean {
+  if (useLoansStore.getState().loans.length === 0) return false;
+  const a = loanTotals(next);
+  const b = loanTotals(prev);
+  if (a.size !== b.size) return true;
+  for (const [id, t] of a) {
+    const o = b.get(id);
+    if (!o || o.lent !== t.lent || o.repaid !== t.repaid) return true;
+  }
+  return false;
+}
+
 let timer: ReturnType<typeof setTimeout> | null = null;
 function scheduleSync(options?: { preserveRetries?: boolean }): void {
   if (!options?.preserveRetries) resetRetries();
@@ -345,9 +395,14 @@ export function startReminders(): () => void {
     useBackupStore.subscribe((s, prev) => {
       if (s.lastExportAt !== prev.lastExportAt || s.reminderSnoozedUntil !== prev.reminderSnoozedUntil) scheduleSync();
     }),
-    // Only the count matters (the backup reminder starts at the 5th transaction).
+    useLoansStore.subscribe((s, prev) => {
+      if (s.loans !== prev.loans) scheduleSync();
+    }),
+    // The count matters for the backup reminder (it starts at the 5th transaction); with loans,
+    // a repayment added or edited changes what's owed, and paying in full ends the reminders.
     useTransactionsStore.subscribe((s, prev) => {
-      if (s.transactions.length !== prev.transactions.length) scheduleSync();
+      if (s.transactions === prev.transactions) return;
+      if (s.transactions.length !== prev.transactions.length || loanOwedChanged(s.transactions, prev.transactions)) scheduleSync();
     }),
     // Foreign-subscription notification bodies include FX-converted estimates.
     useFxStore.subscribe((s, prev) => {

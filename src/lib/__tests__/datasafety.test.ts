@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import test from 'node:test';
-import { FEE_CATEGORY_ID } from '../../constants/categories.ts';
+import { FEE_CATEGORY_ID, isSystemCategory } from '../../constants/categories.ts';
 import { DEFAULT_SETTINGS } from '../../constants/settings.ts';
 import type { Account, BackupFile, Category, Subscription, Transaction } from '../../types/models.ts';
 import { validateBackup } from '../backupSchema.ts';
@@ -55,12 +55,13 @@ const categories: Category[] = [
 ];
 const valid: BackupFile = {
   app: 'tally',
-  schemaVersion: 3,
+  schemaVersion: 4,
   exportedAt: date,
   accounts: [account],
   transactions: [transaction],
   categories,
   subscriptions: [subscription],
+  loans: [],
   settings: { ...DEFAULT_SETTINGS, defaultAccountId: account.id, lastUsedAccountId: 'deleted' },
 };
 
@@ -78,7 +79,7 @@ function expectInvalid(input: unknown, reason: RegExp) {
 
 test('preserves custom visible categories and leaves legacy FX rates untagged during validation', () => {
   const result = restored(valid);
-  assert.deepEqual(result.categories.filter((category) => category.icon !== 'sync' && category.id !== FEE_CATEGORY_ID), categories);
+  assert.deepEqual(result.categories.filter((category) => !isSystemCategory(category.id) && category.id !== FEE_CATEGORY_ID), categories);
   // Backups without the built-in Fees category get it back.
   assert.equal(result.categories.filter((category) => category.id === FEE_CATEGORY_ID).length, 1);
   assert.equal(result.subscriptions[0]!.homeRate, 55);
@@ -96,7 +97,7 @@ test('adds one visible category for a missing type and maps missing category ref
     transactions: [{ ...transaction, categoryId: 'deleted' }, { ...income, id: 'income-id' }],
     subscriptions: [{ ...subscription, categoryId: 'deleted' }],
   });
-  assert.equal(result.categories.filter((c) => c.type === 'income' && c.id !== ADJUST_IN_CATEGORY_ID).length, 1);
+  assert.equal(result.categories.filter((c) => c.type === 'income' && !isSystemCategory(c.id)).length, 1);
   assert.equal(result.transactions[0]!.categoryId, 'food');
   assert.equal(result.transactions[1]!.categoryId, 'inc-others');
   assert.equal(result.subscriptions[0]!.categoryId, 'food');
@@ -325,7 +326,7 @@ test('failed snapshot publication retains the last daily backup and the pre-oper
       files.delete(from);
     }
     export function buildBackup() {
-      return { accounts: [{ version }], transactions: [], subscriptions: [] };
+      return { accounts: [{ version }], transactions: [], subscriptions: [], loans: [] };
     }
     let nextId = 0;
     export function newId() { return String(++nextId); }
@@ -352,6 +353,7 @@ test('failed snapshot publication retains the last daily backup and the pre-oper
     export const useSettingsStore = noopStore;
     export const useSubscriptionsStore = noopStore;
     export const useTransactionsStore = noopStore;
+    export const useLoansStore = noopStore;
   `)}`;
   const nativeFiles: {
     files: Map<string, string>;

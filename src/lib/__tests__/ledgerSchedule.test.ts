@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addDays } from 'date-fns';
 import type { Account, Subscription, Transaction } from '../../types/models.ts';
-import { DEFAULT_CATEGORIES, ensureFeeCategory, FEE_CATEGORY_ID } from '../../constants/categories.ts';
+import { DEFAULT_CATEGORIES, ensureFeeCategory, FEE_CATEGORY_ID, isSystemCategory } from '../../constants/categories.ts';
 import { ledgerAfterAccountDeletion } from '../accountDeletion.ts';
 import { computeBalances, transactionEffectOnAccount } from '../balance.ts';
 import { billingDayKey, dayKey, hourLabel, parseBillingDay, withTimeOf } from '../dates.ts';
-import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID, isAdjustmentCategory } from '../interest.ts';
+import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID } from '../interest.ts';
 import { categoryShare, monthRange, summarize, totalsByCategory, totalsByMonth } from '../selectors.ts';
 import { chargeDate, firstIndexOnOrAfter, migrateBillingDates, pendingCount, plannedReminders } from '../subscriptions.ts';
 import { buildTransactionsCSV } from '../transactionsCSV.ts';
@@ -84,8 +84,8 @@ test('expense fee: balance drops by amount + fee, the fee counts under Fees', ()
 
 test('built-in Fees category is restored, or adopted from a same-named category', () => {
   const others = DEFAULT_CATEGORIES.filter((c) => c.id !== FEE_CATEGORY_ID);
-  const system = others.filter((c) => isAdjustmentCategory(c.id));
-  const user = others.filter((c) => !isAdjustmentCategory(c.id));
+  const system = others.filter((c) => isSystemCategory(c.id));
+  const user = others.filter((c) => !isSystemCategory(c.id));
 
   const intact = { categories: DEFAULT_CATEGORIES, transactions: [], subscriptions: [] };
   assert.equal(ensureFeeCategory(intact), intact);
@@ -170,7 +170,7 @@ test('CSV keeps the ledger currency, sorts rows, escapes quotes, and exports fee
   });
   const [header, transfer, expense, withFee] = csv.split('\r\n');
   assert.ok(header?.startsWith('\uFEFFDate,Time,Type'));
-  assert.equal(transfer, '2026-01-11,08:00,transfer,15,PHP,main,other,0.25,Transfer,,');
-  assert.equal(expense, '2026-01-10,10:05,expense,0.95,PHP,main,,,,"Coffee, ""large""",');
-  assert.equal(withFee, '2026-01-09,09:00,expense,10,PHP,main,,0.15,,,');
+  assert.equal(transfer, '2026-01-11,08:00,transfer,15,PHP,main,other,0.25,Transfer,,,');
+  assert.equal(expense, '2026-01-10,10:05,expense,0.95,PHP,main,,,,"Coffee, ""large""",,');
+  assert.equal(withFee, '2026-01-09,09:00,expense,10,PHP,main,,0.15,,,,');
 });

@@ -82,6 +82,36 @@ export interface Transaction {
   subscriptionPrice?: number;
   /** Income only: the month ('yyyy-MM') this interest entry covers. */
   interestMonth?: string;
+  /**
+   * Expense/income only: the loan this belongs to. Lending ("Lent out") and repayments
+   * ("Loan repayment") are the loan's principal; extra paid on top is ordinary income that
+   * keeps the link so it shows in the loan's history.
+   */
+  loanId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Money lent to someone. What's still owed and the status are derived from the linked
+ * transactions (see lib/loans.ts), never stored.
+ */
+export interface Loan {
+  id: string;
+  /** Who owes the money. */
+  person: string;
+  /** Local day it should be paid back by (yyyy-MM-dd). One per loan; optional. */
+  dueDate?: string;
+  note?: string;
+  /**
+   * Centavos owed without a lending transaction: lent before tracking in Tally, or lent from a
+   * card that was deleted since.
+   */
+  openingAmount?: number;
+  /** Centavos repaid without a repayment transaction (received into a card deleted since). */
+  openingRepaid?: number;
+  /** ISO time it was written off (forgiven). What was still owed then counts as written off. */
+  writtenOffAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -186,13 +216,14 @@ export interface BackupFx {
 
 export interface BackupFile {
   app: 'tally';
-  /** Older versions remain importable. Version 3 adds portable FX preferences. */
-  schemaVersion: 3;
+  /** Older versions remain importable. Version 3 adds portable FX preferences, version 4 loans. */
+  schemaVersion: 4;
   exportedAt: string;
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];
   subscriptions: Subscription[];
+  loans: Loan[];
   settings: Settings;
   fx?: BackupFx;
 }

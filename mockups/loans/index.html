@@ -1,0 +1,3252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tally — Loans Feature UI Mockup</title>
+<style>
+  /* ─────────────────────────────────────────────────────────────
+     SHOWCASE CHROME (Page layout outside the phone frames)
+  ───────────────────────────────────────────────────────────── */
+  :root {
+    --page-bg: #E9ECF2;
+    --page-surface: #FFFFFF;
+    --page-text: #0E1116;
+    --page-muted: #525B6B;
+    --page-border: #D5DAE4;
+    --page-accent: #0E1116;
+    --warn-bg: rgba(183, 121, 31, 0.12);
+    --warn-border: rgba(183, 121, 31, 0.32);
+    --warn-fg: #925E12;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: var(--font-sans);
+    background: var(--page-bg);
+    color: var(--page-text);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: 96px;
+  }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* Sticky header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--page-border);
+  }
+  .topbar-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: #0E1116;
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 16px;
+    letter-spacing: -0.5px;
+  }
+  .brand-title h1 {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+  }
+  .brand-title span {
+    font-size: 12px;
+    color: var(--page-muted);
+    font-weight: 500;
+  }
+
+  .mode-switch {
+    display: inline-flex;
+    background: #ECEEF4;
+    padding: 3px;
+    border-radius: 11px;
+    gap: 2px;
+  }
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: #5B6472;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+  }
+  .mode-btn.active {
+    background: #FFFFFF;
+    color: #0E1116;
+    box-shadow: 0 1px 4px rgba(14, 17, 22, 0.1);
+  }
+
+  .jump-bar {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 20px 10px;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .jump-bar::-webkit-scrollbar { display: none; }
+  .jump-pill {
+    text-decoration: none;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    color: #5B6472;
+    background: #F4F5F9;
+    border: 1px solid #E1E4EC;
+    padding: 5px 11px;
+    border-radius: 999px;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .jump-pill:hover {
+    background: #0E1116;
+    color: #FFFFFF;
+    border-color: #0E1116;
+  }
+
+  .container {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 28px 20px 0;
+  }
+
+  /* Overview spec banner */
+  .spec-banner {
+    background: var(--page-surface);
+    border: 1px solid var(--page-border);
+    border-radius: 20px;
+    padding: 22px 24px;
+    margin-bottom: 36px;
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 24px;
+  }
+  @media (max-width: 820px) {
+    .spec-banner { grid-template-columns: 1fr; }
+  }
+  .spec-banner h2 {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+    margin-bottom: 6px;
+  }
+  .spec-banner p {
+    font-size: 13.5px;
+    color: var(--page-muted);
+    margin-bottom: 12px;
+  }
+  .scope-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .scope-chip {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #F4F5F9;
+    color: #5B6472;
+    border: 1px solid #E1E4EC;
+  }
+
+  .unconfirmed-box {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+  .unconfirmed-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+    color: var(--warn-fg);
+    margin-bottom: 8px;
+  }
+  .unconfirmed-box ul {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .unconfirmed-box li {
+    font-size: 12.5px;
+    color: #4A3512;
+    padding-left: 14px;
+    position: relative;
+  }
+  .unconfirmed-box li::before {
+    content: "•";
+    position: absolute;
+    left: 2px;
+    color: var(--warn-fg);
+    font-weight: 900;
+  }
+
+  /* Screen section wrapper */
+  .screen-section {
+    scroll-margin-top: 108px;
+    margin-bottom: 52px;
+  }
+  .section-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .section-kicker {
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #5B6472;
+    margin-bottom: 2px;
+  }
+  .section-meta h3 {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.45px;
+  }
+  .section-desc {
+    font-size: 13.5px;
+    color: var(--page-muted);
+    max-width: 680px;
+    margin-top: 3px;
+  }
+
+  .callout-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--warn-fg);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    padding: 6px 11px;
+    border-radius: 10px;
+    margin-top: 8px;
+  }
+
+  .section-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ctrl-pill {
+    border: 1px solid var(--page-border);
+    background: #FFFFFF;
+    color: #5B6472;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .ctrl-pill.active {
+    background: #0E1116;
+    color: #FFFFFF;
+    border-color: #0E1116;
+  }
+
+  /* Phone pairs grid */
+  .phones-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    align-items: flex-start;
+  }
+  body.view-light .phone-col[data-theme="dark"] { display: none; }
+  body.view-dark .phone-col[data-theme="light"] { display: none; }
+
+  .phone-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .phone-theme-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #6B7280;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .theme-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.2);
+  }
+  .theme-dot.light { background: #FFFFFF; }
+  .theme-dot.dark { background: #0A0B0F; }
+
+  /* ─────────────────────────────────────────────────────────────
+     TALLY THEME TOKENS (Exact match to src/constants/theme.ts)
+  ───────────────────────────────────────────────────────────── */
+  .tally-phone {
+    width: 375px;
+    height: 812px;
+    border-radius: 44px;
+    padding: 10px;
+    background: #1B1E24;
+    box-shadow: 0 22px 50px rgba(14, 17, 22, 0.18), 0 4px 14px rgba(14, 17, 22, 0.08);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .tally-phone.compact-phone {
+    height: 640px;
+  }
+
+  .tally-screen {
+    --bg: #F4F5F9;
+    --surface: #FFFFFF;
+    --surface-alt: #ECEEF4;
+    --surface-pressed: #E3E6EE;
+    --text: #0E1116;
+    --text-muted: #5B6472;
+    --text-subtle: #8A93A3;
+    --border: #E1E4EC;
+    --separator: #E8EAF0;
+    --accent: #0E1116;
+    --accent-contrast: #FFFFFF;
+    --accent-soft: rgba(14, 17, 22, 0.07);
+    --income: #0F9D58;
+    --income-soft: rgba(15, 157, 88, 0.12);
+    --expense: #E5484D;
+    --expense-soft: rgba(229, 72, 77, 0.12);
+    --transfer: #2F6FEB;
+    --transfer-soft: rgba(47, 111, 235, 0.12);
+    --warning: #B7791F;
+    --warning-soft: rgba(183, 121, 31, 0.14);
+    --danger: #DC2626;
+    --danger-soft: rgba(220, 38, 38, 0.12);
+    --overlay: rgba(14, 17, 22, 0.45);
+    --tab-bar: #FFFFFF;
+    --input-bg: #F0F2F7;
+    --toast-bg: #151922;
+    --toast-text: #FFFFFF;
+    --shadow-1: 0 2px 8px rgba(27, 34, 51, 0.06);
+    --shadow-2: 0 -4px 16px rgba(27, 34, 51, 0.08);
+
+    width: 100%;
+    height: 100%;
+    border-radius: 35px;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    font-family: var(--font-sans);
+  }
+
+  .tally-screen.dark {
+    --bg: #0A0B0F;
+    --surface: #15171D;
+    --surface-alt: #1D2028;
+    --surface-pressed: #252935;
+    --text: #F3F5F9;
+    --text-muted: #A3ABBA;
+    --text-subtle: #6E7686;
+    --border: #272B35;
+    --separator: #22262F;
+    --accent: #F3F5F9;
+    --accent-contrast: #0A0B0F;
+    --accent-soft: rgba(243, 245, 249, 0.12);
+    --income: #3DD68C;
+    --income-soft: rgba(61, 214, 140, 0.16);
+    --expense: #FF6B6E;
+    --expense-soft: rgba(255, 107, 110, 0.16);
+    --transfer: #6EA0FF;
+    --transfer-soft: rgba(110, 160, 255, 0.16);
+    --warning: #F5B544;
+    --warning-soft: rgba(245, 181, 68, 0.16);
+    --danger: #F87171;
+    --danger-soft: rgba(248, 113, 113, 0.16);
+    --overlay: rgba(0, 0, 0, 0.62);
+    --tab-bar: #15171D;
+    --input-bg: #1D2028;
+    --toast-bg: #F3F5F9;
+    --toast-text: #0E1116;
+    --shadow-1: 0 2px 8px rgba(0, 0, 0, 0.25);
+    --shadow-2: 0 -4px 16px rgba(0, 0, 0, 0.35);
+  }
+
+  /* Status bar */
+  .status-bar {
+    height: 44px;
+    padding: 12px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 5;
+  }
+  .status-notch {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 96px;
+    height: 24px;
+    border-radius: 14px;
+    background: #000000;
+  }
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text);
+  }
+
+  /* Scroll body */
+  .screen-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+  }
+  .screen-scroll::-webkit-scrollbar { display: none; }
+
+  /* Tally Typography Helpers */
+  .t-hero { font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1.12; }
+  .t-title { font-size: 27px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.18; }
+  .t-heading { font-size: 19px; font-weight: 700; letter-spacing: -0.3px; line-height: 1.25; }
+  .t-sub { font-size: 16.5px; font-weight: 600; line-height: 1.3; }
+  .t-body { font-size: 14.5px; font-weight: 400; line-height: 1.38; }
+  .t-body-strong { font-size: 14.5px; font-weight: 600; line-height: 1.35; }
+  .t-caption { font-size: 12.5px; font-weight: 500; line-height: 1.35; }
+  .t-micro { font-size: 10.5px; font-weight: 700; letter-spacing: 0.45px; line-height: 1.2; }
+
+  .c-muted { color: var(--text-muted); }
+  .c-subtle { color: var(--text-subtle); }
+  .c-income { color: var(--income); }
+  .c-expense { color: var(--expense); }
+  .c-transfer { color: var(--transfer); }
+  .c-warning { color: var(--warning); }
+  .c-danger { color: var(--danger); }
+
+  /* Common Tally UI primitives */
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    color: var(--text);
+    border: none;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .icon-btn.accent-soft {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .bell-badge {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: var(--danger);
+    color: #FFFFFF;
+    border: 2px solid var(--bg);
+    font-size: 10px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 15px;
+  }
+
+  .modal-header {
+    padding: 4px 16px 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .modal-header .modal-title {
+    flex: 1;
+    text-align: center;
+    font-size: 16.5px;
+    font-weight: 600;
+  }
+  .modal-header .spacer { width: 40px; flex-shrink: 0; }
+  .modal-grabber {
+    width: 36px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--border);
+    margin: 4px auto 4px;
+  }
+
+  /* Overview header & pills */
+  .ov-header {
+    padding: 8px 20px 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .total-label-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 10px;
+  }
+  .eye-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-subtle);
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    padding: 2px;
+  }
+  .total-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .total-chevron {
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border);
+  }
+
+  .summary-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding: 14px 20px 0;
+  }
+  .summary-pill {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    padding: 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pill-top {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .pill-icon {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+
+  /* NEW: Owed to you summary card on Overview */
+  .owed-card {
+    margin: 12px 20px 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 13px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .owed-card:hover { background: var(--surface-pressed); }
+  .owed-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .owed-mid { flex: 1; min-width: 0; }
+  .owed-top-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .owed-amount {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.35px;
+    margin-top: 1px;
+  }
+  .owed-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 1px;
+  }
+  .owed-right {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  /* Section header inside phone */
+  .sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px 8px;
+  }
+  .see-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  /* Tally Bank Card Stack */
+  .card-stack {
+    padding: 0 20px;
+    position: relative;
+  }
+  .bank-card-back {
+    height: 42px;
+    margin: 0 10px -22px;
+    border-radius: 16px 16px 0 0;
+    background: linear-gradient(135deg, #0A8BFF, #0067E6, #0047C2);
+    padding: 9px 16px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 800;
+  }
+  .bank-card {
+    height: 156px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #CC1C22, #A50F14, #6E080C);
+    padding: 16px 18px;
+    color: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
+  }
+  .bank-card::before {
+    content: "";
+    position: absolute;
+    inset: -30px -30px auto auto;
+    width: 170px;
+    height: 220px;
+    background: repeating-linear-gradient(
+      -35deg,
+      rgba(255, 255, 255, 0.05) 0 14px,
+      transparent 14px 32px
+    );
+    pointer-events: none;
+  }
+  .bank-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+  }
+  .bank-wordmark { font-size: 19px; font-weight: 900; letter-spacing: 0.5px; }
+  .kind-pill {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    border: 1px solid rgba(255, 255, 255, 0.38);
+    border-radius: 999px;
+    padding: 2px 8px;
+  }
+  .chip-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+  }
+  .emv-chip {
+    width: 32px;
+    height: 23px;
+    border-radius: 5px;
+    background: linear-gradient(135deg, #F0D48B, #CFA349);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+  }
+  .bank-card-foot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    position: relative;
+  }
+  .bank-balance { font-size: 23px; font-weight: 800; letter-spacing: -0.5px; }
+  .bank-last4 { font-size: 12.5px; font-weight: 600; opacity: 0.86; letter-spacing: 1.2px; }
+
+  /* Grouped transaction rows */
+  .tx-group {
+    margin: 0 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .tx-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 11px 14px;
+  }
+  .tx-row + .tx-row {
+    border-top: 1px solid var(--separator);
+  }
+  .cat-circle {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .tx-mid { flex: 1; min-width: 0; }
+  .tx-right { text-align: right; flex-shrink: 0; }
+
+  /* Tally 4-Tab Bar with raised center + */
+  .tab-bar {
+    height: 70px;
+    background: var(--tab-bar);
+    border-top: 1px solid var(--border);
+    border-radius: 22px 22px 0 0;
+    box-shadow: var(--shadow-2);
+    display: flex;
+    align-items: flex-start;
+    padding: 8px 4px 10px;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 6;
+  }
+  .tab-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    color: var(--text-subtle);
+    font-size: 10px;
+    font-weight: 600;
+    position: relative;
+  }
+  .tab-item.active { color: var(--accent); }
+  .tab-badge {
+    position: absolute;
+    top: -4px;
+    right: calc(50% - 19px);
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    border-radius: 8px;
+    background: var(--expense);
+    color: #FFFFFF;
+    border: 2px solid var(--tab-bar);
+    font-size: 9px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+  }
+  .tab-add-slot {
+    width: 68px;
+    display: flex;
+    justify-content: center;
+  }
+  .tab-add-btn {
+    width: 56px;
+    height: 56px;
+    border-radius: 28px;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    border: 4px solid var(--tab-bar);
+    margin-top: -28px;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  }
+
+  /* Avatars (Monogram circles like SubscriptionAvatar) */
+  .avatar {
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+
+  /* Status badges */
+  .badge-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 7px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.35px;
+    text-transform: uppercase;
+  }
+  .badge-danger { background: var(--danger-soft); color: var(--danger); }
+  .badge-warning { background: var(--warning-soft); color: var(--warning); }
+  .badge-income { background: var(--income-soft); color: var(--income); }
+  .badge-transfer { background: var(--transfer-soft); color: var(--transfer); }
+  .badge-muted { background: var(--surface-alt); color: var(--text-muted); }
+
+  /* Loans list sections */
+  .list-content { padding: 6px 18px 28px; display: flex; flex-direction: column; gap: 18px; }
+  .list-section { display: flex; flex-direction: column; gap: 8px; }
+  .list-sec-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .count-pill {
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-align: center;
+  }
+  .group-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .loan-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 12px 14px;
+    position: relative;
+  }
+  .loan-row + .loan-row {
+    border-top: 1px solid var(--separator);
+  }
+  .loan-row-mid { flex: 1; min-width: 0; }
+  .loan-row-right { text-align: right; flex-shrink: 0; }
+  .mini-bar-track {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    overflow: hidden;
+    margin-top: 5px;
+    max-width: 120px;
+  }
+  .mini-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--income);
+  }
+  .collapse-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 14.5px;
+    font-weight: 600;
+    padding: 4px 2px;
+    cursor: pointer;
+  }
+
+  /* Empty state */
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 32px 28px 60px;
+    gap: 10px;
+  }
+  .empty-icon-wrap {
+    width: 72px;
+    height: 72px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    margin-bottom: 6px;
+  }
+
+  /* Buttons (matching src/components/ui/Button.tsx) */
+  .btn {
+    border: none;
+    border-radius: 16px;
+    min-height: 48px;
+    padding: 0 18px;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    transition: opacity 0.12s, transform 0.1s;
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn-lg { min-height: 52px; font-size: 16px; }
+  .btn-sm { min-height: 38px; padding: 0 13px; font-size: 13px; border-radius: 12px; }
+  .btn-primary { background: var(--accent); color: var(--accent-contrast); }
+  .btn-income { background: var(--income); color: #FFFFFF; }
+  .btn-expense { background: var(--expense); color: #FFFFFF; }
+  .btn-secondary { background: var(--surface-alt); color: var(--text); }
+  .btn-danger { background: var(--danger); color: #FFFFFF; }
+  .btn-danger-soft { background: var(--danger-soft); color: var(--danger); }
+  .btn-full { width: 100%; }
+
+  /* Form controls */
+  .form-scroll { padding: 6px 18px 18px; display: flex; flex-direction: column; gap: 15px; }
+  .field-wrap { display: flex; flex-direction: column; gap: 5px; }
+  .field-label { font-size: 12.5px; font-weight: 500; color: var(--text-muted); margin-left: 4px; }
+  .input-box {
+    background: var(--input-bg);
+    border: 1.5px solid transparent;
+    border-radius: 12px;
+    min-height: 46px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .input-box input {
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 15px;
+    width: 100%;
+    padding: 10px 0;
+  }
+  .input-box input::placeholder { color: var(--text-subtle); }
+
+  .amount-large-box {
+    background: var(--input-bg);
+    border: 1.5px solid var(--border);
+    border-radius: 16px;
+    min-height: 68px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .amount-large-sym { font-size: 26px; font-weight: 800; }
+  .amount-large-val {
+    flex: 1;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 31px;
+    font-weight: 800;
+    letter-spacing: -0.8px;
+    width: 100%;
+  }
+  .amount-hero {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 0 2px;
+  }
+  .amount-hero-sym { font-size: 30px; font-weight: 700; color: var(--income); }
+  .amount-hero-input {
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--income);
+    font-family: inherit;
+    font-size: 46px;
+    font-weight: 800;
+    letter-spacing: -1.4px;
+    width: 195px;
+    text-align: center;
+  }
+
+  .chip-row-wrap { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 33px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .chip.selected {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-contrast);
+  }
+  .chip.selected-income {
+    background: var(--income);
+    border-color: var(--income);
+    color: #FFFFFF;
+  }
+
+  /* Mini AccountPicker */
+  .account-strip {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding-top: 7px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .account-strip::-webkit-scrollbar { display: none; }
+  .mini-acct {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .mini-ring {
+    padding: 2px;
+    border-radius: 15px;
+    border: 2.5px solid transparent;
+    position: relative;
+  }
+  .mini-ring.selected-expense { border-color: var(--expense); }
+  .mini-ring.selected-income { border-color: var(--income); }
+  .mini-card {
+    width: 112px;
+    height: 68px;
+    border-radius: 11px;
+    padding: 9px 10px;
+    color: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-weight: 800;
+    opacity: 0.72;
+  }
+  .mini-ring.selected-expense .mini-card,
+  .mini-ring.selected-income .mini-card { opacity: 1; }
+  .mini-check {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 21px;
+    height: 21px;
+    border-radius: 50%;
+    color: #FFFFFF;
+    border: 2px solid var(--bg);
+    display: grid;
+    place-items: center;
+  }
+  .mini-acct-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding-left: 3px;
+  }
+  .mini-acct.is-selected .mini-acct-name { color: var(--text); font-weight: 700; }
+
+  /* Toggle row */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 11px 13px;
+    cursor: pointer;
+  }
+  .switch-track {
+    width: 42px;
+    height: 24px;
+    border-radius: 12px;
+    background: var(--surface-alt);
+    padding: 2px;
+    display: flex;
+    align-items: center;
+    transition: background 0.15s;
+    flex-shrink: 0;
+  }
+  .switch-track.on { background: var(--accent); justify-content: flex-end; }
+  .switch-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+  .tally-screen.dark .switch-track.on .switch-thumb { background: #0A0B0F; }
+
+  /* Sticky footer */
+  .sticky-footer {
+    padding: 10px 18px 16px;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  /* Loan detail screen */
+  .detail-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 20px 14px;
+    text-align: center;
+  }
+  .progress-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .progress-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--income);
+  }
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  .stats-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .stat-divider { height: 1px; background: var(--separator); }
+  .stat-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .action-tiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .action-tile {
+    border: none;
+    border-radius: 15px;
+    min-height: 58px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* Overpayment split banner */
+  .split-callout {
+    border-radius: 14px;
+    padding: 12px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .split-callout.overpay {
+    background: var(--income-soft);
+    border: 1px solid rgba(15, 157, 88, 0.25);
+  }
+  .tally-screen.dark .split-callout.overpay {
+    border-color: rgba(61, 214, 140, 0.25);
+  }
+  .split-callout.neutral {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+  }
+  .split-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 12.5px;
+  }
+  .split-sub-card {
+    background: var(--surface);
+    border-radius: 11px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .split-sep { height: 1px; background: var(--separator); }
+
+  /* Bottom Sheet Overlay (Screen 6 & Screen 7) */
+  .sheet-scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--overlay);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .bottom-sheet {
+    background: var(--surface);
+    border-radius: 24px 24px 0 0;
+    padding: 8px 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 82%;
+    overflow-y: auto;
+  }
+  .sheet-grabber {
+    width: 36px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--border);
+    align-self: center;
+    margin-bottom: 4px;
+  }
+
+  .impact-box {
+    background: var(--surface-alt);
+    border-radius: 14px;
+    padding: 12px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .impact-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .impact-dot {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  /* Toast */
+  .tally-toast {
+    position: absolute;
+    bottom: 24px;
+    left: 16px;
+    right: 16px;
+    background: var(--toast-bg);
+    color: var(--toast-text);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13.5px;
+    font-weight: 600;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
+    z-index: 30;
+    opacity: 0;
+    transform: translateY(12px);
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  .tally-toast.show {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .toast-undo {
+    border: none;
+    background: transparent;
+    color: var(--toast-text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  /* Reminders sheet cards */
+  .rem-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    padding: 6px 0;
+    overflow: hidden;
+  }
+  .tally-screen.dark .rem-card { background: var(--surface-alt); }
+  .rem-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 13px;
+  }
+  .rem-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 13px;
+  }
+  .rem-row + .rem-row { border-top: 1px solid var(--separator); }
+
+  /* OS Notification Banner Previews */
+  .notif-showcase {
+    margin-top: 20px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+    gap: 16px;
+  }
+  .notif-panel {
+    border-radius: 20px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .notif-panel.light {
+    background: linear-gradient(155deg, #DCE5F2, #E9EEF6);
+    border: 1px solid #CDD6E5;
+    color: #0E1116;
+  }
+  .notif-panel.dark {
+    background: linear-gradient(155deg, #131722, #0A0C12);
+    border: 1px solid #242937;
+    color: #F3F5F9;
+  }
+  .notif-timing {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    opacity: 0.72;
+  }
+  .os-notif {
+    border-radius: 18px;
+    padding: 13px 14px;
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+  }
+  .notif-panel.light .os-notif {
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 6px 18px rgba(14, 17, 22, 0.08);
+  }
+  .notif-panel.dark .os-notif {
+    background: rgba(29, 32, 40, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  }
+  .os-app-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: #0E1116;
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 17px;
+    flex-shrink: 0;
+  }
+  .notif-panel.dark .os-app-icon { background: #F3F5F9; color: #0A0B0F; }
+  .os-notif-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+  }
+  .os-notif-title { font-size: 13.5px; font-weight: 700; }
+  .os-notif-time { font-size: 11.5px; opacity: 0.6; }
+  .os-notif-body { font-size: 12.5px; opacity: 0.82; line-height: 1.38; }
+
+  /* Analytics screen */
+  .screen-title-bar {
+    padding: 6px 20px 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .analytics-content {
+    padding: 4px 18px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+  .month-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .seg-ctrl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--surface-alt);
+    padding: 4px;
+    border-radius: 15px;
+    gap: 4px;
+  }
+  .seg-item {
+    min-height: 36px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .seg-item.active-expense { background: var(--expense); color: #FFFFFF; box-shadow: var(--shadow-1); }
+
+  /* Lending Analytics KPI strip & paired MonthlyBars */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 8px 0 4px;
+  }
+  .kpi-tile {
+    background: var(--surface-alt);
+    border-radius: 12px;
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .legend-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 8px;
+    margin-bottom: 6px;
+  }
+  .legend-items { display: flex; align-items: center; gap: 12px; }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .legend-dot { width: 8px; height: 8px; border-radius: 3px; }
+
+  .paired-bars {
+    display: flex;
+    align-items: flex-end;
+    height: 126px;
+    padding-top: 10px;
+  }
+  .pbar-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
+  }
+  .pbar-plot {
+    height: 88px;
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 3px;
+  }
+  .pbar-stick {
+    width: 11px;
+    border-radius: 3.5px 3.5px 0 0;
+    transition: opacity 0.15s, height 0.2s;
+  }
+  .pbar-baseline {
+    width: 100%;
+    height: 1px;
+    background: var(--border);
+  }
+  .pbar-label {
+    margin-top: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--text-subtle);
+  }
+  .pbar-col.selected .pbar-label { color: var(--text); }
+  .month-callout {
+    background: var(--surface-alt);
+    border-radius: 10px;
+    padding: 7px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    margin-top: 6px;
+  }
+
+  .borrower-list { display: flex; flex-direction: column; gap: 11px; margin-top: 10px; }
+  .borrower-row { display: flex; align-items: center; gap: 10px; }
+  .borrower-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .borrower-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .borrower-track { height: 6px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; }
+  .borrower-fill { height: 100%; border-radius: 999px; }
+
+  /* Design decisions footer */
+  .notes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 16px;
+    margin-top: 20px;
+  }
+  .note-card {
+    background: var(--page-surface);
+    border: 1px solid var(--page-border);
+    border-radius: 16px;
+    padding: 16px 18px;
+  }
+  .note-card h4 { font-size: 14.5px; font-weight: 700; margin-bottom: 6px; }
+  .note-card p { font-size: 13px; color: var(--page-muted); }
+
+  /* Helper for subtle divider */
+  .hr-sep { height: 1px; background: var(--separator); margin: 8px 0; }
+</style>
+</head>
+<body class="view-both">
+
+<!-- ───────────────────────── STICKY HEADER ───────────────────────── -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-title">
+      <div class="brand-mark">T</div>
+      <div>
+        <h1>Tally — Loans UI Mockup</h1>
+        <span>Design proposal · Light &amp; Dark · Centavo-based PHP sample data</span>
+      </div>
+    </div>
+
+    <div class="mode-switch" role="tablist" aria-label="Theme preview mode">
+      <button class="mode-btn active" data-view="both" onclick="setViewMode('both')">Light + Dark</button>
+      <button class="mode-btn" data-view="light" onclick="setViewMode('light')">Light only</button>
+      <button class="mode-btn" data-view="dark" onclick="setViewMode('dark')">Dark only</button>
+    </div>
+  </div>
+  <nav class="jump-bar" aria-label="Jump to screen">
+    <a class="jump-pill" href="#s1">1. Overview</a>
+    <a class="jump-pill" href="#s2">2. Loans list</a>
+    <a class="jump-pill" href="#s2-empty">2b. Empty state</a>
+    <a class="jump-pill" href="#s3">3. New loan</a>
+    <a class="jump-pill" href="#s4">4. Loan detail</a>
+    <a class="jump-pill" href="#s5">5. Record repayment</a>
+    <a class="jump-pill" href="#s6">6. Write off</a>
+    <a class="jump-pill" href="#s7">7. Bell &amp; Notifications</a>
+    <a class="jump-pill" href="#s8">8. Analytics</a>
+  </nav>
+</header>
+
+<main class="container">
+
+  <!-- ───────────────────────── SPEC & UNCONFIRMED RECOMMENDATIONS ───────────────────────── -->
+  <section class="spec-banner">
+    <div>
+      <h2>Dedicated Loans Feature (Money You Lend)</h2>
+      <p>
+        Built to match Tally's neutral ink UI, 4-tab navigation, and transaction-replayed ledger.
+        Lending records an expense under system category <strong>Lent out</strong>; repayments record income under
+        <strong>Loan repayment</strong>. Both stay out of monthly income/spending totals (lending fees still count under <strong>Fees &amp; Charges</strong>).
+        Sample date: <strong>Dec 2, 2026</strong>.
+      </p>
+      <div class="t-micro c-subtle" style="color:#6B7280; text-transform:uppercase;">Not in v1</div>
+      <div class="scope-list">
+        <span class="scope-chip">No installment schedules</span>
+        <span class="scope-chip">No automatic interest</span>
+        <span class="scope-chip">No money you borrow</span>
+        <span class="scope-chip">No contacts integration</span>
+      </div>
+    </div>
+
+    <div class="unconfirmed-box">
+      <div class="unconfirmed-head">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Unconfirmed Recommendations (Need User Confirmation)
+      </div>
+      <ul>
+        <li><strong>Separate "Owed to you" total:</strong> Shown apart from Total balance on Overview so lent money never inflates spendable/saved cash.</li>
+        <li><strong>Write-offs excluded from spending:</strong> Writing off a loan closes it and reports only in Lending analytics, not monthly expenses.</li>
+        <li><strong>One due date per loan:</strong> A single optional due date drives Overdue/Due soon sections and two reminders (due day + 3 days after).</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 1: OVERVIEW ═════════════════════════ -->
+  <section id="s1" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 1</div>
+        <h3>Overview — "Owed to you" Summary</h3>
+        <p class="section-desc">
+          Keeps Tally's 4 tabs unchanged. A compact, tappable "Owed to you" card sits below the monthly pills and separate from Total balance (₱118,650.50).
+          Tap the eye icon to test balance masking.
+        </p>
+        <div class="callout-tag">
+          ⚠ Unconfirmed recommendation: "Owed to you" (₱15,750.00) is kept separate from Total balance.
+        </div>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s1"></div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 2: LOANS LIST ═════════════════════════ -->
+  <section id="s2" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 2</div>
+        <h3>Loans List — Overdue, Due Soon, Open &amp; Paid</h3>
+        <p class="section-desc">
+          Pushed from Overview's "Owed to you" card (back chevron + top-right "+" button). Mirrors the Subscriptions tab's summary card, grouped sections, and collapsible closed list. Tap "Paid &amp; closed" to toggle.
+        </p>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s2"></div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 2B: LOANS EMPTY STATE ═════════════════════════ -->
+  <section id="s2-empty" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 2b</div>
+        <h3>Loans List — Empty State</h3>
+        <p class="section-desc">
+          Follows Tally's <code>EmptyState</code> primitive: 72px soft accent circle, concise plain-English explanation, and primary "+ Add loan" CTA.
+        </p>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s2-empty"></div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 3: NEW LOAN FORM ═════════════════════════ -->
+  <section id="s3" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 3</div>
+        <h3>New Loan Form</h3>
+        <p class="section-desc">
+          Modal form with past-name suggestion chips, source account mini-card picker, optional fee (counted under Fees &amp; Charges), optional due date, and a toggle for pre-tracking loans (<code>openingAmount</code>). Interactive: tap name chips, due chips, fee, or the pre-tracking toggle.
+        </p>
+        <div class="callout-tag">
+          ⚠ Unconfirmed recommendation: One optional due date per loan (no installment schedule).
+        </div>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s3"></div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 4: LOAN DETAIL ═════════════════════════ -->
+  <section id="s4" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 4</div>
+        <h3>Loan Detail</h3>
+        <p class="section-desc">
+          Shows remaining balance, repayment progress bar, due date status, lending/repayment transaction history, and actions for Record repayment, Edit, and Write off. Switch sample loans to preview Overdue, Pre-tracking (<code>openingAmount</code>), and Paid states.
+        </p>
+      </div>
+      <div class="section-controls" id="ctrl-s4">
+        <button class="ctrl-pill active" onclick="setDetailLoan('marco')">Marco (Overdue)</button>
+        <button class="ctrl-pill" onclick="setDetailLoan('jules')">Jules (Pre-tracking)</button>
+        <button class="ctrl-pill" onclick="setDetailLoan('kevin')">Kevin (Paid)</button>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s4"></div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 5: RECORD REPAYMENT ═════════════════════════ -->
+  <section id="s5" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 5</div>
+        <h3>Record Repayment (Partial, Full &amp; Overpayment)</h3>
+        <p class="section-desc">
+          Mirrors Tally's Confirm Payment sheet. Shown in the <strong>overpayment state</strong> by default (₱3,500.00 on ₱3,000.00 remaining) so you can see how the ₱500.00 excess reads as ordinary income. Try the quick-fill presets or edit the amount directly.
+        </p>
+      </div>
+      <div class="section-controls" id="ctrl-s5">
+        <button class="ctrl-pill" onclick="setRepayPreset(1000)">Partial ₱1,000</button>
+        <button class="ctrl-pill" onclick="setRepayPreset(3000)">Full ₱3,000</button>
+        <button class="ctrl-pill active" onclick="setRepayPreset(3500)">Overpay ₱3,500</button>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s5"></div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 6: WRITE OFF CONFIRMATION ═════════════════════════ -->
+  <section id="s6" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 6</div>
+        <h3>Write Off Confirmation</h3>
+        <p class="section-desc">
+          Presented as a Tally <code>BottomSheet</code> over Loan Detail so the accounting rules are clear before confirming. Tap "Write off ₱3,000.00" to preview the undo toast.
+        </p>
+        <div class="callout-tag">
+          ⚠ Unconfirmed recommendation: Written-off amounts are not counted as spending — they appear only in Lending figures.
+        </div>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s6"></div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 7: OVERVIEW BELL & NOTIFICATIONS ═════════════════════════ -->
+  <section id="s7" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 7</div>
+        <h3>Overview Bell (Reminders Sheet) &amp; Local Notifications</h3>
+        <p class="section-desc">
+          Overdue and due-today loans appear in Tally's existing Reminders bottom sheet alongside subscriptions to confirm and interest updates. Below the phones are the exact local notification copies for the due date and 3 days after if still unpaid.
+        </p>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s7"></div>
+
+    <!-- Local OS Notification Previews -->
+    <div class="notif-showcase" id="mount-s7-notifs"></div>
+  </section>
+
+  <!-- ═════════════════════════ SCREEN 8: ANALYTICS — LENDING CARD ═════════════════════════ -->
+  <section id="s8" class="screen-section">
+    <div class="section-meta">
+      <div>
+        <div class="section-kicker">Screen 8</div>
+        <h3>Analytics — "Lending" Card</h3>
+        <p class="section-desc">
+          Lives on the Analytics tab alongside Spending/Income and Subscriptions. Pairs Lent vs. Repaid monthly bars (tap any month bar to inspect), highlights Outstanding &amp; Overdue totals (plus all-time written-off note), and ranks who owes the most.
+        </p>
+        <div class="callout-tag">
+          ⚠ Unconfirmed recommendation: Written-off loans (₱950.00) surface only inside Lending analytics, not Expenses.
+        </div>
+      </div>
+    </div>
+    <div class="phones-grid" id="mount-s8"></div>
+  </section>
+
+  <!-- ───────────────────────── DESIGN NOTES ───────────────────────── -->
+  <section style="margin-top: 20px;">
+    <div class="section-kicker">Design rationale &amp; open questions</div>
+    <h3 style="font-size: 20px; font-weight: 800; letter-spacing: -0.4px; margin-top: 2px;">Notes for Implementation</h3>
+    <div class="notes-grid">
+      <div class="note-card">
+        <h4>Color discipline (Neutral UI)</h4>
+        <p>Follows Tally's token rule: near-black/near-white ink is the primary accent. Hues appear only for money &amp; urgency — red for Lent out / Overdue, green for Repaid / Progress, amber for Due soon.</p>
+      </div>
+      <div class="note-card">
+        <h4>BottomSheet vs. native Alert for Write off</h4>
+        <p>Subscriptions uses <code>Alert.alert</code> for Delete/Stop, whereas Write off needs to explain three subtle ledger rules (no balance change, excluded from spending, tracked in Lending). A <code>BottomSheet</code> keeps that scannable without a wall of alert text.</p>
+      </div>
+      <div class="note-card">
+        <h4>Overpayment income category</h4>
+        <p>When a repayment exceeds the remaining loan balance, the excess is saved as ordinary income. Showing a compact category chip (defaulting to <strong>Others</strong> or <strong>Gifts</strong>) lets the user confirm where that extra ₱500 lands without leaving the sheet.</p>
+      </div>
+      <div class="note-card">
+        <h4>Pre-tracking loans (<code>openingAmount</code>)</h4>
+        <p>Adding a single "Lent before tracking in Tally" switch in New Loan avoids a second screen while clearly signaling that no card balance will be deducted.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ─────────────────────────────────────────────────────────────
+   INLINE SVG ICONS (Zero external dependencies, Ionicons style)
+───────────────────────────────────────────────────────────── */
+const ICONS = {
+  home: (filled) => filled
+    ? `<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z" fill="currentColor"/>`
+    : `<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>`,
+  pie: (filled) => filled
+    ? `<path d="M11 2.05V13h10.95A10 10 0 1 1 11 2.05z" fill="currentColor"/><path d="M13 2.05A10 10 0 0 1 21.95 11H13V2.05z" fill="currentColor" opacity="0.65"/>`
+    : `<path d="M21.21 15.89A10 10 0 1 1 8 2.83" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M22 12A10 10 0 0 0 12 2v10z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>`,
+  repeat: () => `<path d="M17 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 11V9a4 4 0 0 1 4-4h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 22l-4-4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 13v2a4 4 0 0 1-4 4H3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  settings: () => `<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.7"/>`,
+  add: () => `<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>`,
+  close: () => `<path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`,
+  back: () => `<path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+  forward: () => `<path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+  down: () => `<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  up: () => `<path d="M18 15l-6-6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  bell: (filled) => filled
+    ? `<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" fill="currentColor"/><path d="M13.73 21a2 2 0 0 1-3.46 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`
+    : `<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  eye: (off) => off
+    ? `<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`
+    : `<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>`,
+  arrowDown: () => `<path d="M12 5v14M19 12l-7 7-7-7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+  arrowUp: () => `<path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+  analytics: () => `<path d="M3 17l6-6 4 4 8-8" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 7h4v4" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+  people: () => `<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="9" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  handLoan: () => `<path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 21l1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/>`,
+  check: () => `<path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+  edit: () => `<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  writeoff: () => `<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.7 5.7l12.6 12.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  calendar: () => `<rect x="3" y="4" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 2v4M8 2v4M3 10h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  warn: () => `<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9v4M12 17h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`,
+  trend: () => `<path d="M23 6l-9.5 9.5-5-5L1 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 6h6v6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  receipt: () => `<path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2l-3 2-3-2-2 2-2-2-3 2-3-2z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M8 9h8M8 13h5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>`,
+  info: () => `<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 16v-4M12 8h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`,
+  contactless: () => `<path d="M8.5 14.5a4 4 0 0 0 0-5M11.5 16.8a7.5 7.5 0 0 0 0-9.6M14.5 19a11 11 0 0 0 0-14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>`,
+  shield: () => `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>`,
+  clock: () => `<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`
+};
+
+function ico(name, size = 18, arg = false) {
+  const fn = ICONS[name];
+  if (!fn) return '';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${fn(arg)}</svg>`;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SAMPLE DATA (Centavo integers — PHP ₱)
+───────────────────────────────────────────────────────────── */
+function fmtPeso(centavos, opts = {}) {
+  if (opts.masked) return '•••••';
+  const neg = centavos < 0;
+  const abs = Math.abs(centavos);
+  if (opts.compact && abs >= 100000) {
+    const k = abs / 100000;
+    const s = k >= 10 ? k.toFixed(1).replace(/\.0$/, '') : k.toFixed(1).replace(/\.0$/, '');
+    return `${neg ? '−' : opts.signed && abs > 0 ? '+' : ''}₱${s}k`;
+  }
+  const pesos = Math.floor(abs / 100).toLocaleString('en-US');
+  const cents = String(abs % 100).padStart(2, '0');
+  const sign = neg ? '−' : opts.signed && abs > 0 ? '+' : '';
+  return `${sign}₱${pesos}.${cents}`;
+}
+
+function avatarColors(hex, isDark) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `background: rgba(${r},${g},${b},${isDark ? 0.24 : 0.14}); color: ${hex};`;
+}
+
+function avatarHtml(initials, color, size, isDark, muted = false) {
+  const style = muted
+    ? `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px;background:var(--surface-alt);color:var(--text-subtle);`
+    : `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px;${avatarColors(color, isDark)}`;
+  return `<div class="avatar" style="${style}">${initials}</div>`;
+}
+
+const ACCOUNTS = [
+  { id: 'gcash', name: 'GCash', balance: 1482050, grad: 'linear-gradient(135deg,#0A8BFF,#0067E6,#0047C2)' },
+  { id: 'bpi', name: 'BPI Payroll', balance: 6245000, grad: 'linear-gradient(135deg,#CC1C22,#A50F14,#6E080C)' },
+  { id: 'gotyme', name: 'GoTyme', balance: 3820000, grad: 'linear-gradient(135deg,#1BC6C2,#00A3B4,#007A93)' },
+  { id: 'cash', name: 'Cash', balance: 318000, grad: 'linear-gradient(135deg,#7A4B2C,#5E3720,#432616)' },
+];
+
+const LOANS = {
+  marco: {
+    id: 'marco',
+    person: 'Marco Reyes',
+    initials: 'MR',
+    color: '#F97316',
+    lent: 450000,
+    repaid: 150000,
+    remaining: 300000,
+    fee: 1500,
+    account: 'GCash',
+    lentDate: 'Nov 12, 2026',
+    dueDate: 'Sun, Nov 29, 2026',
+    dueShort: 'Due Nov 29 · 3d overdue',
+    status: 'overdue',
+    badge: 'OVERDUE · 3D',
+    badgeClass: 'badge-danger',
+    note: 'Car tire replacement',
+    opening: false,
+    history: [
+      { kind: 'repay', title: 'Loan repayment', note: 'Half of what I owe for now', account: 'GCash', date: 'Nov 22, 2026', time: '6:14 PM', amount: 150000 },
+      { kind: 'lent', title: 'Lent out', note: 'Car tire replacement', account: 'GCash', date: 'Nov 12, 2026', time: '11:40 AM', amount: 450000, fee: 1500 },
+    ]
+  },
+  jules: {
+    id: 'jules',
+    person: 'Jules Aquino',
+    initials: 'JA',
+    color: '#8B5CF6',
+    lent: 500000,
+    repaid: 150000,
+    remaining: 350000,
+    fee: 0,
+    account: 'Before Tally (opening balance)',
+    lentDate: 'Tracked Oct 10, 2026',
+    dueDate: 'No due date',
+    dueShort: 'No due date',
+    status: 'open',
+    badge: 'OPEN · PRE-TRACKING',
+    badgeClass: 'badge-muted',
+    note: 'Apartment deposit share lent before Tally',
+    opening: true,
+    history: [
+      { kind: 'repay', title: 'Loan repayment', note: 'First transfer back', account: 'BPI Payroll', date: 'Oct 30, 2026', time: '2:05 PM', amount: 150000 },
+      { kind: 'opening', title: 'Opening balance', note: 'Lent before tracking in Tally', account: 'No account affected', date: 'Oct 10, 2026', time: 'Starting amount', amount: 500000 },
+    ]
+  },
+  kevin: {
+    id: 'kevin',
+    person: 'Kevin Villanueva',
+    initials: 'KV',
+    color: '#10B981',
+    lent: 320000,
+    repaid: 320000,
+    remaining: 0,
+    fee: 0,
+    account: 'BPI Payroll',
+    lentDate: 'Oct 14, 2026',
+    dueDate: 'Nov 5, 2026',
+    dueShort: 'Paid Nov 2, 2026',
+    status: 'paid',
+    badge: 'PAID IN FULL',
+    badgeClass: 'badge-income',
+    note: 'Flight booking',
+    opening: false,
+    history: [
+      { kind: 'repay', title: 'Loan repayment', note: 'Paid in full via InstaPay', account: 'BPI Payroll', date: 'Nov 2, 2026', time: '9:30 AM', amount: 320000 },
+      { kind: 'lent', title: 'Lent out', note: 'Flight booking', account: 'BPI Payroll', date: 'Oct 14, 2026', time: '4:18 PM', amount: 320000 },
+    ]
+  }
+};
+
+const ANALYTICS_MONTHS = [
+  { key: '2026-07', label: 'Jul', full: 'July', lent: 350000, repaid: 200000 },
+  { key: '2026-08', label: 'Aug', full: 'August', lent: 240000, repaid: 380000 },
+  { key: '2026-09', label: 'Sep', full: 'September', lent: 600000, repaid: 320000 },
+  { key: '2026-10', label: 'Oct', full: 'October', lent: 400000, repaid: 550000 },
+  { key: '2026-11', label: 'Nov', full: 'November', lent: 1405000, repaid: 720000 },
+  { key: '2026-12', label: 'Dec', full: 'December', lent: 0, repaid: 150000 },
+];
+
+/* ─────────────────────────────────────────────────────────────
+   INTERACTIVE STATE
+───────────────────────────────────────────────────────────── */
+const state = {
+  masked: false,
+  paidExpanded: true,
+  newLoan: {
+    person: 'Marco Reyes',
+    amount: '4,500.00',
+    accountId: 'gcash',
+    openingMode: false,
+    dateChip: 'today',
+    dueChip: 'dec15',
+    feeOpen: true,
+    fee: '15.00',
+    note: 'Car tire replacement'
+  },
+  detailLoan: 'marco',
+  repayAmount: 3500, // pesos for easy input editing
+  repayAccount: 'gcash',
+  repayDate: 'today',
+  writeoffToast: false,
+  analyticsMonthIdx: 4 // Nov selected by default so both Lent and Repaid bars are lively
+};
+
+/* ─────────────────────────────────────────────────────────────
+   SHARED PHONE CHROME
+───────────────────────────────────────────────────────────── */
+function statusBarHtml() {
+  return `
+    <div class="status-bar">
+      <span class="tabular">4:59</span>
+      <div class="status-notch"></div>
+      <div class="status-icons">
+        <svg width="15" height="11" viewBox="0 0 16 12" fill="currentColor"><rect x="0" y="7" width="3" height="5" rx="1"/><rect x="4.3" y="5" width="3" height="7" rx="1"/><rect x="8.6" y="2.5" width="3" height="9.5" rx="1"/><rect x="13" y="0" width="3" height="12" rx="1"/></svg>
+        <svg width="14" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7a5.6 5.6 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.2" fill="currentColor" stroke="none"/></svg>
+        <svg width="21" height="11" viewBox="0 0 24 12" fill="none"><rect x="1" y="1" width="19" height="10" rx="2.5" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="14" height="6" rx="1" fill="currentColor"/><path d="M22 4v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </div>
+    </div>`;
+}
+
+function tabBarHtml(activeTab) {
+  return `
+    <div class="tab-bar">
+      <div class="tab-item ${activeTab === 'index' ? 'active' : ''}">
+        ${ico('home', 22, activeTab === 'index')}
+        <span>Overview</span>
+      </div>
+      <div class="tab-item ${activeTab === 'analytics' ? 'active' : ''}">
+        ${ico('pie', 22, activeTab === 'analytics')}
+        <span>Analytics</span>
+      </div>
+      <div class="tab-add-slot">
+        <div class="tab-add-btn">${ico('add', 28)}</div>
+      </div>
+      <div class="tab-item ${activeTab === 'subscriptions' ? 'active' : ''}">
+        ${ico('repeat', 22)}
+        <span class="tab-badge">1</span>
+        <span>Subscriptions</span>
+      </div>
+      <div class="tab-item ${activeTab === 'settings' ? 'active' : ''}">
+        ${ico('settings', 22)}
+        <span>Settings</span>
+      </div>
+    </div>`;
+}
+
+function phonePair(renderFn, opts = {}) {
+  const cls = opts.compact ? 'tally-phone compact-phone' : 'tally-phone';
+  return ['light', 'dark'].map((theme) => {
+    const isDark = theme === 'dark';
+    return `
+      <div class="phone-col" data-theme="${theme}">
+        <div class="phone-theme-label">
+          <span class="theme-dot ${theme}"></span>
+          ${isDark ? 'Dark mode' : 'Light mode'}
+        </div>
+        <div class="${cls}">
+          <div class="tally-screen ${isDark ? 'dark' : ''}">
+            ${statusBarHtml()}
+            ${renderFn(isDark)}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 1: OVERVIEW
+───────────────────────────────────────────────────────────── */
+function renderOverview(isDark, opts = {}) {
+  const m = state.masked;
+  return `
+    <div class="screen-scroll">
+      <div class="ov-header">
+        <div style="flex:1; min-width:0;">
+          <div class="t-body c-muted">Good afternoon 👋</div>
+          <div class="total-label-row">
+            <span class="t-caption c-subtle">Total balance</span>
+            <button class="eye-btn" onclick="toggleMask()" title="Toggle masked balances">
+              ${ico('eye', 15, m)}
+            </button>
+          </div>
+          <div class="total-row">
+            <div class="t-hero tabular">${fmtPeso(11865050, { masked: m })}</div>
+            <div class="total-chevron">${ico('forward', 14)}</div>
+          </div>
+        </div>
+        <button class="icon-btn" title="Reminders (4 need attention)">
+          ${ico('bell', 20, true)}
+          <span class="bell-badge">4</span>
+        </button>
+      </div>
+
+      <!-- This month pills -->
+      <div class="summary-row">
+        <div class="summary-pill">
+          <div class="pill-top">
+            <div class="pill-icon" style="background:var(--income-soft);color:var(--income);">${ico('arrowDown', 11)}</div>
+            <span class="t-micro c-muted">Income</span>
+          </div>
+          <div class="t-body-strong c-income tabular" style="font-size:13.5px;">${fmtPeso(4850000, { masked: m })}</div>
+        </div>
+        <div class="summary-pill">
+          <div class="pill-top">
+            <div class="pill-icon" style="background:var(--expense-soft);color:var(--expense);">${ico('arrowUp', 11)}</div>
+            <span class="t-micro c-muted">Expenses</span>
+          </div>
+          <div class="t-body-strong c-expense tabular" style="font-size:13.5px;">${fmtPeso(1924000, { masked: m })}</div>
+        </div>
+        <div class="summary-pill">
+          <div class="pill-top">
+            <div class="pill-icon" style="background:var(--accent-soft);color:var(--accent);">${ico('analytics', 11)}</div>
+            <span class="t-micro c-muted">Net</span>
+          </div>
+          <div class="t-body-strong tabular" style="font-size:13.5px;">${fmtPeso(2926000, { signed: true, masked: m })}</div>
+        </div>
+      </div>
+
+      <!-- NEW: Separate "Owed to you" summary card -->
+      <div class="owed-card" onclick="document.getElementById('s2').scrollIntoView({behavior:'smooth'})">
+        <div class="owed-icon">${ico('handLoan', 20)}</div>
+        <div class="owed-mid">
+          <div class="owed-top-line">
+            <span class="t-caption c-muted">Owed to you</span>
+            <span class="badge-pill badge-danger">2 overdue</span>
+          </div>
+          <div class="owed-amount tabular">${fmtPeso(1575000, { masked: m })}</div>
+          <div class="owed-sub tabular">6 open · Not in total balance</div>
+        </div>
+        <div class="owed-right">
+          <span>Loans</span>
+          ${ico('forward', 14)}
+        </div>
+      </div>
+
+      <!-- Cards -->
+      <div class="sec-head">
+        <span class="t-heading">Cards</span>
+        <span class="see-all">Manage ${ico('forward', 13)}</span>
+      </div>
+      <div class="card-stack">
+        <div class="bank-card-back">
+          <span>GCash</span>
+          <span class="tabular">${fmtPeso(1482050, { masked: m })}</span>
+        </div>
+        <div class="bank-card">
+          <div class="bank-card-top">
+            <span class="bank-wordmark">BPI</span>
+            <span class="kind-pill">DEBIT</span>
+          </div>
+          <div class="chip-row">
+            <div class="emv-chip"></div>
+            <span style="opacity:0.85;">${ico('contactless', 18)}</span>
+          </div>
+          <div class="bank-card-foot">
+            <div class="bank-balance tabular">${fmtPeso(6245000, { masked: m })}</div>
+            <div class="bank-last4 tabular">•••• 4821</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent -->
+      <div class="sec-head" style="padding-top:18px;">
+        <span class="t-heading">Recent</span>
+        <span class="see-all">See all ${ico('forward', 13)}</span>
+      </div>
+      <div class="tx-group" style="margin-bottom:18px;">
+        <div class="tx-row">
+          <div class="cat-circle" style="${avatarColors('#64748B', isDark)}">${ico('handLoan', 18)}</div>
+          <div class="tx-mid">
+            <div class="t-body-strong">Loan repayment</div>
+            <div class="t-caption c-muted">Paolo Mendoza · BPI Payroll</div>
+          </div>
+          <div class="tx-right">
+            <div class="t-body-strong c-income tabular">${fmtPeso(250000, { signed: true, masked: m })}</div>
+            <div class="t-caption c-subtle">Nov 28</div>
+          </div>
+        </div>
+        <div class="tx-row">
+          <div class="cat-circle" style="${avatarColors('#64748B', isDark)}">${ico('handLoan', 18)}</div>
+          <div class="tx-mid">
+            <div class="t-body-strong">Lent out</div>
+            <div class="t-caption c-muted">Clarisse Tan · Group dinner share</div>
+          </div>
+          <div class="tx-right">
+            <div class="t-body-strong c-expense tabular">${fmtPeso(-185000, { masked: m })}</div>
+            <div class="t-caption c-subtle">Nov 28</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    ${tabBarHtml('index')}
+    ${opts.overlay || ''}
+  `;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 2: LOANS LIST (POPULATED)
+───────────────────────────────────────────────────────────── */
+function renderLoansList(isDark) {
+  const paidChevron = state.paidExpanded ? ico('up', 16) : ico('down', 16);
+  return `
+    <div class="modal-header">
+      <button class="icon-btn" title="Back">${ico('back', 20)}</button>
+      <div class="modal-title">Loans</div>
+      <button class="icon-btn accent-soft" title="New loan" onclick="document.getElementById('s3').scrollIntoView({behavior:'smooth'})">${ico('add', 22)}</button>
+    </div>
+    <div class="screen-scroll">
+      <div class="list-content">
+        <!-- Summary Card (MonthForecastCard pattern) -->
+        <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+          <div>
+            <div class="t-caption c-muted">Owed to you</div>
+            <div class="t-title tabular" style="margin-top:1px;">₱15,750.00</div>
+            <div class="t-caption c-muted tabular">6 open loans · Separate from total balance</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;background:var(--danger-soft);color:var(--danger);padding:8px 11px;border-radius:11px;font-size:12.5px;font-weight:600;">
+            ${ico('warn', 15)}
+            <span class="tabular" style="flex:1;">₱5,200.00 overdue across 2 loans</span>
+          </div>
+        </div>
+
+        <!-- OVERDUE -->
+        <div class="list-section">
+          <div class="list-sec-head">
+            <span class="t-heading">Overdue</span>
+            <span class="count-pill" style="background:var(--danger-soft);color:var(--danger);">2</span>
+          </div>
+          <div class="group-card">
+            <div class="loan-row">
+              ${avatarHtml('MR', '#F97316', 40, isDark)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong">Marco Reyes</div>
+                <div class="t-caption c-danger">Due Nov 29 · 3d overdue</div>
+                <div class="mini-bar-track"><div class="mini-bar-fill" style="width:33%;"></div></div>
+              </div>
+              <div class="loan-row-right">
+                <div class="t-body-strong tabular">₱3,000.00</div>
+                <div class="t-caption c-subtle tabular">of ₱4,500</div>
+              </div>
+            </div>
+            <div class="loan-row">
+              ${avatarHtml('TN', '#EC4899', 40, isDark)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong">Trixie Navarro</div>
+                <div class="t-caption c-danger">Due Nov 25 · 7d overdue</div>
+              </div>
+              <div class="loan-row-right">
+                <div class="t-body-strong tabular">₱2,200.00</div>
+                <div class="t-caption c-subtle">Concert tickets</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- DUE SOON -->
+        <div class="list-section">
+          <div class="list-sec-head">
+            <span class="t-heading">Due soon</span>
+            <span class="count-pill" style="background:var(--warning-soft);color:var(--warning);">2</span>
+          </div>
+          <div class="group-card">
+            <div class="loan-row">
+              ${avatarHtml('PM', '#3B82F6', 40, isDark)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong">Paolo Mendoza</div>
+                <div class="t-caption c-warning" style="font-weight:700;">Due today · Dec 2</div>
+                <div class="mini-bar-track"><div class="mini-bar-fill" style="width:38%;"></div></div>
+              </div>
+              <div class="loan-row-right">
+                <div class="t-body-strong tabular">₱4,000.00</div>
+                <div class="t-caption c-subtle tabular">of ₱6,500</div>
+              </div>
+            </div>
+            <div class="loan-row">
+              ${avatarHtml('CT', '#14B8A6', 40, isDark)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong">Clarisse Tan</div>
+                <div class="t-caption c-muted">In 3 days · Dec 5</div>
+              </div>
+              <div class="loan-row-right">
+                <div class="t-body-strong tabular">₱1,850.00</div>
+                <div class="t-caption c-subtle">Group dinner</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- OPEN -->
+        <div class="list-section">
+          <div class="list-sec-head">
+            <span class="t-heading">Open</span>
+            <span class="count-pill" style="background:var(--surface-alt);color:var(--text-muted);">2</span>
+          </div>
+          <div class="group-card">
+            <div class="loan-row">
+              ${avatarHtml('JA', '#8B5CF6', 40, isDark)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong">Jules Aquino</div>
+                <div class="t-caption c-subtle">No due date · Pre-tracking</div>
+                <div class="mini-bar-track"><div class="mini-bar-fill" style="width:30%;"></div></div>
+              </div>
+              <div class="loan-row-right">
+                <div class="t-body-strong tabular">₱3,500.00</div>
+                <div class="t-caption c-subtle tabular">of ₱5,000</div>
+              </div>
+            </div>
+            <div class="loan-row">
+              ${avatarHtml('BC', '#EAB308', 40, isDark)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong">Bea Castillo</div>
+                <div class="t-caption c-subtle">Due Dec 20 · in 18 days</div>
+              </div>
+              <div class="loan-row-right">
+                <div class="t-body-strong tabular">₱1,200.00</div>
+                <div class="t-caption c-subtle">Groceries</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PAID & CLOSED -->
+        <div class="list-section">
+          <button class="collapse-toggle" onclick="togglePaid()">
+            <span>Paid &amp; closed (3)</span>
+            ${paidChevron}
+          </button>
+          ${state.paidExpanded ? `
+          <div class="group-card">
+            <div class="loan-row">
+              ${avatarHtml('KV', '#10B981', 38, isDark, true)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong c-muted">Kevin Villanueva</div>
+                <div class="t-caption c-subtle">Paid Nov 2 · ₱3,200.00</div>
+              </div>
+              <span class="badge-pill badge-income">Paid</span>
+            </div>
+            <div class="loan-row">
+              ${avatarHtml('DS', '#06B6D4', 38, isDark, true)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong c-muted">Denise Soriano</div>
+                <div class="t-caption c-subtle">Paid Oct 12 · ₱800.00</div>
+              </div>
+              <span class="badge-pill badge-income">Paid</span>
+            </div>
+            <div class="loan-row">
+              ${avatarHtml('RB', '#64748B', 38, isDark, true)}
+              <div class="loan-row-mid">
+                <div class="t-body-strong c-muted">Rico Bautista</div>
+                <div class="t-caption c-subtle">Sep 18 · ₱950.00 uncollected</div>
+              </div>
+              <span class="badge-pill badge-muted">Written off</span>
+            </div>
+          </div>` : ''}
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 2B: LOANS EMPTY STATE
+───────────────────────────────────────────────────────────── */
+function renderLoansEmpty() {
+  return `
+    <div class="modal-header">
+      <button class="icon-btn" title="Back">${ico('back', 20)}</button>
+      <div class="modal-title">Loans</div>
+      <button class="icon-btn accent-soft" title="New loan">${ico('add', 22)}</button>
+    </div>
+    <div class="empty-state">
+      <div class="empty-icon-wrap">${ico('handLoan', 32)}</div>
+      <div class="t-heading">Track money you lend</div>
+      <div class="t-body c-muted" style="max-width:270px;">
+        Record loans to friends or family, log partial repayments, and get nudged when a due date passes. Lent money stays separate from your spending and total balance.
+      </div>
+      <button class="btn btn-primary" style="margin-top:8px;">
+        ${ico('add', 18)}
+        <span>Add loan</span>
+      </button>
+    </div>`;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 3: NEW LOAN FORM
+───────────────────────────────────────────────────────────── */
+function renderNewLoan() {
+  const nl = state.newLoan;
+  const pastNames = ['Marco Reyes', 'Paolo Mendoza', 'Clarisse Tan', 'Trixie Navarro'];
+  return `
+    <div class="modal-grabber"></div>
+    <div class="modal-header">
+      <button class="icon-btn" title="Close">${ico('close', 20)}</button>
+      <div class="modal-title">New loan</div>
+      <div class="spacer"></div>
+    </div>
+    <div class="screen-scroll">
+      <div class="form-scroll">
+        <!-- Amount -->
+        <div class="field-wrap">
+          <div class="field-label">Amount</div>
+          <div class="amount-large-box">
+            <span class="amount-large-sym c-expense">₱</span>
+            <input class="amount-large-val c-expense tabular" type="text" value="${nl.amount}" oninput="state.newLoan.amount=this.value" aria-label="Loan amount" />
+            <span class="t-body-strong c-muted">PHP</span>
+          </div>
+        </div>
+
+        <!-- Person + Past name suggestions -->
+        <div class="field-wrap">
+          <div class="field-label">Person</div>
+          <div class="input-box">
+            <span class="c-subtle">${ico('people', 17)}</span>
+            <input type="text" value="${nl.person}" placeholder="Who are you lending to?" oninput="state.newLoan.person=this.value; syncNewLoanInputs(this.value)" />
+          </div>
+          <div class="chip-row-wrap" style="margin-top:3px;">
+            ${pastNames.map(n => `
+              <button class="chip ${nl.person === n ? 'selected' : ''}" onclick="setLoanPerson('${n}')">${n}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Opening balance toggle (pre-tracking loans) -->
+        <div class="toggle-row" onclick="toggleOpeningMode()">
+          <div style="flex:1;">
+            <div class="t-body-strong" style="font-size:13.5px;">Lent before tracking in Tally</div>
+            <div class="t-caption c-subtle">Saves as opening amount — won't deduct from a card</div>
+          </div>
+          <div class="switch-track ${nl.openingMode ? 'on' : ''}"><div class="switch-thumb"></div></div>
+        </div>
+
+        <!-- Source account (hidden when openingMode) -->
+        ${!nl.openingMode ? `
+        <div class="field-wrap">
+          <div class="field-label">Source account</div>
+          <div class="account-strip">
+            ${ACCOUNTS.map(a => {
+              const sel = a.id === nl.accountId;
+              return `
+                <div class="mini-acct ${sel ? 'is-selected' : ''}" onclick="setLoanAccount('${a.id}')">
+                  <div class="mini-ring ${sel ? 'selected-expense' : ''}">
+                    <div class="mini-card" style="background:${a.grad};">
+                      <span style="font-size:11.5px;">${a.name}</span>
+                      <span class="tabular" style="font-size:13px;">${fmtPeso(a.balance, { compact: true })}</span>
+                    </div>
+                    ${sel ? `<div class="mini-check" style="background:var(--expense);">${ico('check', 12)}</div>` : ''}
+                  </div>
+                  <div class="mini-acct-name">${a.name}</div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>` : ''}
+
+        <!-- Date -->
+        <div class="field-wrap">
+          <div class="field-label">${nl.openingMode ? 'Date recorded' : 'Date lent'}</div>
+          <div class="chip-row-wrap">
+            <button class="chip ${nl.dateChip === 'today' ? 'selected' : ''}" onclick="setLoanDate('today')">Today</button>
+            <button class="chip ${nl.dateChip === 'yesterday' ? 'selected' : ''}" onclick="setLoanDate('yesterday')">Yesterday</button>
+            <button class="chip ${nl.dateChip === 'pick' ? 'selected' : ''}" onclick="setLoanDate('pick')">${ico('calendar', 13)} Pick date</button>
+          </div>
+        </div>
+
+        <!-- Optional Due date -->
+        <div class="field-wrap">
+          <div class="field-label">Due date (optional)</div>
+          <div class="chip-row-wrap">
+            <button class="chip ${nl.dueChip === 'none' ? 'selected' : ''}" onclick="setLoanDue('none')">None</button>
+            <button class="chip ${nl.dueChip === 'week' ? 'selected' : ''}" onclick="setLoanDue('week')">In 1 week</button>
+            <button class="chip ${nl.dueChip === 'dec15' ? 'selected' : ''}" onclick="setLoanDue('dec15')">${ico('calendar', 13)} Dec 15, 2026</button>
+          </div>
+          <div class="t-caption c-subtle" style="margin-left:4px;">
+            ${nl.dueChip === 'none'
+              ? 'No reminder scheduled. You can add a due date later.'
+              : 'One due date per loan · Reminds you on the day and 3 days after if unpaid.'}
+          </div>
+        </div>
+
+        <!-- Optional Fee -->
+        ${!nl.openingMode ? `
+        <div class="field-wrap">
+          ${nl.feeOpen ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="field-label">Transfer / lending fee (optional)</span>
+              <button style="border:none;background:none;color:var(--text-subtle);font-size:12px;font-weight:600;cursor:pointer;" onclick="toggleLoanFee()">Remove</button>
+            </div>
+            <div class="input-box">
+              <span class="t-body-strong c-muted">₱</span>
+              <input type="text" class="tabular" value="${nl.fee}" oninput="state.newLoan.fee=this.value" />
+            </div>
+            <div class="t-caption c-subtle" style="margin-left:4px;">Counted under Fees &amp; Charges in monthly spending.</div>
+          ` : `
+            <button class="chip" style="align-self:flex-start;" onclick="toggleLoanFee()">${ico('add', 14)} Add transfer fee</button>
+          `}
+        </div>` : ''}
+
+        <!-- Note -->
+        <div class="field-wrap">
+          <div class="field-label">Note (optional)</div>
+          <div class="input-box">
+            <input type="text" value="${nl.note}" placeholder="What is this for?" />
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="sticky-footer">
+      <div class="t-caption c-subtle" style="text-align:center;">
+        ${nl.openingMode
+          ? 'Tracked in Loans only · Does not change card balances or spending'
+          : 'Saved under Lent out · Excluded from monthly spending totals'}
+      </div>
+      <button class="btn btn-lg btn-expense btn-full">Save loan</button>
+    </div>`;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 4: LOAN DETAIL
+───────────────────────────────────────────────────────────── */
+function renderLoanDetail(isDark, loanKey = state.detailLoan, opts = {}) {
+  const loan = LOANS[loanKey];
+  const pct = loan.lent > 0 ? Math.round((loan.repaid / loan.lent) * 100) : 0;
+  const isPaid = loan.status === 'paid';
+  return `
+    <div class="modal-header">
+      <button class="icon-btn" title="Back">${ico('back', 20)}</button>
+      <div class="modal-title">${loan.person}</div>
+      <button class="icon-btn" title="Edit loan">${ico('edit', 18)}</button>
+    </div>
+    <div class="screen-scroll">
+      <div class="detail-hero">
+        ${avatarHtml(loan.initials, loan.color, 60, isDark, isPaid)}
+        <div class="t-caption c-subtle" style="margin-top:4px;">${isPaid ? 'Settled' : 'Remaining'}</div>
+        <div class="t-hero tabular">${fmtPeso(loan.remaining)}</div>
+        <span class="badge-pill ${loan.badgeClass}" style="margin-top:3px;">${loan.badge}</span>
+      </div>
+
+      <div style="padding:0 18px 28px;display:flex;flex-direction:column;gap:13px;">
+        <!-- Repayment progress -->
+        <div class="progress-card">
+          <div class="progress-meta">
+            <span class="t-body-strong c-income tabular">${fmtPeso(loan.repaid)} repaid (${pct}%)</span>
+            <span class="t-caption c-muted tabular">of ${fmtPeso(loan.lent)}</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${pct}%;"></div>
+          </div>
+        </div>
+
+        <!-- Primary & Secondary actions -->
+        ${!isPaid ? `
+          <button class="btn btn-lg btn-income btn-full" onclick="document.getElementById('s5').scrollIntoView({behavior:'smooth'})">
+            ${ico('check', 18)}
+            <span>Record repayment</span>
+          </button>
+          <div class="action-tiles">
+            <button class="action-tile" style="background:var(--accent-soft);color:var(--accent);">
+              ${ico('edit', 19)}
+              <span>Edit loan</span>
+            </button>
+            <button class="action-tile" style="background:var(--danger-soft);color:var(--danger);" onclick="document.getElementById('s6').scrollIntoView({behavior:'smooth'})">
+              ${ico('writeoff', 19)}
+              <span>Write off</span>
+            </button>
+          </div>
+        ` : `
+          <div style="display:flex;align-items:center;gap:9px;background:var(--income-soft);color:var(--income);padding:11px 13px;border-radius:14px;font-size:13px;font-weight:600;">
+            ${ico('check', 16)}
+            <span>Paid back in full on Nov 2, 2026</span>
+          </div>
+        `}
+
+        <!-- Details card -->
+        <div class="stats-card">
+          <div>
+            <div class="t-caption c-muted">Due date</div>
+            <div class="t-body-strong ${loan.status === 'overdue' ? 'c-danger' : ''}" style="margin-top:2px;">
+              ${loan.dueDate}${loan.status === 'overdue' ? ' · 3 days overdue' : ''}
+            </div>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat-grid-2">
+            <div>
+              <div class="t-caption c-muted">${loan.opening ? 'Recorded' : 'Lent on'}</div>
+              <div class="t-body-strong" style="margin-top:2px;">${loan.lentDate}</div>
+            </div>
+            <div>
+              <div class="t-caption c-muted">Source</div>
+              <div class="t-body-strong" style="margin-top:2px;">${loan.opening ? 'Pre-tracking' : loan.account}</div>
+            </div>
+          </div>
+          ${loan.fee > 0 ? `
+            <div class="stat-divider"></div>
+            <div>
+              <div class="t-caption c-muted">Lending fee</div>
+              <div class="t-body-strong tabular" style="margin-top:2px;">${fmtPeso(loan.fee)} <span class="t-caption c-subtle" style="font-weight:500;">· Counted in Fees &amp; Charges</span></div>
+            </div>
+          ` : ''}
+          ${loan.note ? `
+            <div class="stat-divider"></div>
+            <div>
+              <div class="t-caption c-muted">Note</div>
+              <div class="t-body-strong" style="margin-top:2px;">${loan.note}</div>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- History -->
+        <div class="t-heading" style="margin-top:4px;">History</div>
+        <div class="group-card">
+          ${loan.history.map((h) => {
+            const isRepay = h.kind === 'repay';
+            const isOpen = h.kind === 'opening';
+            const amtColor = isRepay ? 'c-income' : isOpen ? 'c-muted' : 'c-expense';
+            const amtStr = isRepay ? `+${fmtPeso(h.amount)}` : isOpen ? fmtPeso(h.amount) : `−${fmtPeso(h.amount)}`;
+            const iconBg = isRepay ? 'var(--income-soft)' : isOpen ? 'var(--surface-alt)' : 'var(--expense-soft)';
+            const iconFg = isRepay ? 'var(--income)' : isOpen ? 'var(--text-muted)' : 'var(--expense)';
+            return `
+              <div class="tx-row">
+                <div class="cat-circle" style="background:${iconBg};color:${iconFg};">
+                  ${ico(isRepay ? 'arrowDown' : isOpen ? 'clock' : 'arrowUp', 16)}
+                </div>
+                <div class="tx-mid">
+                  <div class="t-body-strong">${h.title}</div>
+                  <div class="t-caption c-muted">${h.note} · ${h.account}</div>
+                </div>
+                <div class="tx-right">
+                  <div class="t-body-strong ${amtColor} tabular">${amtStr}</div>
+                  <div class="t-caption c-subtle tabular">${h.fee ? `+ ${fmtPeso(h.fee)} fee` : h.date}</div>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="t-caption c-subtle" style="padding:0 2px;">
+          Lent out &amp; Loan repayment entries stay out of monthly income and spending totals.
+        </div>
+      </div>
+    </div>
+    ${opts.overlay || ''}
+  `;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 5: RECORD REPAYMENT
+───────────────────────────────────────────────────────────── */
+function renderRecordRepayment(isDark) {
+  const remaining = 300000; // ₱3,000.00 remaining on Marco's loan
+  const entered = Math.max(0, Math.round((Number(state.repayAmount) || 0) * 100));
+  const excess = Math.max(0, entered - remaining);
+  const applied = Math.min(entered, remaining);
+  const leftAfter = Math.max(0, remaining - entered);
+
+  let statusCallout = '';
+  if (excess > 0) {
+    statusCallout = `
+      <div class="split-callout overpay">
+        <div style="display:flex;align-items:center;gap:7px;color:var(--income);font-size:13px;font-weight:700;">
+          ${ico('info', 16)}
+          <span class="tabular">${fmtPeso(excess)} above what's owed</span>
+        </div>
+        <div class="split-sub-card">
+          <div class="split-line">
+            <div>
+              <div class="t-body-strong" style="font-size:13px;">Loan repayment</div>
+              <div class="t-caption c-subtle" style="font-size:11.5px;">Pays off Marco's loan · excluded from income</div>
+            </div>
+            <div class="t-body-strong c-income tabular">${fmtPeso(applied)}</div>
+          </div>
+          <div class="split-sep"></div>
+          <div class="split-line">
+            <div>
+              <div class="t-body-strong" style="font-size:13px;">Extra as ordinary income</div>
+              <div class="t-caption c-subtle" style="font-size:11.5px;">Counts in Dec income · Category: <strong style="color:var(--text);">Others ▾</strong></div>
+            </div>
+            <div class="t-body-strong c-income tabular">+${fmtPeso(excess)}</div>
+          </div>
+        </div>
+      </div>`;
+  } else if (entered === remaining) {
+    statusCallout = `
+      <div class="split-callout overpay">
+        <div style="display:flex;align-items:center;gap:7px;color:var(--income);font-size:13px;font-weight:600;">
+          ${ico('check', 16)}
+          <span>Pays off Marco Reyes's loan in full (₱0.00 remaining).</span>
+        </div>
+      </div>`;
+  } else {
+    statusCallout = `
+      <div class="split-callout neutral">
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12.5px;">
+          <span class="c-muted">Partial repayment · Remaining after this</span>
+          <strong class="tabular">${fmtPeso(leftAfter)}</strong>
+        </div>
+      </div>`;
+  }
+
+  return `
+    <div class="modal-grabber"></div>
+    <div class="modal-header">
+      <button class="icon-btn" title="Close">${ico('close', 20)}</button>
+      <div class="modal-title">Record repayment</div>
+      <div class="spacer"></div>
+    </div>
+    <div class="screen-scroll">
+      <div class="form-scroll">
+        <!-- Person context -->
+        <div style="display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;">
+          ${avatarHtml('MR', '#F97316', 48, isDark)}
+          <div class="t-heading" style="margin-top:3px;">Marco Reyes</div>
+          <div class="t-caption c-danger tabular">₱3,000.00 remaining · Due Nov 29 (3d overdue)</div>
+        </div>
+
+        <!-- Hero AmountInput -->
+        <div>
+          <div class="amount-hero">
+            <span class="amount-hero-sym">₱</span>
+            <input
+              class="amount-hero-input tabular"
+              type="text"
+              inputmode="decimal"
+              value="${state.repayAmount}"
+              oninput="setRepayInput(this.value)"
+              aria-label="Repayment amount"
+            />
+          </div>
+          <div class="chip-row-wrap" style="justify-content:center;margin-top:4px;">
+            <button class="chip ${state.repayAmount === 1000 ? 'selected-income' : ''}" onclick="setRepayPreset(1000)">₱1,000</button>
+            <button class="chip ${state.repayAmount === 3000 ? 'selected-income' : ''}" onclick="setRepayPreset(3000)">Full ₱3,000</button>
+            <button class="chip ${state.repayAmount === 3500 ? 'selected-income' : ''}" onclick="setRepayPreset(3500)">₱3,500 (+extra)</button>
+          </div>
+        </div>
+
+        <!-- Dynamic split / remaining readout -->
+        ${statusCallout}
+
+        <!-- Destination account -->
+        <div class="field-wrap">
+          <div class="field-label">Deposit to</div>
+          <div class="account-strip">
+            ${ACCOUNTS.map(a => {
+              const sel = a.id === state.repayAccount;
+              return `
+                <div class="mini-acct ${sel ? 'is-selected' : ''}" onclick="setRepayAccount('${a.id}')">
+                  <div class="mini-ring ${sel ? 'selected-income' : ''}">
+                    <div class="mini-card" style="background:${a.grad};">
+                      <span style="font-size:11.5px;">${a.name}</span>
+                      <span class="tabular" style="font-size:13px;">${fmtPeso(a.balance, { compact: true })}</span>
+                    </div>
+                    ${sel ? `<div class="mini-check" style="background:var(--income);">${ico('check', 12)}</div>` : ''}
+                  </div>
+                  <div class="mini-acct-name">${a.name}</div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- Date -->
+        <div class="field-wrap">
+          <div class="field-label">Date</div>
+          <div class="chip-row-wrap">
+            <button class="chip ${state.repayDate === 'today' ? 'selected' : ''}" onclick="setRepayDate('today')">Today</button>
+            <button class="chip ${state.repayDate === 'yesterday' ? 'selected' : ''}" onclick="setRepayDate('yesterday')">Yesterday</button>
+            <button class="chip ${state.repayDate === 'pick' ? 'selected' : ''}" onclick="setRepayDate('pick')">${ico('calendar', 13)} Pick date</button>
+          </div>
+        </div>
+
+        <!-- Note -->
+        <div class="field-wrap">
+          <div class="field-label">Note (optional)</div>
+          <div class="input-box">
+            <input type="text" value="${excess > 0 ? 'Paid back + ₱500 thank you' : ''}" placeholder="Add a note" />
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="sticky-footer">
+      <button class="btn btn-lg btn-income btn-full tabular">
+        ${ico('check', 18)}
+        <span>Record ${fmtPeso(entered)}</span>
+      </button>
+    </div>`;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 6: WRITE OFF CONFIRMATION
+───────────────────────────────────────────────────────────── */
+function renderWriteOff(isDark) {
+  const sheet = `
+    <div class="sheet-scrim">
+      <div class="bottom-sheet">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex;align-items:center;gap:11px;margin-top:2px;">
+          <div style="width:42px;height:42px;border-radius:13px;background:var(--danger-soft);color:var(--danger);display:grid;place-items:center;flex-shrink:0;">
+            ${ico('writeoff', 21)}
+          </div>
+          <div>
+            <div class="t-heading">Write off Marco's loan?</div>
+            <div class="t-caption c-muted tabular">₱3,000.00 remaining will be closed as uncollected.</div>
+          </div>
+        </div>
+
+        <div class="impact-box" style="margin-top:4px;">
+          <div class="impact-item">
+            <div class="impact-dot" style="background:var(--accent-soft);color:var(--accent);">${ico('shield', 13)}</div>
+            <div>
+              <div class="t-body-strong" style="font-size:13px;">Card balances stay unchanged</div>
+              <div class="t-caption c-muted">The ₱4,500.00 already left GCash when you lent it.</div>
+            </div>
+          </div>
+          <div class="impact-item">
+            <div class="impact-dot" style="background:var(--warning-soft);color:var(--warning);">${ico('info', 13)}</div>
+            <div>
+              <div class="t-body-strong" style="font-size:13px;">Not counted as spending</div>
+              <div class="t-caption c-muted">Written-off amounts stay out of monthly expenses and category breakdowns.</div>
+            </div>
+          </div>
+          <div class="impact-item">
+            <div class="impact-dot" style="background:var(--transfer-soft);color:var(--transfer);">${ico('analytics', 13)}</div>
+            <div>
+              <div class="t-body-strong" style="font-size:13px;">Shown in Lending analytics only</div>
+              <div class="t-caption c-muted">Past transactions stay in history; loan moves under Paid &amp; closed.</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1.45fr;gap:8px;margin-top:4px;">
+          <button class="btn btn-secondary" onclick="hideWriteoffToast()">Cancel</button>
+          <button class="btn btn-danger tabular" onclick="triggerWriteoffToast()">Write off ₱3,000.00</button>
+        </div>
+      </div>
+    </div>
+    <div class="tally-toast ${state.writeoffToast ? 'show' : ''}">
+      <span>Marco's loan written off</span>
+      <button class="toast-undo" onclick="hideWriteoffToast()">Undo</button>
+    </div>`;
+  return renderLoanDetail(isDark, 'marco', { overlay: sheet });
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 7: OVERVIEW BELL (REMINDERS SHEET) + NOTIFICATIONS
+───────────────────────────────────────────────────────────── */
+function renderOverviewBell(isDark) {
+  const sheet = `
+    <div class="sheet-scrim">
+      <div class="bottom-sheet" style="gap:11px;">
+        <div class="sheet-grabber"></div>
+        <div class="t-heading">Reminders</div>
+
+        <!-- NEW: Loans overdue / due today card -->
+        <div class="rem-card">
+          <div class="rem-head">
+            <span class="c-danger">${ico('handLoan', 16)}</span>
+            <span class="t-body-strong" style="flex:1;font-size:14px;">Loans needing attention</span>
+            <span class="t-caption" style="font-weight:700;display:inline-flex;align-items:center;gap:2px;">See all ${ico('forward', 13)}</span>
+          </div>
+          <div class="rem-row">
+            ${avatarHtml('MR', '#F97316', 32, isDark)}
+            <div style="flex:1;min-width:0;">
+              <div class="t-body" style="font-size:13.5px;font-weight:600;">Marco Reyes</div>
+            </div>
+            <span class="badge-pill badge-danger">3D OVERDUE</span>
+            <div class="t-body-strong tabular" style="font-size:13.5px;">₱3,000.00</div>
+          </div>
+          <div class="rem-row">
+            ${avatarHtml('TN', '#EC4899', 32, isDark)}
+            <div style="flex:1;min-width:0;">
+              <div class="t-body" style="font-size:13.5px;font-weight:600;">Trixie Navarro</div>
+            </div>
+            <span class="badge-pill badge-danger">7D OVERDUE</span>
+            <div class="t-body-strong tabular" style="font-size:13.5px;">₱2,200.00</div>
+          </div>
+          <div class="rem-row">
+            ${avatarHtml('PM', '#3B82F6', 32, isDark)}
+            <div style="flex:1;min-width:0;">
+              <div class="t-body" style="font-size:13.5px;font-weight:600;">Paolo Mendoza</div>
+            </div>
+            <span class="badge-pill badge-warning">DUE TODAY</span>
+            <div class="t-body-strong tabular" style="font-size:13.5px;">₱4,000.00</div>
+          </div>
+        </div>
+
+        <!-- Existing: Subscriptions to confirm -->
+        <div class="rem-card">
+          <div class="rem-head">
+            <span class="c-muted">${ico('repeat', 15)}</span>
+            <span class="t-body-strong" style="flex:1;font-size:14px;">Subscriptions to confirm</span>
+            <span class="t-caption" style="font-weight:700;display:inline-flex;align-items:center;gap:2px;">See all ${ico('forward', 13)}</span>
+          </div>
+          <div class="rem-row">
+            ${avatarHtml('SP', '#22C55E', 32, isDark)}
+            <div style="flex:1;min-width:0;" class="t-body">Spotify Family</div>
+            <span class="badge-pill badge-warning">DUE TODAY</span>
+            <div class="t-body-strong tabular" style="font-size:13.5px;">₱239.00</div>
+          </div>
+        </div>
+
+        <!-- Existing: Update your interest -->
+        <div class="rem-card">
+          <div class="rem-head">
+            <span class="c-income">${ico('trend', 15)}</span>
+            <span class="t-body-strong" style="flex:1;font-size:14px;">Update your interest</span>
+          </div>
+          <div class="t-caption c-muted" style="padding:0 13px 6px;">
+            Match the balance from your bank app to record the interest you earned.
+          </div>
+          <div class="rem-row">
+            <div style="width:40px;height:25px;border-radius:6px;background:linear-gradient(135deg,#1BC6C2,#007A93);flex-shrink:0;"></div>
+            <div style="flex:1;" class="t-body">GoTyme</div>
+            <div class="t-body-strong c-income tabular" style="font-size:13.5px;">≈ +₱142.30</div>
+            <span class="c-subtle">${ico('forward', 14)}</span>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  return renderOverview(isDark, { overlay: sheet });
+}
+
+function renderNotifPreviews() {
+  const cards = (theme) => `
+    <div class="notif-panel ${theme}">
+      <div class="notif-timing">Local notification copy · ${theme === 'dark' ? 'Dark' : 'Light'} OS banner</div>
+      <div>
+        <div style="font-size:11px;font-weight:700;opacity:0.7;margin-bottom:5px;">1. On the due date (9:00 AM)</div>
+        <div class="os-notif">
+          <div class="os-app-icon">T</div>
+          <div style="flex:1;min-width:0;">
+            <div class="os-notif-top">
+              <span class="os-notif-title">Paolo Mendoza's loan is due today</span>
+              <span class="os-notif-time">now</span>
+            </div>
+            <div class="os-notif-body tabular">₱4,000.00 remaining. Tap to record a repayment in Tally.</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;opacity:0.7;margin-bottom:5px;">2. 3 days after due date if unpaid (9:00 AM)</div>
+        <div class="os-notif">
+          <div class="os-app-icon">T</div>
+          <div style="flex:1;min-width:0;">
+            <div class="os-notif-top">
+              <span class="os-notif-title">Marco Reyes's loan is 3 days overdue</span>
+              <span class="os-notif-time">3d overdue</span>
+            </div>
+            <div class="os-notif-body tabular">₱3,000.00 still owed (was due Nov 29). Tap to review or record a payment.</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  return cards('light') + cards('dark');
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCREEN 8: ANALYTICS — LENDING CARD
+───────────────────────────────────────────────────────────── */
+function renderAnalytics(isDark) {
+  const maxVal = Math.max(...ANALYTICS_MONTHS.flatMap(m => [m.lent, m.repaid]));
+  const sel = ANALYTICS_MONTHS[state.analyticsMonthIdx];
+  const topBorrowers = [
+    { name: 'Paolo Mendoza', initials: 'PM', color: '#3B82F6', amt: 400000, pct: 25, sub: 'Due today', danger: false },
+    { name: 'Jules Aquino', initials: 'JA', color: '#8B5CF6', amt: 350000, pct: 22, sub: 'No due date', danger: false },
+    { name: 'Marco Reyes', initials: 'MR', color: '#F97316', amt: 300000, pct: 19, sub: '3d overdue', danger: true },
+    { name: 'Trixie Navarro', initials: 'TN', color: '#EC4899', amt: 220000, pct: 14, sub: '7d overdue', danger: true },
+  ];
+  const maxBorrower = topBorrowers[0].amt;
+
+  return `
+    <div class="screen-title-bar">
+      <div class="t-title">Analytics</div>
+    </div>
+    <div class="screen-scroll">
+      <div class="analytics-content">
+        <!-- Existing Month switcher + SegmentedControl -->
+        <div class="month-row">
+          <button class="icon-btn" style="width:36px;height:36px;">${ico('back', 18)}</button>
+          <span class="t-sub">December 2026</span>
+          <button class="icon-btn" style="width:36px;height:36px;opacity:0.4;">${ico('forward', 18)}</button>
+        </div>
+
+        <div class="seg-ctrl">
+          <div class="seg-item active-expense">Expenses</div>
+          <div class="seg-item">Income</div>
+        </div>
+
+        <!-- Existing compact Spending headline (shows loans excluded) -->
+        <div class="card" style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;">
+          <div>
+            <div class="t-caption c-muted">Spent in December</div>
+            <div class="t-heading tabular" style="font-size:21px;margin-top:1px;">₱19,240.00</div>
+          </div>
+          <span class="t-caption c-subtle">Excl. lent out</span>
+        </div>
+
+        <!-- NEW: LENDING CARD -->
+        <div class="card" style="display:flex;flex-direction:column;gap:4px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span class="t-body-strong" style="font-size:15.5px;">Lending</span>
+            <span class="t-caption" style="font-weight:700;display:inline-flex;align-items:center;gap:2px;cursor:pointer;" onclick="document.getElementById('s2').scrollIntoView({behavior:'smooth'})">
+              See loans ${ico('forward', 13)}
+            </span>
+          </div>
+          <div class="t-caption c-subtle">Tap a month to compare lent vs. repaid</div>
+
+          <!-- Outstanding & Overdue KPIs -->
+          <div class="kpi-grid">
+            <div class="kpi-tile">
+              <span class="t-micro c-muted">OUTSTANDING</span>
+              <span class="t-heading tabular" style="font-size:17.5px;">₱15,750.00</span>
+              <span class="t-caption c-subtle" style="font-size:11.5px;">6 open loans</span>
+            </div>
+            <div class="kpi-tile" style="background:var(--danger-soft);">
+              <span class="t-micro c-danger">OVERDUE</span>
+              <span class="t-heading c-danger tabular" style="font-size:17.5px;">₱5,200.00</span>
+              <span class="t-caption c-danger" style="font-size:11.5px;opacity:0.85;">2 loans past due</span>
+            </div>
+          </div>
+
+          <!-- Legend -->
+          <div class="legend-row">
+            <div class="legend-items">
+              <span class="legend-item"><span class="legend-dot" style="background:var(--expense);"></span>Lent</span>
+              <span class="legend-item"><span class="legend-dot" style="background:var(--income);"></span>Repaid</span>
+            </div>
+            <span class="t-caption c-subtle tabular" style="font-size:11px;">Written off: ₱950</span>
+          </div>
+
+          <!-- Paired Monthly Bars -->
+          <div class="paired-bars">
+            ${ANALYTICS_MONTHS.map((m, idx) => {
+              const isSel = idx === state.analyticsMonthIdx;
+              const lentH = m.lent > 0 ? Math.max(4, Math.round((m.lent / maxVal) * 78)) : 2;
+              const repH = m.repaid > 0 ? Math.max(4, Math.round((m.repaid / maxVal) * 78)) : 2;
+              const opacity = isSel ? 1 : 0.34;
+              return `
+                <button class="pbar-col ${isSel ? 'selected' : ''}" onclick="setAnalyticsMonth(${idx})">
+                  <div class="pbar-plot">
+                    <div class="pbar-stick" style="height:${lentH}px;background:var(--expense);opacity:${m.lent ? opacity : 0.14};"></div>
+                    <div class="pbar-stick" style="height:${repH}px;background:var(--income);opacity:${m.repaid ? opacity : 0.14};"></div>
+                  </div>
+                  <div class="pbar-baseline"></div>
+                  <div class="pbar-label">${m.label}</div>
+                </button>`;
+            }).join('')}
+          </div>
+
+          <!-- Selected month readout -->
+          <div class="month-callout tabular">
+            <span style="font-weight:700;">${sel.full}</span>
+            <span>
+              <span class="c-expense" style="font-weight:700;">Lent ${fmtPeso(sel.lent, { compact: true })}</span>
+              <span class="c-subtle"> · </span>
+              <span class="c-income" style="font-weight:700;">Repaid ${fmtPeso(sel.repaid, { compact: true })}</span>
+            </span>
+          </div>
+
+          <div class="hr-sep" style="margin:12px 0 4px;"></div>
+
+          <!-- Who owes the most -->
+          <div class="t-micro c-subtle" style="margin-top:2px;">WHO OWES THE MOST</div>
+          <div class="borrower-list">
+            ${topBorrowers.map(b => `
+              <div class="borrower-row">
+                ${avatarHtml(b.initials, b.color, 34, isDark)}
+                <div class="borrower-body">
+                  <div class="borrower-line">
+                    <span class="t-body-strong" style="font-size:13.5px;">${b.name}</span>
+                    <span class="t-body-strong tabular" style="font-size:13.5px;">${fmtPeso(b.amt)}</span>
+                  </div>
+                  <div class="borrower-track">
+                    <div class="borrower-fill" style="width:${Math.round((b.amt / maxBorrower) * 100)}%;background:${b.danger ? 'var(--danger)' : 'var(--accent)'};"></div>
+                  </div>
+                  <div class="borrower-line">
+                    <span class="t-caption ${b.danger ? 'c-danger' : 'c-subtle'}" style="font-size:11.5px;">${b.sub}</span>
+                    <span class="t-caption c-subtle tabular" style="font-size:11.5px;">${b.pct}% of owed</span>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+    ${tabBarHtml('analytics')}`;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   RENDER & INTERACTION HANDLERS
+───────────────────────────────────────────────────────────── */
+function renderAll() {
+  document.getElementById('mount-s1').innerHTML = phonePair(renderOverview);
+  document.getElementById('mount-s2').innerHTML = phonePair(renderLoansList);
+  document.getElementById('mount-s2-empty').innerHTML = phonePair(renderLoansEmpty, { compact: true });
+  document.getElementById('mount-s3').innerHTML = phonePair(renderNewLoan);
+  document.getElementById('mount-s4').innerHTML = phonePair((d) => renderLoanDetail(d));
+  document.getElementById('mount-s5').innerHTML = phonePair(renderRecordRepayment);
+  document.getElementById('mount-s6').innerHTML = phonePair(renderWriteOff);
+  document.getElementById('mount-s7').innerHTML = phonePair(renderOverviewBell);
+  document.getElementById('mount-s7-notifs').innerHTML = renderNotifPreviews();
+  document.getElementById('mount-s8').innerHTML = phonePair(renderAnalytics);
+}
+
+function setViewMode(mode) {
+  document.body.className = `view-${mode}`;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.view === mode));
+}
+
+function toggleMask() {
+  state.masked = !state.masked;
+  document.getElementById('mount-s1').innerHTML = phonePair(renderOverview);
+}
+
+function togglePaid() {
+  state.paidExpanded = !state.paidExpanded;
+  document.getElementById('mount-s2').innerHTML = phonePair(renderLoansList);
+}
+
+function setLoanPerson(name) {
+  state.newLoan.person = name;
+  document.getElementById('mount-s3').innerHTML = phonePair(renderNewLoan);
+}
+function syncNewLoanInputs(val) {
+  // Keep focus without full re-render on typing; chips update on click.
+  state.newLoan.person = val;
+}
+function toggleOpeningMode() {
+  state.newLoan.openingMode = !state.newLoan.openingMode;
+  document.getElementById('mount-s3').innerHTML = phonePair(renderNewLoan);
+}
+function setLoanAccount(id) {
+  state.newLoan.accountId = id;
+  document.getElementById('mount-s3').innerHTML = phonePair(renderNewLoan);
+}
+function setLoanDate(c) {
+  state.newLoan.dateChip = c;
+  document.getElementById('mount-s3').innerHTML = phonePair(renderNewLoan);
+}
+function setLoanDue(c) {
+  state.newLoan.dueChip = c;
+  document.getElementById('mount-s3').innerHTML = phonePair(renderNewLoan);
+}
+function toggleLoanFee() {
+  state.newLoan.feeOpen = !state.newLoan.feeOpen;
+  document.getElementById('mount-s3').innerHTML = phonePair(renderNewLoan);
+}
+
+function setDetailLoan(key) {
+  state.detailLoan = key;
+  document.querySelectorAll('#ctrl-s4 .ctrl-pill').forEach((btn, i) => {
+    btn.classList.toggle('active', ['marco', 'jules', 'kevin'][i] === key);
+  });
+  document.getElementById('mount-s4').innerHTML = phonePair((d) => renderLoanDetail(d));
+}
+
+function setRepayPreset(val) {
+  state.repayAmount = val;
+  document.querySelectorAll('#ctrl-s5 .ctrl-pill').forEach((btn, i) => {
+    btn.classList.toggle('active', [1000, 3000, 3500][i] === val);
+  });
+  document.getElementById('mount-s5').innerHTML = phonePair(renderRecordRepayment);
+}
+function setRepayInput(val) {
+  const clean = String(val).replace(/[^0-9.]/g, '');
+  state.repayAmount = clean === '' ? 0 : Number(clean) || 0;
+  document.querySelectorAll('#ctrl-s5 .ctrl-pill').forEach(btn => btn.classList.remove('active'));
+  const active = document.activeElement;
+  const pos = active && active.selectionStart;
+  const inDark = active && active.closest('.phone-col')?.dataset.theme === 'dark';
+  document.getElementById('mount-s5').innerHTML = phonePair(renderRecordRepayment);
+  const selector = inDark ? '#mount-s5 .phone-col[data-theme="dark"] .amount-hero-input' : '#mount-s5 .phone-col[data-theme="light"] .amount-hero-input';
+  const targetInput = document.querySelector(selector);
+  if (targetInput) {
+    targetInput.focus();
+    if (pos != null) try { targetInput.setSelectionRange(pos, pos); } catch {}
+  }
+}
+function setRepayAccount(id) {
+  state.repayAccount = id;
+  document.getElementById('mount-s5').innerHTML = phonePair(renderRecordRepayment);
+}
+function setRepayDate(d) {
+  state.repayDate = d;
+  document.getElementById('mount-s5').innerHTML = phonePair(renderRecordRepayment);
+}
+
+let toastTimer = null;
+function triggerWriteoffToast() {
+  state.writeoffToast = true;
+  document.getElementById('mount-s6').innerHTML = phonePair(renderWriteOff);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideWriteoffToast, 4000);
+}
+function hideWriteoffToast() {
+  clearTimeout(toastTimer);
+  state.writeoffToast = false;
+  document.getElementById('mount-s6').innerHTML = phonePair(renderWriteOff);
+}
+
+function setAnalyticsMonth(idx) {
+  state.analyticsMonthIdx = idx;
+  document.getElementById('mount-s8').innerHTML = phonePair(renderAnalytics);
+}
+
+renderAll();
+</script>
+</body>
+</html>

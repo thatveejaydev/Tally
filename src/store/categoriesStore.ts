@@ -1,9 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Category, CategoryType } from '../types/models';
-import { DEFAULT_CATEGORIES, FEE_CATEGORY_ID, withSystemCategories } from '../constants/categories';
+import { DEFAULT_CATEGORIES, FEE_CATEGORY_ID, isSystemCategory, withSystemCategories } from '../constants/categories';
 import { newId } from '../lib/id';
-import { isAdjustmentCategory } from '../lib/interest';
 import { reorderSubset } from '../lib/reorder';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
 import { useTransactionsStore } from './transactionsStore';
@@ -31,10 +30,10 @@ interface CategoriesState {
   replaceAll: (categories: Category[]) => void;
 }
 
-/** False for the built-in Fees category, the hidden adjustment categories, and the only remaining category of its type. */
+/** False for the built-in Fees category, the hidden system categories, and the only remaining category of its type. */
 export function canDeleteCategory(categories: readonly Category[], cat: Category): boolean {
-  if (isAdjustmentCategory(cat.id) || cat.id === FEE_CATEGORY_ID) return false;
-  return categories.some((c) => c.id !== cat.id && c.type === cat.type && !isAdjustmentCategory(c.id));
+  if (isSystemCategory(cat.id) || cat.id === FEE_CATEGORY_ID) return false;
+  return categories.some((c) => c.id !== cat.id && c.type === cat.type && !isSystemCategory(c.id));
 }
 
 export const useCategoriesStore = create<CategoriesState>()(
@@ -79,10 +78,11 @@ export const useCategoriesStore = create<CategoriesState>()(
     }),
     {
       name: STORAGE_KEYS.categories,
-      version: 3,
+      version: 4,
       skipHydration: true,
       storage: asyncJSONStorage<Pick<CategoriesState, 'categories'>>(),
       // v2: adds the "Balance adjustment" system categories. v3: drops the old `isDefault` flag.
+      // v4: adds the loan system categories.
       migrate: (persisted) => {
         const s = persisted as Partial<Pick<CategoriesState, 'categories'>> | undefined;
         return { categories: withSystemCategories(s?.categories ?? DEFAULT_CATEGORIES) };

@@ -23,7 +23,7 @@ import { useAccountLabeler, useSortedAccounts } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
-import { isAdjustmentCategory } from '../../lib/interest';
+import { isSystemCategory } from '../../constants/categories';
 import { centavosToInput, CURRENCIES, currencySymbol, parseToCentavos } from '../../lib/money';
 import { hourLabel } from '../../lib/dates';
 import { ensureReminderPermission, openNotificationSettings } from '../../lib/reminders';
@@ -73,7 +73,7 @@ export function SubscriptionForm({ existing }: { existing?: Subscription }) {
   const weekStartsOn = useSettingsStore((s) => s.weekStartsOn);
   const isEdit = existing !== undefined;
 
-  const expenseCategories = useMemo(() => categories.filter((c) => c.type === 'expense' && !isAdjustmentCategory(c.id)), [categories]);
+  const expenseCategories = useMemo(() => categories.filter((c) => c.type === 'expense' && !isSystemCategory(c.id)), [categories]);
   const selectable = useMemo(
     () => all.filter((a) => !a.archived || a.id === existing?.accountId),
     [all, existing?.accountId],

@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import type { Account, Category, Subscription, Transaction } from '../types/models.ts';
+import type { Account, Category, Loan, Subscription, Transaction } from '../types/models.ts';
 import { centavosToInput } from './money.ts';
 import { accountLabel } from './pockets.ts';
 
@@ -8,18 +8,20 @@ function csvCell(v: string): string {
 }
 
 export function buildTransactionsCSV({
-  accounts: allAccounts, categories: allCategories, subscriptions: allSubscriptions, transactions, currency,
+  accounts: allAccounts, categories: allCategories, subscriptions: allSubscriptions, transactions, loans: allLoans = [], currency,
 }: {
   accounts: readonly Account[];
   categories: readonly Category[];
   subscriptions: readonly Subscription[];
   transactions: readonly Transaction[];
+  loans?: readonly Loan[];
   currency: string;
 }): string {
   const accounts = new Map(allAccounts.map((a) => [a.id, accountLabel(a, allAccounts)]));
   const categories = new Map(allCategories.map((c) => [c.id, c.name]));
   const subscriptions = new Map(allSubscriptions.map((s) => [s.id, s.name]));
-  const header = ['Date', 'Time', 'Type', 'Amount', 'Currency', 'Account', 'To Account', 'Fee', 'Category', 'Note', 'Subscription'];
+  const loans = new Map(allLoans.map((l) => [l.id, l.person]));
+  const header = ['Date', 'Time', 'Type', 'Amount', 'Currency', 'Account', 'To Account', 'Fee', 'Category', 'Note', 'Subscription', 'Loan'];
   const rows = [...transactions]
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
     .map((t) => {
@@ -36,6 +38,7 @@ export function buildTransactionsCSV({
         t.categoryId ? (categories.get(t.categoryId) ?? '') : t.type === 'transfer' ? 'Transfer' : '',
         t.note ?? '',
         t.subscriptionId ? (subscriptions.get(t.subscriptionId) ?? '') : '',
+        t.loanId ? (loans.get(t.loanId) ?? '') : '',
       ]
         .map(csvCell)
         .join(',');

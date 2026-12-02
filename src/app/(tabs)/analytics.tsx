@@ -3,6 +3,8 @@ import { router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { addMonths, differenceInCalendarMonths, format, startOfMonth } from 'date-fns';
 import { CategoryBreakdown, type BreakdownRow } from '../../components/analytics/CategoryBreakdown';
+import { LendingCard } from '../../components/loans/LendingCard';
+import { useLoansStore } from '../../store/loansStore';
 import { MonthlyBars, type BarDatum } from '../../components/analytics/MonthlyBars';
 import { AppText } from '../../components/ui/AppText';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -82,6 +84,9 @@ export default function AnalyticsScreen() {
   const totalText = useMonthlyTotalText();
   // Plans not converted yet (no exchange rate) stay visible instead of counting as ₱0.
   const runRate = totalText(totalMonthlyCost(subscriptions, home, fx));
+  const hasLoans = useLoansStore((s) => s.loans.length > 0);
+  const trendMonths = useMemo(() => trend.map((m) => m.month), [trend]);
+  const windowEnd = useMemo(() => new Date(windowEndMs), [windowEndMs]);
   const showSubs = kind === 'expense' && (subscriptions.length > 0 || subBars.some((b) => b.value > 0));
 
   // Fees count under the Fees category; percentages still use the categorized sum in case
@@ -179,6 +184,20 @@ export default function AnalyticsScreen() {
               }}
             />
           </View>
+        ) : null}
+
+        {/* Lending: kept out of spending and income above */}
+        {hasLoans ? (
+          <LendingCard
+            transactions={transactions}
+            months={trendMonths}
+            windowEnd={windowEnd}
+            selectedIndex={selectedIndex}
+            onSelect={(i) => {
+              const m = trend[i];
+              if (m) setMonth(new Date(`${m.month}-01T00:00:00`));
+            }}
+          />
         ) : null}
 
         {/* Categories */}

@@ -3,6 +3,7 @@ import { useAccountsStore } from '../store/accountsStore';
 import { useBackupStore } from '../store/backupStore';
 import { cancelFxMarketRequest, getFxSnapshot, useFxStore } from '../store/fxStore';
 import { useCategoriesStore } from '../store/categoriesStore';
+import { useLoansStore } from '../store/loansStore';
 import { getSettingsSnapshot, useSettingsStore } from '../store/settingsStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
@@ -13,19 +14,20 @@ export function buildBackup(): BackupFile {
   const { manual, markups } = getFxSnapshot();
   return {
     app: 'tally',
-    schemaVersion: 3,
+    schemaVersion: 4,
     exportedAt: new Date().toISOString(),
     accounts: useAccountsStore.getState().accounts,
     transactions: useTransactionsStore.getState().transactions,
     categories: useCategoriesStore.getState().categories,
     subscriptions: useSubscriptionsStore.getState().subscriptions,
+    loans: useLoansStore.getState().loans,
     settings: getSettingsSnapshot(),
     fx: { manual, markups },
   };
 }
 
 export function prepareBackupReplacement(
-  contents: Pick<BackupFile, 'accounts' | 'transactions' | 'categories' | 'subscriptions' | 'settings' | 'fx'>,
+  contents: Pick<BackupFile, 'accounts' | 'transactions' | 'categories' | 'subscriptions' | 'loans' | 'settings' | 'fx'>,
   { replaceFx = true, clearMarketCache = false, resetBackupMeta = false } = {},
 ) {
   const accounts = { accounts: contents.accounts };
@@ -40,6 +42,7 @@ export function prepareBackupReplacement(
         : subscription,
     ),
   };
+  const loans = { loans: contents.loans };
   const settings = contents.settings;
   const fx = replaceFx ? {
     ...(clearMarketCache ? { base: null, market: {}, fetchedAt: null } : getFxSnapshot()),
@@ -53,6 +56,7 @@ export function prepareBackupReplacement(
     [STORAGE_KEYS.categories, { state: categories, version: useCategoriesStore.persist.getOptions().version }],
     [STORAGE_KEYS.settings, { state: settings, version: useSettingsStore.persist.getOptions().version }],
     [STORAGE_KEYS.subscriptions, { state: subscriptions, version: useSubscriptionsStore.persist.getOptions().version }],
+    [STORAGE_KEYS.loans, { state: loans, version: useLoansStore.persist.getOptions().version }],
   ];
   if (fx) values.push([STORAGE_KEYS.fx, { state: fx, version: useFxStore.persist.getOptions().version }]);
   if (backupMeta) values.push([STORAGE_KEYS.backup, { state: backupMeta, version: useBackupStore.persist.getOptions().version }]);
@@ -62,6 +66,7 @@ export function prepareBackupReplacement(
     useCategoriesStore.setState(categories);
     // FX subscribers need the restored subscriptions before they see the new currency.
     useSubscriptionsStore.setState(subscriptions);
+    useLoansStore.setState(loans);
     if (fx) {
       const changingCurrency = useSettingsStore.getState().currency !== settings.currency;
       if (clearMarketCache || changingCurrency) cancelFxMarketRequest();

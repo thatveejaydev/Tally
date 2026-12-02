@@ -8,6 +8,8 @@ import { useDueCount, useRemindedCharges } from '../hooks/useSubscriptions';
 import { useTheme } from '../hooks/useTheme';
 import { BackupReminder, useBackupReminder } from './BackupReminder';
 import { InterestNudge, useInterestNudgeItems } from './cards/InterestNudge';
+import { LoanReminders } from './loans/LoanReminders';
+import { useLoansNeedingAttention } from '../hooks/useLoans';
 import { UpcomingSubscriptions } from './subscriptions/UpcomingSubscriptions';
 import { AppText } from './ui/AppText';
 import { BottomSheet } from './ui/BottomSheet';
@@ -17,7 +19,8 @@ import { IconButton } from './ui/IconButton';
 /**
  * Overview header bell. Lists the same things the phone notifications are about (see
  * reminders.ts): charges to confirm, renewals and trials whose reminder has gone off, interest
- * to update, and a backup. The badge counts what needs action; renewals and trials don't.
+ * to update, loans due today or overdue, and a backup. The badge counts what needs action;
+ * renewals and trials don't.
  */
 export function RemindersButton() {
   const { colors } = useTheme();
@@ -27,8 +30,9 @@ export function RemindersButton() {
   const upcoming = useRemindedCharges();
   const interest = useInterestNudgeItems();
   const backup = useBackupReminder();
+  const loans = useLoansNeedingAttention();
 
-  const count = dueCount + interest.length + (backup.due ? 1 : 0);
+  const count = dueCount + interest.length + loans.length + (backup.due ? 1 : 0);
   const anything = count > 0 || upcoming.length > 0;
 
   // Tapping the backup notification lands here with ?reminders=1, which opens the sheet.
@@ -65,12 +69,13 @@ export function RemindersButton() {
       <BottomSheet visible={visible} title="Reminders" onClose={close}>
         {anything ? (
           <ScrollView style={{ maxHeight: height * 0.65 }} contentContainerStyle={styles.list}>
+            <LoanReminders />
             <UpcomingSubscriptions />
             <InterestNudge />
             <BackupReminder />
           </ScrollView>
         ) : (
-          <EmptyState compact icon="checkmark-circle-outline" title="You're all caught up" message="Charges to confirm, interest updates and backup reminders will show up here." />
+          <EmptyState compact icon="checkmark-circle-outline" title="You're all caught up" message="Charges to confirm, loans that are due, interest updates and backup reminders will show up here." />
         )}
       </BottomSheet>
     </View>

@@ -5,13 +5,14 @@ import { useBackupStore } from '../store/backupStore';
 import { useCategoriesStore } from '../store/categoriesStore';
 import { getSettingsSnapshot, useSettingsStore } from '../store/settingsStore';
 import { useFxStore } from '../store/fxStore';
+import { useLoansStore } from '../store/loansStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { blockStorageWrite, configureStorageVersion, restoreStorage, setStorageHydrated, STORAGE_KEYS } from '../lib/storage';
 import { prepareBackupReplacement } from '../lib/backupSnapshot';
 import { ensureFeeCategory } from '../constants/categories';
 import { useUIStore } from '../store/uiStore';
-import type { Account, BackupFile } from '../types/models';
+import type { Account, BackupFile, Loan } from '../types/models';
 
 const stores = {
   [STORAGE_KEYS.accounts]: useAccountsStore,
@@ -21,6 +22,7 @@ const stores = {
   [STORAGE_KEYS.backup]: useBackupStore,
   [STORAGE_KEYS.subscriptions]: useSubscriptionsStore,
   [STORAGE_KEYS.fx]: useFxStore,
+  [STORAGE_KEYS.loans]: useLoansStore,
 };
 type StoreKey = keyof typeof stores;
 const keys = Object.keys(stores) as StoreKey[];
@@ -96,7 +98,7 @@ export async function restoreDuringHydration(backup: BackupFile): Promise<void> 
 }
 
 export function recoveryResetKind(): 'preferences' | 'ledger' {
-  const ledgerKeys: StoreKey[] = [STORAGE_KEYS.accounts, STORAGE_KEYS.transactions, STORAGE_KEYS.categories, STORAGE_KEYS.subscriptions];
+  const ledgerKeys: StoreKey[] = [STORAGE_KEYS.accounts, STORAGE_KEYS.transactions, STORAGE_KEYS.categories, STORAGE_KEYS.subscriptions, STORAGE_KEYS.loans];
   return failedKeys.some((key) => ledgerKeys.includes(key)) ? 'ledger' : 'preferences';
 }
 
@@ -140,6 +142,16 @@ function recoveryDefault(key: StoreKey): unknown {
     case STORAGE_KEYS.transactions: return { transactions: [] };
     case STORAGE_KEYS.categories: return { categories: useCategoriesStore.getInitialState().categories };
     case STORAGE_KEYS.subscriptions: return { subscriptions: [] };
+    case STORAGE_KEYS.loans: {
+      // Keep every loan the readable history points to, so what's owed can still be worked out.
+      const ids = new Set<string>();
+      if (!failedKeys.includes(STORAGE_KEYS.transactions)) {
+        for (const tx of useTransactionsStore.getState().transactions) if (tx.loanId) ids.add(tx.loanId);
+      }
+      const createdAt = new Date().toISOString();
+      const loans: Loan[] = [...ids].map((id, i) => ({ id, person: `Recovered loan ${i + 1}`, createdAt, updatedAt: createdAt }));
+      return { loans };
+    }
     case STORAGE_KEYS.settings: {
       const store = useSettingsStore;
       return store.persist.getOptions().partialize!(store.getInitialState());

@@ -20,7 +20,7 @@ import { IconButton } from '../ui/IconButton';
 import { ModalHeader } from '../ui/ModalHeader';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { TextField } from '../ui/TextField';
-import { FEE_CATEGORY_ID } from '../../constants/categories';
+import { FEE_CATEGORY_ID, isSystemCategory } from '../../constants/categories';
 import { radius, spacing } from '../../constants/theme';
 import { useAccountLabeler, useBalances, useSortedAccounts } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
@@ -29,12 +29,13 @@ import { transactionEffectOnAccount } from '../../lib/balance';
 import { format, isFutureDay, isSameDay, parseBillingDay, withTimeOf, yesterdayAtNow } from '../../lib/dates';
 import { flushStorage } from '../../lib/storage';
 import { haptic } from '../../lib/haptics';
-import { isAdjustmentCategory } from '../../lib/interest';
+import { isLoanPrincipal } from '../../lib/loans';
 import { centavosToInput, currencySymbol, parseToCentavos } from '../../lib/money';
 import { isSpendable } from '../../lib/pockets';
 import { reopenPaymentWithUndo } from '../../lib/subscriptionActions';
 import { deleteTransactionWithUndo } from '../../lib/transactionActions';
 import { useCategoriesStore } from '../../store/categoriesStore';
+import { useLoansStore } from '../../store/loansStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
 import { useTransactionsStore } from '../../store/transactionsStore';
@@ -103,6 +104,9 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   const subscription = useSubscriptionsStore((s) => subscriptionId ? s.subscriptions.find((sub) => sub.id === subscriptionId) : undefined);
   const weekStartsOn = useSettingsStore((s) => s.weekStartsOn);
   const isEdit = existing !== undefined;
+  // Lending or a repayment of a loan: its type and category are what make it part of the loan.
+  const loanEntry = existing !== undefined && isLoanPrincipal(existing);
+  const loanPerson = useLoansStore((s) => (loanEntry ? s.loans.find((l) => l.id === existing?.loanId)?.person : undefined));
 
   // Edit loads `existing`; Duplicate seeds the same fields from `template` (except the date).
   const seed = existing ?? template;
@@ -130,8 +134,8 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   const currency = useSettingsStore((s) => s.currency);
   const [categoryId, setCategoryId] = useState<string | undefined>(() => {
     if (!seed || seed.type === 'transfer') return undefined;
-    // A duplicate never copies a balance adjustment's category (it isn't offered for new entries).
-    if (!existing && isAdjustmentCategory(seed.categoryId)) return undefined;
+    // A duplicate never copies a system category (adjustments and loans aren't offered for new entries).
+    if (!existing && isSystemCategory(seed.categoryId)) return undefined;
     return seed.categoryId;
   });
   const [date, setDate] = useState<Date>(() => (existing ? parseISO(existing.date) : new Date()));
@@ -207,10 +211,12 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   const toOptions = useMemo(() => selectable.filter((a) => a.id !== accountId), [selectable, accountId]);
   const typeCategories = useMemo(
     () =>
-      categories.filter(
-        (c) => c.type === (type === 'income' ? 'income' : 'expense') && (!isAdjustmentCategory(c.id) || c.id === existing?.categoryId),
-      ),
-    [categories, type, existing?.categoryId],
+      loanEntry
+        ? categories.filter((c) => c.id === existing?.categoryId)
+        : categories.filter(
+            (c) => c.type === (type === 'income' ? 'income' : 'expense') && (!isSystemCategory(c.id) || c.id === existing?.categoryId),
+          ),
+    [categories, type, existing?.categoryId, loanEntry],
   );
 
   // The first categories in the user's own order (Manage categories). The picked one always stays visible.
@@ -236,6 +242,14 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
           { text: 'Cancel', style: 'cancel' },
           { text: 'Reopen charge…', onPress: remove },
         ],
+      );
+      return;
+    }
+    if (loanEntry) {
+      const lending = existing?.type === 'expense';
+      Alert.alert(
+        lending ? `This is money lent to ${loanPerson ?? 'someone'}` : `This is a repayment from ${loanPerson ?? 'someone'}`,
+        `It stays ${lending ? 'an expense' : 'income'} so the loan adds up. To record it differently, delete it and add it again from the loan.`,
       );
       return;
     }

@@ -27,6 +27,8 @@ export interface TransactionInput {
   subscriptionPrice?: number;
   /** Income only: interest month ('yyyy-MM'). */
   interestMonth?: string;
+  /** Expense/income only: the loan this lends, repays or (extra income) came with. */
+  loanId?: string;
 }
 
 interface TransactionsState {
@@ -73,6 +75,7 @@ export function normalizeTransactionInput(input: TransactionInput): TransactionI
       ? { subscriptionPrice: Math.abs(Math.round(input.subscriptionPrice)) }
       : null),
     ...(input.type === 'income' && input.interestMonth ? { interestMonth: input.interestMonth } : null),
+    ...(input.loanId ? { loanId: input.loanId } : null),
   };
 }
 
@@ -98,13 +101,14 @@ export const useTransactionsStore = create<TransactionsState>()(
           transactions: s.transactions.map((t) =>
             t.id === id
               ? {
-                  // The edit form doesn't know about subscriptions or interest; keep those links while the
-                  // type still fits. Editing an interest estimate by hand makes it an actual amount.
+                  // The edit form doesn't know about subscriptions, interest or loans; keep those links
+                  // while the type still fits. Editing an interest estimate by hand makes it an actual amount.
                   ...normalizeTransactionInput({
                     subscriptionId: t.subscriptionId,
                     subscriptionChargeDate: t.subscriptionChargeDate,
                     subscriptionPrice: t.subscriptionPrice,
                     interestMonth: t.interestMonth,
+                    loanId: t.loanId,
                     ...input,
                   }),
                   id,

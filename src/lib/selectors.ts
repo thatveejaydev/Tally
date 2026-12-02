@@ -6,6 +6,7 @@ import type { Category, Transaction } from '../types/models';
 import { FEE_CATEGORY_ID } from '../constants/categories.ts';
 import { dayKey } from './dates.ts';
 import { isAdjustmentCategory } from './interest.ts';
+import { isLoanCategory } from './loans.ts';
 
 export interface DateRange {
   start: Date;
@@ -49,8 +50,15 @@ export interface PeriodSummary {
 /** Fee paid on an expense or transfer (centavos, 0 if none). */
 export const feeOf = (tx: Transaction): number => (tx.type === 'income' ? 0 : tx.transferFee ?? 0);
 
-/** Spending a transaction adds to the period's expenses: amount + fee for expenses, the fee for transfers. */
-const spentBy = (tx: Transaction): number => (tx.type === 'expense' ? tx.amount + feeOf(tx) : feeOf(tx));
+/**
+ * Spending a transaction adds to the period's expenses: amount + fee for expenses, the fee for
+ * transfers. Money lent is still yours (it's owed back), so lending only counts its fee.
+ */
+const spentBy = (tx: Transaction): number =>
+  tx.type === 'expense' && !isLoanCategory(tx.categoryId) ? tx.amount + feeOf(tx) : feeOf(tx);
+
+/** Income a transaction adds: loan repayments are your own money coming back, so they don't count. */
+const earnedBy = (tx: Transaction): number => (tx.type === 'income' && !isLoanCategory(tx.categoryId) ? tx.amount : 0);
 
 /**
  * How much of `tx` counts toward `categoryId` in category totals. An expense's amount counts under
@@ -58,13 +66,14 @@ const spentBy = (tx: Transaction): number => (tx.type === 'expense' ? tx.amount 
  */
 export function categoryShare(tx: Transaction, categoryId: string): number {
   if (isAdjustmentCategory(tx.categoryId)) return 0;
-  let share = tx.type !== 'transfer' && tx.categoryId === categoryId ? tx.amount : 0;
+  let share = tx.type !== 'transfer' && tx.categoryId === categoryId && !isLoanCategory(tx.categoryId) ? tx.amount : 0;
   if (categoryId === FEE_CATEGORY_ID) share += feeOf(tx);
   return share;
 }
 
 /**
- * Totals for a date range. Transfers are neutral except for their fees (counted as expenses).
+ * Totals for a date range. Transfers are neutral except for their fees (counted as expenses), and
+ * so are loans: lending and repayments move your own money (a lending fee still counts).
  * Balance adjustments are corrections, not real income or spending, so they're left out.
  */
 export function summarize(transactions: readonly Transaction[], range: DateRange): PeriodSummary {
@@ -75,8 +84,8 @@ export function summarize(transactions: readonly Transaction[], range: DateRange
   for (const tx of transactions) {
     const t = txTime(tx);
     if (t < start || t >= end || isAdjustmentCategory(tx.categoryId)) continue;
-    if (tx.type === 'income') income += tx.amount;
-    else expenses += spentBy(tx);
+    income += earnedBy(tx);
+    expenses += spentBy(tx);
   }
   return { income, expenses, net: income - expenses };
 }
@@ -119,7 +128,8 @@ export function totalsByCategory(
     if (isAdjustmentCategory(tx.categoryId)) continue;
     if (range && !inRange(tx, range)) continue;
     const fee = type === 'expense' ? feeOf(tx) : 0;
-    const ownCategory = tx.type === type ? tx.categoryId : undefined;
+    // Loan principal isn't income or spending; a lending fee still goes to Fees below.
+    const ownCategory = tx.type === type && !isLoanCategory(tx.categoryId) ? tx.categoryId : undefined;
     // An expense already in Fees counts there once, with its fee included.
     if (ownCategory !== undefined && ownCategory === FEE_CATEGORY_ID) add(ownCategory, tx.amount + fee);
     else {
@@ -183,8 +193,8 @@ export function totalsByMonth(
     if (isAdjustmentCategory(tx.categoryId)) continue;
     const i = bucketOf(bounds, txTime(tx));
     if (i < 0) continue;
-    if (tx.type === 'income') income[i]! += tx.amount;
-    else expenses[i]! += spentBy(tx);
+    income[i]! += earnedBy(tx);
+    expenses[i]! += spentBy(tx);
   }
   return starts.slice(0, count).map((start, i) => ({
     income: income[i]!,

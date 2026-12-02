@@ -73,7 +73,7 @@ export default function DataSettingsScreen() {
   const confirmOverwrite = ({ backup, counts }: BackupSummary) => {
     Alert.alert(
       'Replace all data?',
-      `This backup from ${new Date(backup.exportedAt).toLocaleString()} has ${counts.accounts} cards, ${counts.transactions} transactions, ${counts.subscriptions} subscriptions and ${counts.categories} categories.\n\nRestoring will OVERWRITE everything currently on this device.`,
+      `This backup from ${new Date(backup.exportedAt).toLocaleString()} has ${counts.accounts} cards, ${counts.transactions} transactions, ${counts.subscriptions} subscriptions, ${counts.loans} loans and ${counts.categories} categories.\n\nRestoring will OVERWRITE everything currently on this device.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -117,7 +117,7 @@ export default function DataSettingsScreen() {
 
   const confirmReset = () => {
     haptic.warning();
-    Alert.alert('Reset all data?', 'This deletes all cards, transactions, subscriptions, custom categories and settings on this device.', [
+    Alert.alert('Reset all data?', 'This deletes all cards, transactions, subscriptions, loans, custom categories and settings on this device.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Continue',

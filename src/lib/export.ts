@@ -11,6 +11,7 @@ import { useBackupStore } from '../store/backupStore';
 import { DEFAULT_SETTINGS, getSettingsSnapshot, useSettingsStore } from '../store/settingsStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
+import { useLoansStore } from '../store/loansStore';
 import { useUIStore } from '../store/uiStore';
 import type { BackupFile } from '../types/models';
 import { buildTransactionsCSV } from './transactionsCSV';
@@ -134,6 +135,7 @@ export async function exportTransactionsCSV(destination: ExportDestination): Pro
       categories: useCategoriesStore.getState().categories,
       subscriptions: useSubscriptionsStore.getState().subscriptions,
       transactions: useTransactionsStore.getState().transactions,
+      loans: useLoansStore.getState().loans,
       currency: useSettingsStore.getState().currency,
     }),
     mimeType: 'text/csv',
@@ -200,6 +202,7 @@ export async function resetAllData(): Promise<void> {
     transactions: [],
     categories: DEFAULT_CATEGORIES,
     subscriptions: [],
+    loans: [],
     settings: DEFAULT_SETTINGS,
   }, { clearMarketCache: true, resetBackupMeta: true });
   await restoreStorage(values, [], publish);

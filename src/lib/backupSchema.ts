@@ -1,8 +1,9 @@
 import { parseISO } from 'date-fns';
-import { DEFAULT_CATEGORIES, ensureFeeCategory, TRANSFER_CATEGORY_ID, withSystemCategories } from '../constants/categories.ts';
+import { DEFAULT_CATEGORIES, ensureFeeCategory, isSystemCategory, TRANSFER_CATEGORY_ID, withSystemCategories } from '../constants/categories.ts';
 import { DEFAULT_SETTINGS } from '../constants/settings.ts';
-import type { Account, AccountKind, BackupFile, BackupFx, BillingCycle, Category, CategoryType, Settings, Subscription, Transaction } from '../types/models.ts';
-import { confirmEstimate, isAdjustmentCategory, migrateLegacyAdjustment, INTEREST_CATEGORY_ID } from './interest.ts';
+import type { Account, AccountKind, BackupFile, BackupFx, BillingCycle, Category, CategoryType, Loan, Settings, Subscription, Transaction } from '../types/models.ts';
+import { confirmEstimate, migrateLegacyAdjustment, INTEREST_CATEGORY_ID } from './interest.ts';
+import { isLoanCategory } from './loans.ts';
 import { CURRENCIES } from './money.ts';
 import { sanitizePocketLinks } from './pockets.ts';
 import { chargeDate, migrateBillingDates, migrateSubscription } from './subscriptions.ts';
@@ -72,10 +73,28 @@ function validTransaction(v: unknown): v is Transaction {
       (v.type === 'expense' && isStr(v.subscriptionId) && isDateString(v.subscriptionChargeDate))) &&
     (v.subscriptionPrice === undefined || (isInt(v.subscriptionPrice) && v.subscriptionPrice >= 0)) &&
     optStr(v.interestMonth) &&
+    (v.loanId === undefined || (isId(v.loanId) && v.type !== 'transfer')) &&
     (v.estimated === undefined || typeof v.estimated === 'boolean') && // older versions; cleared on import
     isDateString(v.createdAt) &&
     isDateString(v.updatedAt) &&
     (v.type !== 'transfer' || (isStr(v.toAccountId) && v.toAccountId !== v.accountId))
+  );
+}
+
+const optAmount = (v: unknown) => v === undefined || (isInt(v) && v >= 0);
+
+function validLoan(v: unknown): v is Loan {
+  return (
+    isObj(v) &&
+    isId(v.id) &&
+    isStr(v.person) &&
+    optDate(v.dueDate) &&
+    optStr(v.note) &&
+    optAmount(v.openingAmount) &&
+    optAmount(v.openingRepaid) &&
+    optDate(v.writtenOffAt) &&
+    isDateString(v.createdAt) &&
+    isDateString(v.updatedAt)
   );
 }
 
@@ -166,7 +185,7 @@ function readSettings(value: unknown, accounts: readonly Account[]): Settings | 
 
 function fallbackCategory(categories: Category[], type: CategoryType): Category {
   const template = DEFAULT_CATEGORIES.find((category) => category.id === (type === 'income' ? 'inc-others' : 'exp-others'))!;
-  const available = categories.filter((category) => category.type === type && !isAdjustmentCategory(category.id));
+  const available = categories.filter((category) => category.type === type && !isSystemCategory(category.id));
   const existing = available.find((category) => category.id === template.id) ?? available[0];
   if (existing) return existing;
   const usedIds = new Set(categories.map((category) => category.id));
@@ -179,7 +198,7 @@ function fallbackCategory(categories: Category[], type: CategoryType): Category 
 
 export interface BackupSummary {
   backup: BackupFile;
-  counts: { accounts: number; transactions: number; categories: number; subscriptions: number };
+  counts: { accounts: number; transactions: number; categories: number; subscriptions: number; loans: number };
 }
 
 function validFx(value: unknown): value is BackupFx {
@@ -204,15 +223,17 @@ function validFx(value: unknown): value is BackupFx {
 export function validateBackup(data: unknown): BackupSummary | { error: string } {
   if (!isObj(data)) return { error: 'This file is not a Tally backup.' };
   if (data.app !== 'tally') return { error: 'This file is not a Tally backup.' };
-  if (data.schemaVersion !== 1 && data.schemaVersion !== 2 && data.schemaVersion !== 3) {
+  if (data.schemaVersion !== 1 && data.schemaVersion !== 2 && data.schemaVersion !== 3 && data.schemaVersion !== 4) {
     return { error: `Unsupported backup version (${String(data.schemaVersion)}). Update Tally and try again.` };
   }
   const { accounts, transactions, categories, settings } = data;
-  const fx = data.schemaVersion === 3 ? data.fx : undefined;
+  const fx = data.schemaVersion === 3 || data.schemaVersion === 4 ? data.fx : undefined;
+  // Loans arrived in version 4.
+  const loans = data.schemaVersion === 4 ? data.loans : [];
   if (fx !== undefined && !validFx(fx)) return { error: 'The backup has invalid exchange rates.' };
   // Version 1 backups predate subscriptions.
   const subscriptions = data.schemaVersion === 1 ? [] : data.subscriptions;
-  if (!Array.isArray(accounts) || !Array.isArray(transactions) || !Array.isArray(categories) || !Array.isArray(subscriptions)) {
+  if (!Array.isArray(accounts) || !Array.isArray(transactions) || !Array.isArray(categories) || !Array.isArray(subscriptions) || !Array.isArray(loans)) {
     return { error: 'The backup is missing data.' };
   }
   const badAccount = accounts.findIndex((a) => !validAccount(a));
@@ -223,8 +244,10 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
   if (badCat !== -1) return { error: `Category #${badCat + 1} in the backup is invalid.` };
   const badSub = subscriptions.findIndex((s) => !validSubscription(s));
   if (badSub !== -1) return { error: `Subscription #${badSub + 1} in the backup is invalid.` };
+  const badLoan = loans.findIndex((l) => !validLoan(l));
+  if (badLoan !== -1) return { error: `Loan #${badLoan + 1} in the backup is invalid.` };
 
-  for (const [label, items] of Object.entries({ card: accounts, transaction: transactions, category: categories, subscription: subscriptions })) {
+  for (const [label, items] of Object.entries({ card: accounts, transaction: transactions, category: categories, subscription: subscriptions, loan: loans })) {
     if (new Set(items.map((item) => item.id)).size !== items.length) return { error: `The backup has duplicate ${label} IDs.` };
   }
 
@@ -234,6 +257,10 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
     (t) => !accountIds.has(t.accountId) || (t.toAccountId !== undefined && !accountIds.has(t.toAccountId)),
   );
   if (orphan) return { error: 'The backup has transactions that point to missing cards.' };
+  const loanIds = new Set((loans as Loan[]).map((l) => l.id));
+  if ((transactions as Transaction[]).some((t) => t.loanId !== undefined && !loanIds.has(t.loanId))) {
+    return { error: 'The backup has transactions that point to missing loans.' };
+  }
 
   const mergedSettings = readSettings(settings, accountList);
   if (!mergedSettings) return { error: 'The backup has invalid settings.' };
@@ -248,13 +275,15 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
     if (tx.type === 'transfer') return tx;
     // Interest entries keep their ledger meaning even if the user deleted the visible category.
     if (tx.type === 'income' && tx.categoryId === INTEREST_CATEGORY_ID && tx.interestMonth) return tx;
+    // A loan category only means something on an entry linked to a loan.
+    if (isLoanCategory(tx.categoryId) && !tx.loanId) return { ...tx, categoryId: fallback[tx.type].id };
     const category = tx.categoryId ? categoryById.get(tx.categoryId) : undefined;
     return category?.type === tx.type ? tx : { ...tx, categoryId: fallback[tx.type].id };
   });
   const subscriptionList = (subscriptions as Subscription[]).map((raw) => {
     const sub = migrateBillingDates(migrateSubscription(raw));
     const category = categoryById.get(sub.categoryId);
-    const categoryId = category?.type === 'expense' && !isAdjustmentCategory(category.id) ? category.id : fallback.expense.id;
+    const categoryId = category?.type === 'expense' && !isSystemCategory(category.id) ? category.id : fallback.expense.id;
     return {
       ...sub,
       categoryId,
@@ -267,12 +296,13 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
   return {
     backup: {
       app: 'tally',
-      schemaVersion: 3,
+      schemaVersion: 4,
       exportedAt: isDateString(data.exportedAt) ? data.exportedAt : new Date().toISOString(),
       accounts: accountList,
       transactions: withFees.transactions,
       categories: withFees.categories,
       subscriptions: withFees.subscriptions,
+      loans: loans as Loan[],
       settings: mergedSettings,
       ...(fx === undefined ? null : { fx: { manual: fx.manual, markups: fx.markups } }),
     },
@@ -281,6 +311,7 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
       transactions: transactions.length,
       categories: categories.length,
       subscriptions: subscriptions.length,
+      loans: loans.length,
     },
   };
 }

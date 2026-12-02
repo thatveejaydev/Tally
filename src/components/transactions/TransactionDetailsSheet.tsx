@@ -10,6 +10,8 @@ import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
 import { formatLongDate, formatTime, parseBillingDay } from '../../lib/dates';
 import { isAdjustmentCategory, monthLabel } from '../../lib/interest';
+import { isLoanPrincipal } from '../../lib/loans';
+import { useLoansStore } from '../../store/loansStore';
 import { useCategoriesStore } from '../../store/categoriesStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
@@ -73,6 +75,8 @@ function TransactionDetailsSheet({
   const subscription = useSubscriptionsStore((s) =>
     tx.subscriptionId ? s.subscriptions.find((sub) => sub.id === tx.subscriptionId) : undefined,
   );
+  const loan = useLoansStore((s) => (tx.loanId ? s.loans.find((l) => l.id === tx.loanId) : undefined));
+  const loanEntry = isLoanPrincipal(tx);
   const isTransfer = tx.type === 'transfer';
   const fromLabel = useAccountLabel(tx.accountId, 'Deleted account');
   const toLabel = useAccountLabel(tx.toAccountId, 'Deleted account');
@@ -143,6 +147,14 @@ function TransactionDetailsSheet({
           </>
         )}
         {tx.interestMonth ? <Row label="Interest for" value={monthLabel(tx.interestMonth)} /> : null}
+        {tx.loanId ? (
+          <Row
+            label="Loan"
+            value={loan ? `${tx.type === 'expense' ? 'To' : 'From'} ${loan.person}` : 'Deleted loan'}
+            hint="Opens the loan"
+            onPress={loan ? then(() => router.navigate({ pathname: '/loan/[id]', params: { id: loan.id } })) : undefined}
+          />
+        ) : null}
         {tx.subscriptionId ? (
           <Row
             label="Subscription"
@@ -174,6 +186,13 @@ function TransactionDetailsSheet({
         {tx.updatedAt !== tx.createdAt ? <Row label="Last edited" value={stamp(tx.updatedAt)} subtle /> : null}
       </View>
 
+      {loanEntry ? (
+        <AppText variant="caption" tone="muted">
+          {tx.type === 'expense'
+            ? 'Money lent: it left this card but is still yours, so it isn’t counted as spending.'
+            : 'A loan repayment: your own money coming back, so it isn’t counted as income.'}
+        </AppText>
+      ) : null}
       {isAdjustmentCategory(tx.categoryId) ? (
         <AppText variant="caption" tone="muted">
           A balance adjustment: recorded to bring this card in line with your actual balance.
@@ -182,14 +201,14 @@ function TransactionDetailsSheet({
 
       <View style={styles.actions}>
         <Button label="Edit" icon="material:edit" onPress={then(() => editTransaction(tx))} style={styles.action} smallLabel />
-        <Button
+        {loanEntry ? null : <Button
           label="Duplicate"
           icon="copy-outline"
           variant="secondary"
           onPress={then(() => duplicateTransaction(tx))}
           style={styles.action}
           smallLabel
-        />
+        />}
         <Button
           label="Delete"
           icon="trash-outline"
@@ -209,12 +228,14 @@ function Row({
   multiline,
   subtle,
   onPress,
+  hint = 'Opens the subscription',
 }: {
   label: string;
   value: string;
   multiline?: boolean;
   subtle?: boolean;
   onPress?: () => void;
+  hint?: string;
 }) {
   const { colors } = useTheme();
   const content: ReactNode = (
@@ -245,7 +266,7 @@ function Row({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${label}: ${value}`}
-      accessibilityHint="Opens the subscription"
+      accessibilityHint={hint}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
     >
       {content}

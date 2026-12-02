@@ -11,6 +11,7 @@ import { format, parse } from 'date-fns';
 import { useAccountsStore } from '../store/accountsStore';
 import { useCategoriesStore } from '../store/categoriesStore';
 import { useFxStore } from '../store/fxStore';
+import { useLoansStore } from '../store/loansStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
@@ -165,7 +166,7 @@ export async function writeAutoBackup(): Promise<void> {
   if (!isStorageHydrated()) return;
   const backup = buildBackup();
   // Never replace a good snapshot with an empty store (after a reset or a failed load).
-  if (backup.accounts.length === 0 && backup.transactions.length === 0 && backup.subscriptions.length === 0) return;
+  if (backup.accounts.length === 0 && backup.transactions.length === 0 && backup.subscriptions.length === 0 && backup.loans.length === 0) return;
   try {
     const now = new Date();
     const name = `auto-${format(now, DATE_FMT)}-${snapshotStamp(now.getTime())}-${newId()}.json`;
@@ -207,6 +208,7 @@ export function startAutoBackup(): () => void {
     useCategoriesStore.subscribe(schedule),
     useSettingsStore.subscribe(schedule),
     useSubscriptionsStore.subscribe(schedule),
+    useLoansStore.subscribe(schedule),
     useFxStore.subscribe((state, previous) => {
       if (state.manual !== previous.manual || state.markups !== previous.markups) schedule();
     }),

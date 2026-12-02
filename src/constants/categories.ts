@@ -1,4 +1,5 @@
-import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID } from '../lib/interest.ts';
+import { ADJUST_IN_CATEGORY_ID, ADJUST_OUT_CATEGORY_ID, isAdjustmentCategory } from '../lib/interest.ts';
+import { isLoanCategory, LENT_CATEGORY_ID, LOAN_REPAID_CATEGORY_ID } from '../lib/loans.ts';
 import type { Category } from '../types/models';
 
 /** Fixed ID used for the implicit "Transfer" pseudo-category. Not stored. */
@@ -45,13 +46,20 @@ const income = (id: string, name: string, icon: string, color: string): Category
 });
 
 /**
- * Created only by "Match bank balance". Hidden from pickers and the category manager,
- * and left out of analytics totals.
+ * Created only by Tally itself ("Match bank balance", loans). Hidden from pickers and the
+ * category manager, and left out of income and spending totals.
  */
 export const SYSTEM_CATEGORIES: Category[] = [
   { id: ADJUST_IN_CATEGORY_ID, name: 'Balance adjustment', type: 'income', icon: 'sync', color: '#94A3B8' },
   { id: ADJUST_OUT_CATEGORY_ID, name: 'Balance adjustment', type: 'expense', icon: 'sync', color: '#94A3B8' },
+  { id: LENT_CATEGORY_ID, name: 'Lent out', type: 'expense', icon: 'people', color: '#0EA5E9' },
+  { id: LOAN_REPAID_CATEGORY_ID, name: 'Loan repayment', type: 'income', icon: 'people', color: '#0EA5E9' },
 ];
+
+/** Balance adjustments and loan categories: never offered in pickers or the category manager. */
+export function isSystemCategory(id: string | undefined): boolean {
+  return isAdjustmentCategory(id) || isLoanCategory(id);
+}
 
 /** Seeded on first launch and after a reset. All can be edited; all but Fees can be deleted. */
 export const DEFAULT_CATEGORIES: Category[] = [

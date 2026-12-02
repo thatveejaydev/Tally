@@ -26,6 +26,7 @@ import { useUIStore } from '../../store/uiStore';
 import { FADE_IN, enterUp } from '../../constants/motion';
 import { RemindersButton } from '../../components/RemindersButton';
 import { BalanceBreakdownSheet } from '../../components/BalanceBreakdownSheet';
+import { OwedToYouCard } from '../../components/loans/OwedToYouCard';
 import { useToday } from '../../hooks/useSubscriptions';
 
 const RECENT_LIMIT = 20;
@@ -121,6 +122,11 @@ export default function OverviewScreen() {
             color={month.net < 0 ? colors.expense : colors.accent}
             soft={month.net < 0 ? colors.expenseSoft : colors.accentSoft}
           />
+        </Animated.View>
+
+        {/* Money lent out: kept apart from the total balance */}
+        <Animated.View entering={enterUp(60)} style={styles.owed}>
+          <OwedToYouCard />
         </Animated.View>
 
         {/* Cards */}
@@ -250,6 +256,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
   },
   summaryRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.xl, marginTop: spacing.lg },
+  owed: { paddingHorizontal: spacing.xl, marginTop: spacing.sm },
   pill: { flex: 1, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: spacing.md, gap: spacing.xs },
   pillTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   pillIcon: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

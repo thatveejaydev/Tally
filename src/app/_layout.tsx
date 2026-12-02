@@ -41,7 +41,7 @@ export default function RootLayout() {
     return startAutoBackup();
   }, [hydrated]);
 
-  // Subscription reminders (local notifications) + routing notification taps.
+  // Subscription and loan reminders (local notifications) + routing notification taps.
   useEffect(() => {
     if (!hydrated) return;
     return startReminders();
@@ -122,6 +122,11 @@ export default function RootLayout() {
               <Stack.Screen name="subscription/edit" options={modal} />
               <Stack.Screen name="subscription/pay" options={modal} />
               <Stack.Screen name="subscription/[id]" />
+              <Stack.Screen name="loans" />
+              <Stack.Screen name="loan/new" options={modal} />
+              <Stack.Screen name="loan/edit" options={modal} />
+              <Stack.Screen name="loan/repay" options={modal} />
+              <Stack.Screen name="loan/[id]" />
             </Stack>
           )}
           {hydration === 'failed' ? null : <TransactionDetailsHost />}

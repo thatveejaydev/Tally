@@ -13,12 +13,11 @@ import { PressableScale } from '../components/ui/PressableScale';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SortableList } from '../components/ui/SortableList';
 import { TextField } from '../components/ui/TextField';
-import { CATEGORY_COLORS, CATEGORY_ICONS, FEE_CATEGORY_ID } from '../constants/categories';
+import { CATEGORY_COLORS, CATEGORY_ICONS, FEE_CATEGORY_ID, isSystemCategory } from '../constants/categories';
 import { HIT_TARGET, radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
 import { categoryColorName } from '../lib/colorNames';
 import { haptic } from '../lib/haptics';
-import { isAdjustmentCategory } from '../lib/interest';
 import { canDeleteCategory, useCategoriesStore } from '../store/categoriesStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
@@ -52,7 +51,7 @@ export default function CategoriesScreen() {
     return m;
   }, [subscriptions]);
 
-  const list = categories.filter((c) => c.type === type && !isAdjustmentCategory(c.id));
+  const list = categories.filter((c) => c.type === type && !isSystemCategory(c.id));
 
   const requestDelete = (c: Category) => {
     const count = (usage.get(c.id) ?? 0) + (subUsage.get(c.id) ?? 0);
@@ -81,7 +80,7 @@ export default function CategoriesScreen() {
     }
   };
 
-  const moveTargets = moving ? categories.filter((c) => c.type === moving.type && c.id !== moving.id && !isAdjustmentCategory(c.id)) : [];
+  const moveTargets = moving ? categories.filter((c) => c.type === moving.type && c.id !== moving.id && !isSystemCategory(c.id)) : [];
 
   return (
     <View style={styles.flex}>
