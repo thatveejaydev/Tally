@@ -178,6 +178,8 @@ export interface Category {
   /** Ionicons glyph name. */
   icon: string;
   color: string;
+  /** Parent category (one level of nesting). Same type; never a built-in category. */
+  parentId?: string;
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';

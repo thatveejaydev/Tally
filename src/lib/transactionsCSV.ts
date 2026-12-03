@@ -18,10 +18,14 @@ export function buildTransactionsCSV({
   currency: string;
 }): string {
   const accounts = new Map(allAccounts.map((a) => [a.id, accountLabel(a, allAccounts)]));
-  const categories = new Map(allCategories.map((c) => [c.id, c.name]));
+  const categories = new Map(allCategories.map((c) => [c.id, c]));
+  const parentName = (id: string | undefined): string => {
+    const parentId = id ? categories.get(id)?.parentId : undefined;
+    return parentId ? (categories.get(parentId)?.name ?? '') : '';
+  };
   const subscriptions = new Map(allSubscriptions.map((s) => [s.id, s.name]));
   const loans = new Map(allLoans.map((l) => [l.id, l.person]));
-  const header = ['Date', 'Time', 'Type', 'Amount', 'Currency', 'Account', 'To Account', 'Fee', 'Category', 'Note', 'Subscription', 'Loan'];
+  const header = ['Date', 'Time', 'Type', 'Amount', 'Currency', 'Account', 'To Account', 'Fee', 'Category', 'Parent Category', 'Note', 'Subscription', 'Loan'];
   const rows = [...transactions]
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
     .map((t) => {
@@ -35,7 +39,8 @@ export function buildTransactionsCSV({
         accounts.get(t.accountId) ?? '',
         t.toAccountId ? (accounts.get(t.toAccountId) ?? '') : '',
         t.type === 'transfer' || (t.type === 'expense' && (t.transferFee ?? 0) > 0) ? centavosToInput(t.transferFee ?? 0) : '',
-        t.categoryId ? (categories.get(t.categoryId) ?? '') : t.type === 'transfer' ? 'Transfer' : '',
+        t.categoryId ? (categories.get(t.categoryId)?.name ?? '') : t.type === 'transfer' ? 'Transfer' : '',
+        parentName(t.categoryId),
         t.note ?? '',
         t.subscriptionId ? (subscriptions.get(t.subscriptionId) ?? '') : '',
         t.loanId ? (loans.get(t.loanId) ?? '') : '',

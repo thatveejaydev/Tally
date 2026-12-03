@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Category, CategoryType } from '../types/models';
 import { DEFAULT_CATEGORIES, FEE_CATEGORY_ID, isSystemCategory, withSystemCategories } from '../constants/categories';
+import { parentError, sanitizeTree } from '../lib/categoryTree';
 import { newId } from '../lib/id';
 import { reorderSubset } from '../lib/reorder';
 import { asyncJSONStorage, STORAGE_KEYS } from '../lib/storage';
@@ -13,15 +14,19 @@ export interface CategoryInput {
   type: CategoryType;
   icon: string;
   color: string;
+  /** Parent for a sub-category; ignored if it breaks the nesting rules (see `parentError`). */
+  parentId?: string;
 }
 
 interface CategoriesState {
   /** Seeded with the default categories on first launch (initial persisted state). */
   categories: Category[];
   addCategory: (input: CategoryInput) => Category;
-  updateCategory: (id: string, patch: Partial<Omit<CategoryInput, 'type'>>) => void;
+  /** `parentId: null` moves a sub-category to the top level. */
+  updateCategory: (id: string, patch: Partial<Omit<CategoryInput, 'type' | 'parentId'>> & { parentId?: string | null }) => void;
   /**
    * Deletes a category. If `reassignTo` is given, transactions and subscriptions using it are moved there first.
+   * Its sub-categories (if any) move to the top level.
    * The hidden "Balance adjustment" categories and the last category of a type can't be deleted.
    */
   deleteCategory: (id: string, reassignTo?: string) => void;
@@ -42,12 +47,14 @@ export const useCategoriesStore = create<CategoriesState>()(
       categories: DEFAULT_CATEGORIES,
 
       addCategory: (input) => {
+        const parentOk = input.parentId && parentError(get().categories, { type: input.type }, input.parentId) === null;
         const category: Category = {
           id: newId(),
           name: input.name.trim() || 'Untitled',
           type: input.type,
           icon: input.icon,
           color: input.color,
+          ...(parentOk ? { parentId: input.parentId } : null),
         };
         set((s) => ({ categories: [...s.categories, category] }));
         return category;
@@ -55,11 +62,14 @@ export const useCategoriesStore = create<CategoriesState>()(
 
       updateCategory: (id, patch) =>
         set((s) => ({
-          categories: s.categories.map((c) =>
-            c.id === id
-              ? { ...c, ...patch, name: patch.name !== undefined ? patch.name.trim() || c.name : c.name }
-              : c,
-          ),
+          categories: s.categories.map((c) => {
+            if (c.id !== id) return c;
+            const { parentId, ...rest } = patch;
+            const next: Category = { ...c, ...rest, name: rest.name !== undefined ? rest.name.trim() || c.name : c.name };
+            if (parentId === null) delete next.parentId;
+            else if (parentId !== undefined && parentError(s.categories, c, parentId) === null) next.parentId = parentId;
+            return next;
+          }),
         })),
 
       deleteCategory: (id, reassignTo) => {
@@ -69,12 +79,20 @@ export const useCategoriesStore = create<CategoriesState>()(
           useTransactionsStore.getState().reassignCategory(id, reassignTo);
           useSubscriptionsStore.getState().reassignCategory(id, reassignTo);
         }
-        set((s) => ({ categories: s.categories.filter((c) => c.id !== id) }));
+        set((s) => ({
+          categories: s.categories
+            .filter((c) => c.id !== id)
+            .map((c) => {
+              if (c.parentId !== id) return c;
+              const { parentId: _promoted, ...rest } = c;
+              return rest;
+            }),
+        }));
       },
 
       reorderCategories: (orderedIds) => set((s) => ({ categories: reorderSubset(s.categories, orderedIds) })),
 
-      replaceAll: (categories) => set({ categories: withSystemCategories(categories) }),
+      replaceAll: (categories) => set({ categories: sanitizeTree(withSystemCategories(categories)) }),
     }),
     {
       name: STORAGE_KEYS.categories,
@@ -85,7 +103,7 @@ export const useCategoriesStore = create<CategoriesState>()(
       // v4: adds the loan system categories.
       migrate: (persisted) => {
         const s = persisted as Partial<Pick<CategoriesState, 'categories'>> | undefined;
-        return { categories: withSystemCategories(s?.categories ?? DEFAULT_CATEGORIES) };
+        return { categories: sanitizeTree(withSystemCategories(s?.categories ?? DEFAULT_CATEGORIES)) };
       },
       partialize: (s) => ({ categories: s.categories }),
     },

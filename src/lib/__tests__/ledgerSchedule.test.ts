@@ -170,7 +170,7 @@ test('CSV keeps the ledger currency, sorts rows, escapes quotes, and exports fee
   });
   const [header, transfer, expense, withFee] = csv.split('\r\n');
   assert.ok(header?.startsWith('\uFEFFDate,Time,Type'));
-  assert.equal(transfer, '2026-01-11,08:00,transfer,15,PHP,main,other,0.25,Transfer,,,');
-  assert.equal(expense, '2026-01-10,10:05,expense,0.95,PHP,main,,,,"Coffee, ""large""",,');
-  assert.equal(withFee, '2026-01-09,09:00,expense,10,PHP,main,,0.15,,,,');
+  assert.equal(transfer, '2026-01-11,08:00,transfer,15,PHP,main,other,0.25,Transfer,,,,');
+  assert.equal(expense, '2026-01-10,10:05,expense,0.95,PHP,main,,,,,"Coffee, ""large""",,');
+  assert.equal(withFee, '2026-01-09,09:00,expense,10,PHP,main,,0.15,,,,,');
 });

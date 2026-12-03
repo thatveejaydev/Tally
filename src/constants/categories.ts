@@ -91,7 +91,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 
 /** Category fields only (drops legacy keys such as the old `isDefault` flag). */
 export function cleanCategory(c: Category): Category {
-  return { id: c.id, name: c.name, type: c.type, icon: c.icon, color: c.color };
+  return { id: c.id, name: c.name, type: c.type, icon: c.icon, color: c.color, ...(c.parentId ? { parentId: c.parentId } : null) };
 }
 
 /** Names treated as the user's own fees category when the built-in one is missing. */

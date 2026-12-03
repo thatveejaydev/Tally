@@ -72,6 +72,7 @@ function TransactionDetailsSheet({
   const money = useMoney();
   const appCurrency = useSettingsStore((s) => s.currency);
   const category = useCategoriesStore((s) => (tx.categoryId ? s.categories.find((c) => c.id === tx.categoryId) : undefined));
+  const parentName = useCategoriesStore((s) => (category?.parentId ? s.categories.find((c) => c.id === category.parentId)?.name : undefined));
   const subscription = useSubscriptionsStore((s) =>
     tx.subscriptionId ? s.subscriptions.find((sub) => sub.id === tx.subscriptionId) : undefined,
   );
@@ -141,7 +142,7 @@ function TransactionDetailsSheet({
         ) : (
           <>
             <Row label="Account" value={fromLabel} />
-            <Row label="Category" value={category?.name ?? 'Uncategorized'} />
+            <Row label="Category" value={category ? (parentName ? `${parentName} › ${category.name}` : category.name) : 'Uncategorized'} />
             {tx.type === 'expense' && fee > 0 ? <Row label="Fee" value={`${money(fee)} · ${feeCategoryName}`} /> : null}
             {tx.type === 'expense' && fee > 0 ? <Row label="Total deducted" value={money(tx.amount + fee)} /> : null}
           </>

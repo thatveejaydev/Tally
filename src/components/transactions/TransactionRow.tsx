@@ -34,6 +34,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
   const isTransfer = tx.type === 'transfer';
   const note = tx.note?.trim();
   const category = useCategoriesStore((s) => (tx.categoryId ? categoryMap(s.categories).get(tx.categoryId) : undefined));
+  const parentName = useCategoriesStore((s) => (category?.parentId ? categoryMap(s.categories).get(category.parentId)?.name : undefined));
   const fromLabel = useAccountLabel(
     isTransfer || (!note && !tx.interestMonth) ? tx.accountId : undefined,
     isTransfer ? 'Deleted' : 'Deleted account',
@@ -74,7 +75,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
   }
 
   const hasFee = tx.type !== 'income' && fee > 0;
-  const a11y = `${title}, ${subtitle}, ${isTransfer ? 'transfer' : tx.type} ${money(tx.amount)}${
+  const a11y = `${parentName && !isTransfer ? `${parentName}, ` : ''}${title}, ${subtitle}, ${isTransfer ? 'transfer' : tx.type} ${money(tx.amount)}${
     hasFee ? `, fee ${money(fee)}` : ''
   }, ${formatTime(tx.date)}`;
 
@@ -95,6 +96,11 @@ export const TransactionRow = memo(function TransactionRow({ tx, onPress, perspe
       )}
       <View style={styles.middle}>
         <AppText variant="bodyStrong" numberOfLines={1}>
+          {parentName && !isTransfer ? (
+            <AppText variant="bodyStrong" tone="muted" weight="500">
+              {parentName} ›{' '}
+            </AppText>
+          ) : null}
           {title}
         </AppText>
         <AppText variant="caption" tone="muted" numberOfLines={1}>

@@ -3,6 +3,7 @@ import { DEFAULT_CATEGORIES, ensureFeeCategory, isSystemCategory, TRANSFER_CATEG
 import { DEFAULT_SETTINGS } from '../constants/settings.ts';
 import type { Account, AccountKind, BackupFile, BackupFx, BillingCycle, Category, CategoryType, Loan, Settings, Subscription, Transaction } from '../types/models.ts';
 import { confirmEstimate, migrateLegacyAdjustment, INTEREST_CATEGORY_ID } from './interest.ts';
+import { sanitizeTree } from './categoryTree.ts';
 import { isLoanCategory } from './loans.ts';
 import { CURRENCIES } from './money.ts';
 import { sanitizePocketLinks } from './pockets.ts';
@@ -106,7 +107,8 @@ function validCategory(v: unknown): v is Category {
     isStr(v.name) &&
     (v.type === 'expense' || v.type === 'income') &&
     isStr(v.icon) &&
-    isStr(v.color)
+    isStr(v.color) &&
+    optStr(v.parentId)
   );
 }
 
@@ -264,7 +266,7 @@ export function validateBackup(data: unknown): BackupSummary | { error: string }
 
   const mergedSettings = readSettings(settings, accountList);
   if (!mergedSettings) return { error: 'The backup has invalid settings.' };
-  const cats = withSystemCategories(categories as Category[]);
+  const cats = sanitizeTree(withSystemCategories(categories as Category[]));
   const fallback = { expense: fallbackCategory(cats, 'expense'), income: fallbackCategory(cats, 'income') };
   const categoryById = new Map(cats.map((category) => [category.id, category]));
   const ledger = (transactions as Transaction[]).map((raw) => {

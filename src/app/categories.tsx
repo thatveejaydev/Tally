@@ -19,13 +19,16 @@ import { HIT_TARGET, radius, spacing } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
 import { categoryColorName } from '../lib/colorNames';
 import { haptic } from '../lib/haptics';
+import { canNest, categoryPathName, parentError, treeOrder } from '../lib/categoryTree';
 import { canDeleteCategory, useCategoriesStore } from '../store/categoriesStore';
 import { useSubscriptionsStore } from '../store/subscriptionsStore';
 import { useTransactionsStore } from '../store/transactionsStore';
 import { useUIStore } from '../store/uiStore';
 import type { Category, CategoryType } from '../types/models';
 
-type Editing = { mode: 'new'; type: CategoryType } | { mode: 'edit'; category: Category } | null;
+type Editing = { mode: 'new'; type: CategoryType; parentId?: string } | { mode: 'edit'; category: Category } | null;
+
+const CHILD_INDENT = 56;
 
 export default function CategoriesScreen() {
   const { colors } = useTheme();
@@ -35,6 +38,8 @@ export default function CategoriesScreen() {
   const [type, setType] = useState<CategoryType>(addType ?? 'expense');
   const [editing, setEditing] = useState<Editing>(addType ? { mode: 'new', type: addType } : null);
   const [moving, setMoving] = useState<Category | null>(null);
+  /** Drag handles only show in reorder mode (rows in the tree have different heights). */
+  const [reordering, setReordering] = useState(false);
   /** Scrolling is paused while a row is dragged so the two gestures don't fight. */
   const [dragging, setDragging] = useState(false);
   const categories = useCategoriesStore((s) => s.categories);
@@ -56,16 +61,21 @@ export default function CategoriesScreen() {
   }, [subscriptions]);
 
   const list = categories.filter((c) => c.type === type && !isSystemCategory(c.id));
+  const tops = list.filter((c) => !c.parentId);
+  const kidsOf = (id: string) => list.filter((c) => c.parentId === id);
+  const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const requestDelete = (c: Category) => {
     const count = (usage.get(c.id) ?? 0) + (subUsage.get(c.id) ?? 0);
+    const kids = categories.filter((k) => k.parentId === c.id).length;
+    const promoted = kids > 0 ? ` Its ${kids} sub-categor${kids === 1 ? 'y moves' : 'ies move'} to the top level.` : '';
     haptic.warning();
     if (!canDeleteCategory(categories, c)) {
       Alert.alert('Keep at least one', `You need at least one ${c.type} category. Add another one before deleting "${c.name}".`);
       return;
     }
     if (count === 0) {
-      Alert.alert('Delete category?', `"${c.name}" will be removed.`, [
+      Alert.alert('Delete category?', `"${c.name}" will be removed.${promoted}`, [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Delete',
@@ -84,14 +94,155 @@ export default function CategoriesScreen() {
     }
   };
 
-  const moveTargets = moving ? categories.filter((c) => c.type === moving.type && c.id !== moving.id && !isSystemCategory(c.id)) : [];
+  const moveTargets = moving
+    ? treeOrder(categories.filter((c) => c.type === moving.type && c.id !== moving.id && !isSystemCategory(c.id)))
+    : [];
+  const movingKids = moving ? categories.filter((k) => k.parentId === moving.id).length : 0;
+
+  const usageText = (c: Category, kids: Category[]) => {
+    if (kids.length === 0) return `${usage.get(c.id) ?? 0} transactions`;
+    const total = [c, ...kids].reduce((sum, k) => sum + (usage.get(k.id) ?? 0), 0);
+    return `${kids.length} sub-categor${kids.length === 1 ? 'y' : 'ies'} · ${total} transactions`;
+  };
+
+  const tree = (
+    <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      {tops.map((p, i) => {
+        const kids = kidsOf(p.id);
+        return (
+          <View key={p.id}>
+            {i > 0 ? <View style={[styles.separator, { backgroundColor: colors.separator }]} /> : null}
+            <Pressable
+              onPress={() => setEditing({ mode: 'edit', category: p })}
+              accessibilityRole="button"
+              accessibilityLabel={`${p.name}, ${usageText(p, kids)}`}
+              style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
+            >
+              <CategoryIcon icon={p.icon} color={p.color} size={38} />
+              <View style={styles.flex}>
+                <AppText variant="bodyStrong" numberOfLines={1}>
+                  {p.name}
+                </AppText>
+                <AppText variant="caption" tone="subtle">
+                  {usageText(p, kids)}
+                </AppText>
+              </View>
+              {kids.length === 0 && canNest(p.id) ? (
+                <PressableScale
+                  onPress={() => setEditing({ mode: 'new', type, parentId: p.id })}
+                  hapticFeedback="selection"
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add sub-category under ${p.name}`}
+                  style={[styles.subPill, { backgroundColor: colors.surfaceAlt }]}
+                >
+                  <Icon name="add" size={14} color={colors.textMuted} />
+                  <AppText variant="micro" tone="muted" weight="600">
+                    Sub
+                  </AppText>
+                </PressableScale>
+              ) : null}
+            </Pressable>
+            {kids.map((k) => (
+              <Pressable
+                key={k.id}
+                onPress={() => setEditing({ mode: 'edit', category: k })}
+                accessibilityRole="button"
+                accessibilityLabel={`${k.name}, sub-category of ${p.name}, ${usage.get(k.id) ?? 0} transactions`}
+                style={({ pressed }) => [styles.childRow, pressed && { backgroundColor: colors.surfacePressed }]}
+              >
+                <CategoryIcon icon={k.icon} color={k.color} size={30} />
+                <View style={styles.flex}>
+                  <AppText variant="bodyStrong" numberOfLines={1}>
+                    {k.name}
+                  </AppText>
+                  <AppText variant="micro" tone="subtle">
+                    {usage.get(k.id) ?? 0} transactions
+                  </AppText>
+                </View>
+              </Pressable>
+            ))}
+            {kids.length > 0 ? (
+              <Pressable
+                onPress={() => setEditing({ mode: 'new', type, parentId: p.id })}
+                accessibilityRole="button"
+                accessibilityLabel={`Add sub-category under ${p.name}`}
+                style={({ pressed }) => [styles.childRow, styles.addSubRow, pressed && { backgroundColor: colors.surfacePressed }]}
+              >
+                <View style={[styles.addSubDot, { borderColor: colors.border }]}>
+                  <Icon name="add" size={14} color={colors.textMuted} />
+                </View>
+                <AppText variant="caption" tone="muted" weight="600">
+                  Add sub-category
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+
+  const sortable = (items: Category[], key: string, size: number) => (
+    <View key={key} style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <SortableList
+        items={items}
+        itemLabel={(c) => c.name}
+        separatorInset={size + spacing.lg + spacing.md}
+        onDragChange={(d) => setDragging(d)}
+        onReorder={(ids) => {
+          reorderCategories(ids);
+          haptic.success();
+        }}
+        renderItem={(c) => (
+          <View style={styles.row}>
+            <CategoryIcon icon={c.icon} color={c.color} size={size} />
+            <AppText variant="bodyStrong" numberOfLines={1} style={styles.flex}>
+              {c.name}
+            </AppText>
+          </View>
+        )}
+      />
+    </View>
+  );
+
+  const reorderView = (
+    <View style={styles.reorder}>
+      {sortable(tops, `top-${type}`, 38)}
+      {tops
+        .filter((p) => kidsOf(p.id).length > 1)
+        .map((p) => (
+          <View key={p.id} style={styles.reorderGroup}>
+            <AppText variant="caption" tone="muted" weight="600" style={styles.groupLabel}>
+              {p.name}
+            </AppText>
+            {sortable(kidsOf(p.id), `kids-${p.id}`, 30)}
+          </View>
+        ))}
+    </View>
+  );
 
   return (
     <View style={styles.flex}>
       <ModalHeader
-        title="Categories"
+        title={reordering ? 'Reorder' : 'Categories'}
         leading="back"
-        right={<IconButton icon="add" onPress={() => setEditing({ mode: 'new', type })} accessibilityLabel="Add category" background={colors.accentSoft} color={colors.accent} />}
+        right={
+          <View style={styles.headerActions}>
+            {list.length > 1 ? (
+              <IconButton
+                icon={reordering ? 'checkmark' : 'swap-vertical'}
+                onPress={() => setReordering((r) => !r)}
+                accessibilityLabel={reordering ? 'Done reordering' : 'Reorder categories'}
+                background={reordering ? colors.accent : colors.surfaceAlt}
+                color={reordering ? colors.accentContrast : colors.text}
+              />
+            ) : null}
+            {reordering ? null : (
+              <IconButton icon="add" onPress={() => setEditing({ mode: 'new', type })} accessibilityLabel="Add category" background={colors.accentSoft} color={colors.accent} />
+            )}
+          </View>
+        }
       />
       <View style={styles.padded}>
         <SegmentedControl<CategoryType>
@@ -109,42 +260,12 @@ export default function CategoriesScreen() {
           <EmptyState icon="pricetags-outline" title="No categories" message="Add one to start organizing." actionLabel="Add category" onAction={() => setEditing({ mode: 'new', type })} />
         ) : (
           <>
-            <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <SortableList
-                key={type}
-                items={list}
-                itemLabel={(c) => c.name}
-                separatorInset={66}
-                onDragChange={(d) => setDragging(d)}
-                onReorder={(ids) => {
-                  reorderCategories(ids);
-                  haptic.success();
-                }}
-                renderItem={(c) => (
-                  <Pressable
-                    onPress={() => setEditing({ mode: 'edit', category: c })}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${c.name}, used ${usage.get(c.id) ?? 0} times`}
-                    style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
-                  >
-                    <CategoryIcon icon={c.icon} color={c.color} size={38} />
-                    <View style={styles.flex}>
-                      <AppText variant="bodyStrong" numberOfLines={1}>
-                        {c.name}
-                      </AppText>
-                      <AppText variant="caption" tone="subtle">
-                        {usage.get(c.id) ?? 0} transactions
-                      </AppText>
-                    </View>
-                  </Pressable>
-                )}
-              />
-            </View>
-            {list.length > 1 ? (
-              <AppText variant="caption" tone="subtle" style={styles.hint}>
-                Drag the handle to reorder. This order is used when picking a category.
-              </AppText>
-            ) : null}
+            {reordering ? reorderView : tree}
+            <AppText variant="caption" tone="subtle" style={styles.hint}>
+              {reordering
+                ? 'Drag the handle to reorder. Sub-categories stay with their parent.'
+                : 'Tap a category to edit it or move it under another one. This order is used when picking a category.'}
+            </AppText>
           </>
         )}
       </ScrollView>
@@ -164,8 +285,18 @@ export default function CategoriesScreen() {
             ? `Move ${usage.get(moving?.id ?? '') ?? 0} transactions and ${subUsage.get(moving?.id ?? '') ?? 0} subscriptions`
             : `Move ${usage.get(moving?.id ?? '') ?? 0} transactions`
         }
-        message={moving ? `"${moving.name}" is in use. Choose where its transactions and subscriptions should go, then it will be deleted.` : undefined}
-        options={moveTargets.map((c) => ({ value: c.id, label: c.name, left: <CategoryIcon icon={c.icon} color={c.color} size={34} /> }))}
+        message={
+          moving
+            ? `"${moving.name}" is in use. Choose where its transactions and subscriptions should go, then it will be deleted.${
+                movingKids > 0 ? ` Its ${movingKids} sub-categor${movingKids === 1 ? 'y moves' : 'ies move'} to the top level.` : ''
+              }`
+            : undefined
+        }
+        options={moveTargets.map((c) => ({
+          value: c.id,
+          label: categoryPathName(byId, c.id),
+          left: <CategoryIcon icon={c.icon} color={c.color} size={34} />,
+        }))}
         onSelect={(targetId) => {
           if (!moving) return;
           const target = categories.find((c) => c.id === targetId);
@@ -184,12 +315,39 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
   const { colors } = useTheme();
   const add = useCategoriesStore((s) => s.addCategory);
   const update = useCategoriesStore((s) => s.updateCategory);
+  const categories = useCategoriesStore((s) => s.categories);
   const initial = editing.mode === 'edit' ? editing.category : null;
+  const type = editing.mode === 'edit' ? editing.category.type : editing.type;
+  const [parentId, setParentId] = useState<string | null>((initial ? initial.parentId : editing.mode === 'new' ? editing.parentId : undefined) ?? null);
+  const parent = parentId ? categories.find((c) => c.id === parentId) : undefined;
   const [name, setName] = useState(initial?.name ?? '');
   const [icon, setIcon] = useState<string>(initial?.icon ?? CATEGORY_ICONS[0]);
-  const [color, setColor] = useState<string>(initial?.color ?? CATEGORY_COLORS[0]);
+  // A new sub-category starts in its parent's color.
+  const [color, setColor] = useState<string>(initial?.color ?? parent?.color ?? CATEGORY_COLORS[0]);
   const [showError, setShowError] = useState(false);
-  const type = editing.mode === 'edit' ? editing.category.type : editing.type;
+  const [parentMenu, setParentMenu] = useState(false);
+  /** Why this category can't be nested at all (built in, or already has sub-categories). */
+  const nestBlock = initial
+    ? !canNest(initial.id)
+      ? null
+      : categories.some((c) => c.parentId === initial.id)
+        ? `Only one level of nesting is supported. Move its sub-categories out first to put "${initial.name}" under another category.`
+        : null
+    : null;
+  const nestable = !initial || canNest(initial.id);
+  const parentChoices = categories.filter(
+    (c) => c.type === type && c.id !== initial?.id && parentError(categories, { id: initial?.id, type }, c.id) === null,
+  );
+  const inherited = parent !== undefined && parent.color.toLowerCase() === color.toLowerCase();
+
+  const chooseParent = (id: string | null) => {
+    haptic.selection();
+    const next = id ? categories.find((c) => c.id === id) : undefined;
+    // Sub-categories take their parent's color unless the user picked a different one.
+    if (next && (!parent || inherited)) setColor(next.color);
+    setParentId(id);
+    setParentMenu(false);
+  };
   /** Picker width → how many swatches/icons fit per row (each cell then gets an equal share). */
   const [gridWidth, setGridWidth] = useState(0);
   const colorCols = columnsFor(gridWidth, HIT_TARGET, spacing.sm);
@@ -201,8 +359,8 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
       haptic.error();
       return;
     }
-    if (initial) update(initial.id, { name, icon, color });
-    else add({ name, icon, color, type });
+    if (initial) update(initial.id, { name, icon, color, ...(nestable && !nestBlock ? { parentId } : null) });
+    else add({ name, icon, color, type, parentId: parentId ?? undefined });
     haptic.success();
     onClose();
   };
@@ -211,16 +369,23 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
     <Modal visible animationType="slide" presentationStyle="pageSheet" statusBarTranslucent onRequestClose={onClose}>
       <KeyboardAvoidingView style={[styles.flex, { backgroundColor: colors.background }]} behavior="padding">
         <ModalHeader
-          title={initial ? 'Edit category' : `New ${type} category`}
+          title={initial ? 'Edit category' : parentId ? 'New sub-category' : `New ${type} category`}
           onClose={onClose}
           right={onDelete ? <IconButton icon="trash-outline" onPress={onDelete} accessibilityLabel="Delete category" color={colors.danger} background={colors.dangerSoft} /> : undefined}
         />
         <ScrollView contentContainerStyle={styles.editor} keyboardShouldPersistTaps="handled">
           <View style={styles.previewRow}>
             <CategoryIcon icon={icon} color={color} size={64} solid />
-            <AppText variant="heading" numberOfLines={1} style={styles.flex}>
-              {name.trim() || 'Category name'}
-            </AppText>
+            <View style={styles.flex}>
+              <AppText variant="heading" numberOfLines={1}>
+                {name.trim() || 'Category name'}
+              </AppText>
+              {nestable ? (
+                <AppText variant="caption" tone="muted">
+                  {parent ? `Under ${parent.name}` : 'Top-level category'}
+                </AppText>
+              ) : null}
+            </View>
           </View>
           <TextField label="Name" value={name} onChangeText={setName} maxLength={24} placeholder="e.g. Coffee" error={showError ? 'Name is required' : null} autoCapitalize="words" />
           {initial?.id === FEE_CATEGORY_ID ? (
@@ -228,9 +393,90 @@ function CategoryEditor({ editing, onClose, onDelete }: { editing: NonNullable<E
               Built in: fees on expenses and transfers are counted here. You can rename it, but not delete it.
             </AppText>
           ) : null}
-          <AppText variant="caption" tone="muted" style={styles.label}>
-            Color
-          </AppText>
+          {nestable ? (
+            <View>
+              <AppText variant="caption" tone="muted" style={styles.fieldLabel}>
+                Parent
+              </AppText>
+              <PressableScale
+                onPress={() => setParentMenu((m) => !m)}
+                disabled={!!nestBlock}
+                hapticFeedback="selection"
+                scaleTo={0.98}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: parentMenu, disabled: !!nestBlock }}
+                accessibilityLabel={`Parent, ${parent ? parent.name : 'none, top-level'}`}
+                style={[styles.parentField, { backgroundColor: colors.inputBackground, borderColor: colors.border }, nestBlock ? styles.disabled : null]}
+              >
+                {parent ? (
+                  <CategoryIcon icon={parent.icon} color={parent.color} size={28} />
+                ) : (
+                  <View style={[styles.noneIcon, { backgroundColor: colors.surfaceAlt }]}>
+                    <Icon name="layers-outline" size={14} color={colors.textMuted} />
+                  </View>
+                )}
+                <AppText variant="bodyStrong" numberOfLines={1} style={styles.flex}>
+                  {parent ? parent.name : 'None (top-level)'}
+                </AppText>
+                <Icon name={parentMenu ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+              </PressableScale>
+              {nestBlock ? (
+                <AppText variant="caption" tone="subtle" style={styles.fieldNote}>
+                  {nestBlock}
+                </AppText>
+              ) : null}
+              {parentMenu && !nestBlock ? (
+                <View style={[styles.parentMenu, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  {[null, ...parentChoices].map((c, i) => {
+                    const sel = (c?.id ?? null) === parentId;
+                    return (
+                      <Pressable
+                        key={c?.id ?? 'none'}
+                        onPress={() => chooseParent(c?.id ?? null)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: sel }}
+                        style={({ pressed }) => [
+                          styles.parentItem,
+                          i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
+                          pressed && { backgroundColor: colors.surfacePressed },
+                        ]}
+                      >
+                        {c ? (
+                          <CategoryIcon icon={c.icon} color={c.color} size={26} />
+                        ) : (
+                          <View style={[styles.noneIcon, styles.noneSmall, { backgroundColor: colors.surfaceAlt }]}>
+                            <Icon name="layers-outline" size={13} color={colors.textMuted} />
+                          </View>
+                        )}
+                        <AppText variant="bodyStrong" numberOfLines={1} style={styles.flex}>
+                          {c ? c.name : 'None (top-level)'}
+                        </AppText>
+                        {sel ? <Icon name="checkmark" size={18} color={colors.accent} /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+          <View style={styles.colorLabelRow}>
+            <AppText variant="caption" tone="muted">
+              Color
+            </AppText>
+            {parent ? (
+              inherited ? (
+                <AppText variant="micro" tone="subtle">
+                  Inherited from {parent.name}
+                </AppText>
+              ) : (
+                <Pressable onPress={() => setColor(parent.color)} hitSlop={8} accessibilityRole="button">
+                  <AppText variant="micro" weight="700" color={parent.color}>
+                    Reset to {parent.name}
+                  </AppText>
+                </Pressable>
+              )
+            ) : null}
+          </View>
           <EvenGrid
             items={CATEGORY_COLORS}
             columns={colorCols}
@@ -339,6 +585,40 @@ const styles = StyleSheet.create({
   editor: { padding: spacing.xl, gap: spacing.md, paddingBottom: 40 },
   previewRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginBottom: spacing.sm },
   label: { marginLeft: spacing.xs, marginTop: spacing.sm },
+  fieldLabel: { marginLeft: spacing.xs, marginBottom: spacing.xs + 2 },
+  fieldNote: { marginTop: spacing.xs + 2, marginHorizontal: spacing.xs },
+  colorLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: spacing.xs, marginTop: spacing.sm },
+  parentField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: HIT_TARGET + 4,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  disabled: { opacity: 0.55 },
+  noneIcon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  noneSmall: { width: 26, height: 26, borderRadius: 13 },
+  parentMenu: { marginTop: spacing.xs + 2, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  parentItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: HIT_TARGET, paddingHorizontal: spacing.md },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  separator: { height: StyleSheet.hairlineWidth, marginLeft: spacing.lg },
+  childRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingLeft: CHILD_INDENT,
+    paddingRight: spacing.lg,
+    paddingVertical: spacing.sm,
+    minHeight: HIT_TARGET + 4,
+  },
+  addSubRow: { minHeight: HIT_TARGET },
+  addSubDot: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  subPill: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: spacing.sm + 1, paddingVertical: 5, borderRadius: radius.pill, marginRight: spacing.md },
+  reorder: { gap: spacing.lg },
+  reorderGroup: { gap: spacing.xs + 2 },
+  groupLabel: { marginLeft: spacing.xs },
   grid: { gap: spacing.sm },
   gridRow: { flexDirection: 'row', gap: spacing.sm },
   gridCell: { flex: 1, alignItems: 'center' },

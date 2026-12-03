@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useAccountsStore } from '../store/accountsStore';
 import { useCategoriesStore } from '../store/categoriesStore';
 import { useTransactionsStore } from '../store/transactionsStore';
+import { categoryPathName } from '../lib/categoryTree';
 import { matchesQuery, sortedNewestFirst } from '../lib/selectors';
 import type { Transaction } from '../types/models';
 
@@ -26,7 +27,9 @@ export function useFilteredTransactions(filter: TransactionFilter = {}): readonl
     let list: readonly Transaction[] = sortedNewestFirst(transactions);
     if (accountId) list = list.filter((t) => t.accountId === accountId || t.toAccountId === accountId);
     if (searching && categories && accounts) {
-      const catName = new Map(categories.map((c) => [c.id, c.name]));
+      // "Food › Groceries", so searching a parent's name also finds its sub-categories.
+      const byId = new Map(categories.map((c) => [c.id, c]));
+      const catName = new Map(categories.map((c) => [c.id, categoryPathName(byId, c.id)]));
       const accName = new Map(accounts.map((a) => [a.id, a.name]));
       list = list.filter((t) =>
         matchesQuery(

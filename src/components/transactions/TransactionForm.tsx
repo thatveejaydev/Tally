@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { parseISO } from 'date-fns';
 import { AccountCard, resolveLook } from '../cards/AccountCard';
-import { CategoryIcon } from '../CategoryIcon';
+import { CategorySheet } from '../CategorySheet';
 import { DateField } from '../DateField';
 import { AppText } from '../ui/AppText';
 import { BottomSheet } from '../ui/BottomSheet';
@@ -403,6 +403,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   const to = all.find((a) => a.id === toAccountId);
   const setAsideHint = type === 'expense' && from && !isSpendable(from) ? `${label(from)} is set-aside money.` : null;
   const category = categories.find((c) => c.id === categoryId);
+  const categoryParent = category?.parentId ? categories.find((c) => c.id === category.parentId) : undefined;
 
   const save = () => {
     // "=" is implied: a pending sum is saved as its result.
@@ -499,11 +500,6 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
       left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
     }));
 
-  const categoryOptions: SheetOption<string>[] = typeCategories.map((c) => ({
-    value: c.id,
-    label: c.name,
-    left: <CategoryIcon icon={c.icon} color={c.color} size={40} />,
-  }));
 
   // ── Pieces ──
 
@@ -740,6 +736,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
             <PickerField
               label="Category"
               value={category && typeCategories.includes(category) ? category.name : undefined}
+              prefix={categoryParent ? `${categoryParent.name} › ` : undefined}
               left={category ? <Icon name={category.icon} size={20} color={category.color} /> : null}
               onPress={() => setSheet('category')}
               error={submitted && !!categoryError}
@@ -830,13 +827,13 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
         onClose={() => setSheet(null)}
         action={{ label: 'Add card', icon: 'add', onPress: () => addCard('to') }}
       />
-      <OptionSheet
+      <CategorySheet
         visible={sheet === 'category'}
         title="Select category"
-        options={categoryOptions}
+        categories={typeCategories}
         selected={categoryId}
         onSelect={(id) => {
-          setCategoryId(id);
+          if (id) setCategoryId(id);
           setSheet(null);
         }}
         onClose={() => setSheet(null)}

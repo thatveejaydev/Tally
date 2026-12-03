@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { AccountPicker } from '../../components/AccountPicker';
 import { AmountInput } from '../../components/AmountInput';
 import { CategoryGrid } from '../../components/CategoryGrid';
+import { treeOrder } from '../../lib/categoryTree';
 import { DateField } from '../../components/DateField';
 import { StickyFooter } from '../../components/StickyFooter';
 import { SubscriptionAvatar } from '../../components/subscriptions/SubscriptionAvatar';
@@ -61,7 +62,8 @@ function RepayForm({ summary }: { summary: LoanSummary }) {
   const money = useMoney();
   const { active } = useSortedAccounts();
   const categories = useCategoriesStore((s) => s.categories);
-  const incomeCategories = useMemo(() => categories.filter((c) => c.type === 'income' && !isSystemCategory(c.id)), [categories]);
+  // Sub-categories sit right after their parent.
+  const incomeCategories = useMemo(() => treeOrder(categories.filter((c) => c.type === 'income' && !isSystemCategory(c.id))), [categories]);
   const { loan, remaining } = summary;
 
   const [amount, setAmount] = useState(centavosToInput(remaining));

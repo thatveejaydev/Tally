@@ -21,7 +21,9 @@ import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { dayLabel } from '../../lib/dates';
 import { useToday } from '../../hooks/useSubscriptions';
-import { FEE_CATEGORY_ID } from '../../constants/categories';
+import { CategorySheet } from '../../components/CategorySheet';
+import { FEE_CATEGORY_ID, isSystemCategory } from '../../constants/categories';
+import { descendantIds } from '../../lib/categoryTree';
 import { categoryShare, feeOf, groupByDay, inRange, type DateRange } from '../../lib/selectors';
 import { useCategoriesStore } from '../../store/categoriesStore';
 import type { Transaction, TransactionType } from '../../types/models';
@@ -90,8 +92,13 @@ export default function TransactionsScreen() {
   const [type, setType] = useState<TypeFilter>(parseType(params.type));
   const [period, setPeriod] = useState<Period>(params.period?.startsWith('m:') ? params.period : 'all');
   const [categoryId, setCategoryId] = useState<string | null>(params.categoryId ?? null);
-  const category = useCategoriesStore((s) => (categoryId ? s.categories.find((c) => c.id === categoryId) : undefined));
-  const [sheet, setSheet] = useState<'card' | 'period' | null>(null);
+  const categories = useCategoriesStore((s) => s.categories);
+  const category = categoryId ? categories.find((c) => c.id === categoryId) : undefined;
+  const categoryParent = category?.parentId ? categories.find((c) => c.id === category.parentId) : undefined;
+  // A parent also matches its sub-categories.
+  const categoryIds = useMemo(() => (categoryId ? descendantIds(categories, categoryId) : null), [categories, categoryId]);
+  const subCount = categoryIds ? categoryIds.size - 1 : 0;
+  const [sheet, setSheet] = useState<'card' | 'period' | 'category' | null>(null);
 
   // The tab stays mounted, so filters passed by Overview/Analytics are applied when they arrive
   // (state adjusted during render), then cleared from the route so the same link works again
@@ -120,11 +127,22 @@ export default function TransactionsScreen() {
     const range = periodRange(period, today);
     // Fees also lists expenses and transfers that carry a fee.
     const inCategory = (t: Transaction) =>
-      !categoryId || t.categoryId === categoryId || (categoryId === FEE_CATEGORY_ID && feeOf(t) > 0);
+      !categoryIds || (t.categoryId !== undefined && categoryIds.has(t.categoryId)) || (categoryId === FEE_CATEGORY_ID && feeOf(t) > 0);
     return list.filter((t) => (type === 'all' || t.type === type) && (!range || inRange(t, range)) && inCategory(t));
-  }, [list, type, period, categoryId, today]);
+  }, [list, type, period, categoryId, categoryIds, today]);
   // Only the part that counts toward the category (an expense's fee goes to Fees), matching Analytics.
-  const categoryTotal = categoryId ? filtered.reduce((sum, t) => sum + categoryShare(t, categoryId), 0) : null;
+  const categoryTotal =
+    categoryId && categoryIds
+      ? filtered.reduce(
+          (sum, t) => sum + (categoryId === FEE_CATEGORY_ID || !t.categoryId || !categoryIds.has(t.categoryId) ? categoryShare(t, categoryId) : categoryShare(t, t.categoryId)),
+          0,
+        )
+      : null;
+  // Offered in the category filter: the chosen type's categories (expense first when showing all types).
+  const filterCategories = useMemo(() => {
+    const visible = categories.filter((c) => !isSystemCategory(c.id) && (type === 'all' || type === 'transfer' || c.type === type));
+    return [...visible.filter((c) => c.type === 'expense'), ...visible.filter((c) => c.type === 'income')];
+  }, [categories, type]);
   const sections = useMemo(() => groupByDay(filtered, (iso) => dayLabel(iso, today)), [filtered, today]);
 
   const card = accountId ? all.find((a) => a.id === accountId) : undefined;
@@ -161,10 +179,23 @@ export default function TransactionsScreen() {
           right={query ? <IconButton icon="close-circle" size={18} onPress={() => setQuery('')} accessibilityLabel="Clear search" background={colors.transparent} color={colors.textSubtle} /> : undefined}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} keyboardShouldPersistTaps="handled">
-          {/* Only when opened from Analytics; tap to remove. */}
-          {categoryId ? (
-            <Chip label={category?.name ?? 'Deleted category'} icon="pricetag-outline" trailingIcon="close" selected onPress={() => setCategoryId(null)} />
-          ) : null}
+          <Chip
+            label={
+              !categoryId
+                ? 'All categories'
+                : !category
+                  ? 'Deleted category'
+                  : categoryParent
+                    ? `${categoryParent.name} › ${category.name}`
+                    : subCount > 0
+                      ? `${category.name} (+${subCount})`
+                      : category.name
+            }
+            icon="pricetag-outline"
+            trailingIcon="chevron-down"
+            selected={!!categoryId}
+            onPress={() => setSheet('category')}
+          />
           <Chip label={card ? accountLabel(card) : 'All cards'} icon="card-outline" trailingIcon="chevron-down" selected={!!card} onPress={() => setSheet('card')} />
           <Chip label={periodLabel(period)} icon="calendar-outline" trailingIcon="chevron-down" selected={period !== 'all'} onPress={() => setSheet('period')} />
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
@@ -191,6 +222,7 @@ export default function TransactionsScreen() {
             <AppText variant="caption" tone="subtle" style={styles.count}>
               {filtered.length} transaction{filtered.length === 1 ? '' : 's'}
               {categoryTotal !== null ? ` · ${money(categoryTotal)}` : ''}
+              {subCount > 0 ? ' · incl. sub-categories' : ''}
             </AppText>
           ) : undefined
         }
@@ -214,6 +246,18 @@ export default function TransactionsScreen() {
           setSheet(null);
         }}
         onClose={() => setSheet(null)}
+      />
+      <CategorySheet
+        visible={sheet === 'category'}
+        title="Filter by category"
+        categories={filterCategories}
+        selected={categoryId}
+        onSelect={(id) => {
+          setCategoryId(id);
+          setSheet(null);
+        }}
+        onClose={() => setSheet(null)}
+        filter
       />
       <OptionSheet
         visible={sheet === 'period'}

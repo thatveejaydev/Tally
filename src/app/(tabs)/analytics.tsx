@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { addMonths, differenceInCalendarMonths, format, startOfMonth } from 'date-fns';
-import { CategoryBreakdown, type BreakdownRow } from '../../components/analytics/CategoryBreakdown';
+import { CategoryBreakdown, shadesOf, type BreakdownRow } from '../../components/analytics/CategoryBreakdown';
+import { CategoryIcon } from '../../components/CategoryIcon';
+import { PressableScale } from '../../components/ui/PressableScale';
 import { LendingCard } from '../../components/loans/LendingCard';
 import { useLoansStore } from '../../store/loansStore';
 import { MonthlyBars, type BarDatum } from '../../components/analytics/MonthlyBars';
@@ -15,6 +17,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { radius, spacing } from '../../constants/theme';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
+import { rollupTotals, totalsWithin } from '../../lib/categoryTree';
 import { monthRange, sumByMonth, sumInRange, summarize, totalsByCategory, totalsByMonth } from '../../lib/selectors';
 import { totalMonthlyCost } from '../../lib/subscriptions';
 import { useSubscriptionsStore } from '../../store/subscriptionsStore';
@@ -33,13 +36,15 @@ const TREND_MONTHS = 6;
 const subscriptionPaid = (t: Transaction) => (t.type === 'expense' && t.subscriptionId !== undefined ? t.amount : 0);
 
 export default function AnalyticsScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const money = useMoney();
   // Held while the tab is hidden, so data changes don't recompute charts off-screen.
   const transactions = useFocusedValue(useTransactionsStore((s) => s.transactions));
   const categories = useCategoriesStore((s) => s.categories);
   const subscriptions = useFocusedValue(useSubscriptionsStore((s) => s.subscriptions));
   const [kind, setKind] = useState<Kind>('expense');
+  /** Parent category whose sub-categories are shown in the breakdown, if any. */
+  const [drillId, setDrillId] = useState<string | null>(null);
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
 
   // Rolls over at midnight, so "next month" unlocks when a new month starts while open.
@@ -64,10 +69,29 @@ export default function AnalyticsScreen() {
   const total = pick(summary);
   const prevTotal = pick(previous);
 
+  const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const leafTotals = useMemo(() => totalsByCategory(transactions, kind, monthRange(month)), [transactions, kind, month]);
+  // Sub-categories roll up into their parent; tapping a parent with sub-categories drills in.
   const rows: BreakdownRow[] = useMemo(() => {
-    const byId = new Map(categories.map((c) => [c.id, c]));
-    return totalsByCategory(transactions, kind, monthRange(month)).map((t) => ({ ...t, category: byId.get(t.categoryId) }));
-  }, [transactions, categories, kind, month]);
+    const subCount = new Map<string, number>();
+    for (const c of categories) if (c.parentId) subCount.set(c.parentId, (subCount.get(c.parentId) ?? 0) + 1);
+    return rollupTotals(leafTotals, categories).map((t) => ({ ...t, category: byId.get(t.categoryId), subCount: subCount.get(t.categoryId) }));
+  }, [leafTotals, categories, byId]);
+  const drillParent = drillId ? byId.get(drillId) : undefined;
+  const drillTotal = rows.find((r) => r.categoryId === drillId);
+  const drillRows: BreakdownRow[] = useMemo(() => {
+    if (!drillParent) return [];
+    const within = totalsWithin(leafTotals, categories, drillParent.id);
+    const shades = shadesOf(drillParent.color, within.length, isDark);
+    return within.map((t, i) => ({
+      ...t,
+      category: byId.get(t.categoryId),
+      label: t.categoryId === drillParent.id ? `${drillParent.name} (general)` : undefined,
+      shade: shades[i],
+    }));
+  }, [drillParent, leafTotals, categories, byId, isDark]);
+  const openTransactions = (categoryId: string) =>
+    router.push({ pathname: '/transactions', params: { categoryId, period: `m:${format(month, 'yyyy-MM')}` } });
   // Subscription payments per trend month, and the selected month's share of spending.
   const subBars: BarDatum[] = useMemo(() => {
     const values = sumByMonth(transactions, TREND_MONTHS, new Date(windowEndMs), subscriptionPaid);
@@ -126,7 +150,10 @@ export default function AnalyticsScreen() {
           accessibilityLabel="Show expenses or income"
           appearance="solid"
           value={kind}
-          onChange={setKind}
+          onChange={(k) => {
+            setKind(k);
+            setDrillId(null);
+          }}
           segments={[
             { value: 'expense', label: 'Expenses', color: colors.expense },
             { value: 'income', label: 'Income', color: colors.income },
@@ -202,26 +229,74 @@ export default function AnalyticsScreen() {
 
         {/* Categories */}
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <AppText variant="bodyStrong">{kind === 'expense' ? 'Spending' : 'Income'} by category</AppText>
-          {rows.length > 0 ? (
-            <AppText variant="caption" tone="subtle" style={styles.cardSub}>
-              Tap a category to see its transactions
-            </AppText>
-          ) : null}
-          {rows.length === 0 ? (
-            <AppText variant="body" tone="muted">
-              No {kind === 'expense' ? 'expenses' : 'income'} in {format(month, 'MMMM')}.
-            </AppText>
+          {drillParent ? (
+            <>
+              <View style={[styles.drillHeader, { borderBottomColor: colors.separator }]}>
+                <IconButton icon="chevron-back" size={18} onPress={() => setDrillId(null)} accessibilityLabel="Back to all categories" background={colors.surfaceAlt} />
+                <CategoryIcon icon={drillParent.icon} color={drillParent.color} size={34} solid />
+                <View style={styles.flex}>
+                  <AppText variant="bodyStrong" numberOfLines={1}>
+                    {drillParent.name}
+                  </AppText>
+                  <AppText variant="micro" tone="subtle">
+                    {categorizedTotal > 0 && drillTotal ? `${Math.round((drillTotal.total / categorizedTotal) * 100)}% of ${format(month, 'MMM')} · ` : ''}
+                    {drillTotal?.count ?? 0} {drillTotal?.count === 1 ? 'transaction' : 'transactions'}
+                  </AppText>
+                </View>
+                <AppText variant="bodyStrong" tabular>
+                  {money(drillTotal?.total ?? 0)}
+                </AppText>
+              </View>
+              {drillRows.length === 0 ? (
+                <AppText variant="body" tone="muted">
+                  Nothing in {drillParent.name} in {format(month, 'MMMM')}.
+                </AppText>
+              ) : (
+                <CategoryBreakdown
+                  rows={drillRows}
+                  total={drillTotal?.total ?? 0}
+                  color={seriesColor}
+                  formatValue={(v) => money(v)}
+                  onPressRow={(r) => openTransactions(r.categoryId)}
+                />
+              )}
+              <PressableScale
+                onPress={() => openTransactions(drillParent.id)}
+                hapticFeedback="selection"
+                scaleTo={0.98}
+                accessibilityRole="button"
+                style={[styles.drillFooter, { borderTopColor: colors.separator }]}
+              >
+                <AppText variant="caption" tone="muted" weight="600">
+                  View all {drillParent.name} transactions
+                </AppText>
+                <Icon name="chevron-forward" size={15} color={colors.textMuted} />
+              </PressableScale>
+            </>
           ) : (
-            <CategoryBreakdown
-              rows={rows}
-              total={categorizedTotal}
-              color={seriesColor}
-              formatValue={(v) => money(v)}
-              onPressRow={(r) =>
-                router.push({ pathname: '/transactions', params: { categoryId: r.categoryId, period: `m:${format(month, 'yyyy-MM')}` } })
-              }
-            />
+            <>
+              <AppText variant="bodyStrong">{kind === 'expense' ? 'Spending' : 'Income'} by category</AppText>
+              {rows.length > 0 ? (
+                <AppText variant="caption" tone="subtle" style={styles.cardSub}>
+                  {rows.some((r) => (r.subCount ?? 0) > 0)
+                    ? 'Tap a category to see its sub-categories or transactions'
+                    : 'Tap a category to see its transactions'}
+                </AppText>
+              ) : null}
+              {rows.length === 0 ? (
+                <AppText variant="body" tone="muted">
+                  No {kind === 'expense' ? 'expenses' : 'income'} in {format(month, 'MMMM')}.
+                </AppText>
+              ) : (
+                <CategoryBreakdown
+                  rows={rows}
+                  total={categorizedTotal}
+                  color={seriesColor}
+                  formatValue={(v) => money(v)}
+                  onPressRow={(r) => ((r.subCount ?? 0) > 0 ? setDrillId(r.categoryId) : openTransactions(r.categoryId))}
+                />
+              )}
+            </>
           )}
           {kind === 'expense' && summary.expenses > categorizedTotal ? (
             <AppText variant="caption" tone="subtle" style={styles.note}>
@@ -265,4 +340,20 @@ const styles = StyleSheet.create({
   cardSub: { marginBottom: spacing.md },
   compare: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   note: { marginTop: spacing.md },
+  drillHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+    paddingBottom: spacing.md,
+    marginBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  drillFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
 });
