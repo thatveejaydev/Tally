@@ -1,36 +1,33 @@
-import { useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Keyboard, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-// Gesture-aware: scrolling inside a sheet doesn't drag the sheet closed.
-import { ScrollView as SheetScrollView } from 'react-native-gesture-handler';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { parseISO } from 'date-fns';
-import { AmountInput } from '../AmountInput';
-import { AccountPicker } from '../AccountPicker';
-import { CategoryGrid } from '../CategoryGrid';
+import { AccountCard, resolveLook } from '../cards/AccountCard';
+import { CategoryIcon } from '../CategoryIcon';
 import { DateField } from '../DateField';
-import { StickyFooter } from '../StickyFooter';
 import { AppText } from '../ui/AppText';
 import { BottomSheet } from '../ui/BottomSheet';
 import { Button } from '../ui/Button';
-import { Chip } from '../ui/Chip';
+import { Icon, type IconName } from '../ui/Icon';
+import { OptionSheet, type SheetOption } from '../ui/OptionSheet';
 import { PressableScale } from '../ui/PressableScale';
-import { Icon } from '../ui/Icon';
-import { IconButton } from '../ui/IconButton';
-import { ModalHeader } from '../ui/ModalHeader';
+import { RouteSheet } from '../ui/RouteSheet';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { TextField } from '../ui/TextField';
+import { CalcKeypad } from './CalcKeypad';
+import { PickerField } from './PickerField';
 import { FEE_CATEGORY_ID, isSystemCategory } from '../../constants/categories';
-import { radius, spacing } from '../../constants/theme';
+import { HIT_TARGET, radius, spacing } from '../../constants/theme';
 import { useAccountLabeler, useBalances, useSortedAccounts } from '../../hooks/useBalances';
 import { useMoney } from '../../hooks/useMoney';
 import { useTheme } from '../../hooks/useTheme';
 import { transactionEffectOnAccount } from '../../lib/balance';
-import { format, isFutureDay, isSameDay, parseBillingDay, withTimeOf, yesterdayAtNow } from '../../lib/dates';
+import { evaluateExpression, formatExpression, hasPendingOperation, pressKey, type CalcKey } from '../../lib/calculator';
+import { format, isFutureDay, parseBillingDay, withTimeOf } from '../../lib/dates';
 import { flushStorage } from '../../lib/storage';
 import { haptic } from '../../lib/haptics';
 import { isLoanPrincipal } from '../../lib/loans';
-import { centavosToInput, currencySymbol, parseToCentavos } from '../../lib/money';
+import { centavosToInput, currencySymbol } from '../../lib/money';
 import { isSpendable } from '../../lib/pockets';
 import { reopenPaymentWithUndo } from '../../lib/subscriptionActions';
 import { deleteTransactionWithUndo } from '../../lib/transactionActions';
@@ -43,7 +40,6 @@ import { useUIStore } from '../../store/uiStore';
 import type { Account, Transaction, TransactionType } from '../../types/models';
 
 export const NOTE_MAX = 200;
-/** About the modal dismiss animation (Android fade_from_bottom ~210 ms). */
 
 interface Props {
   /** Existing transaction → edit mode. */
@@ -59,7 +55,9 @@ interface Props {
   template?: Transaction;
 }
 
-type Sheet = 'category' | 'date' | 'reopen' | null;
+type Sheet = 'category' | 'from' | 'to' | 'date' | 'time' | 'reopen' | null;
+/** Which value the keypad is typing into. */
+type Target = 'amount' | 'fee';
 
 /**
  * `explicit` (e.g. "Add" from a card's screen) wins as-is. Remembered defaults and the
@@ -72,24 +70,15 @@ function pickDefaultAccount(active: Account[], explicit: string | undefined, rem
   return (spendable[0] ?? active[0])?.id;
 }
 
-/** Categories shown inline; the rest sit behind "More". */
-const QUICK_CATEGORIES = 7;
-
 /** Spendable accounts first, then set-aside pockets (each group keeps its order). */
 function spendableFirst(list: Account[]): Account[] {
   return [...list.filter(isSpendable), ...list.filter((a) => !isSpendable(a))];
 }
 
-type DayChoice = 'today' | 'yesterday' | 'other';
-
-/** A picked day that isn't today/yesterday: "Nov 24", or "Nov 24, 2025" for other years. */
-function otherDayLabel(d: Date): string {
-  return d.getFullYear() === new Date().getFullYear() ? format(d, 'MMM d') : format(d, 'MMM d, yyyy');
-}
-
 /**
- * Add / edit a transaction. Layout: type switch, a boxed amount, one details card (account,
- * category, date — each opens a sheet), an optional fee for expenses and transfers, and a note row.
+ * Add / edit a transaction, shown as a bottom sheet. Top to bottom: date and time, type
+ * (Expense | Income, with Transfer on the side button), account and category dropdowns, then
+ * notes, fee and amount (transfers: amount, fee, notes), a calculator keypad, and Cancel / Save.
  */
 export function TransactionForm({ existing, template, initialAccountId, initialToAccountId, initialType, reopenOnMount }: Props) {
   const { colors, isDark } = useTheme();
@@ -103,6 +92,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   const subscriptionId = existing?.type === 'expense' ? existing.subscriptionId : undefined;
   const subscription = useSubscriptionsStore((s) => subscriptionId ? s.subscriptions.find((sub) => sub.id === subscriptionId) : undefined);
   const weekStartsOn = useSettingsStore((s) => s.weekStartsOn);
+  const currency = useSettingsStore((s) => s.currency);
   const isEdit = existing !== undefined;
   // Lending or a repayment of a loan: its type and category are what make it part of the loan.
   const loanEntry = existing !== undefined && isLoanPrincipal(existing);
@@ -111,6 +101,8 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   // Edit loads `existing`; Duplicate seeds the same fields from `template` (except the date).
   const seed = existing ?? template;
   const [type, setType] = useState<TransactionType>(seed?.type ?? initialType ?? 'expense');
+  /** The type to return to when Transfer is switched off. */
+  const [lastFlowType, setLastFlowType] = useState<'expense' | 'income'>(seed?.type === 'income' ? 'income' : 'expense');
   const [amount, setAmount] = useState(seed ? centavosToInput(seed.amount) : '');
   const [accountId, setAccountId] = useState<string | undefined>(() => {
     if (existing) return existing.accountId;
@@ -131,7 +123,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   });
   const [fee, setFee] = useState(seed?.transferFee ? centavosToInput(seed.transferFee) : '');
   const [feeOpen, setFeeOpen] = useState(!!seed?.transferFee);
-  const currency = useSettingsStore((s) => s.currency);
+  const [target, setTarget] = useState<Target>('amount');
   const [categoryId, setCategoryId] = useState<string | undefined>(() => {
     if (!seed || seed.type === 'transfer') return undefined;
     // A duplicate never copies a system category (adjustments and loans aren't offered for new entries).
@@ -147,7 +139,23 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   );
   const [reopenError, setReopenError] = useState(false);
   const [iosDate, setIosDate] = useState(date);
-  const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
+  // What the form opened with: closing without saving only asks for confirmation after a change.
+  const [initial] = useState(() => ({ type, amount, fee, note, categoryId, accountId, toAccountId, date: date.getTime() }));
+  /** Set right before leaving on purpose (save, delete), so that exit isn't questioned. */
+  const leaving = useRef(false);
+  // "Add new" / "Add card" from a picker: what existed before, so the new one can be selected on return.
+  const [awaitingCategory, setAwaitingCategory] = useState<Set<string> | null>(null);
+  const [awaitingCard, setAwaitingCard] = useState<{ ids: Set<string>; field: 'from' | 'to' } | null>(null);
+  // The keypad steps aside while the keyboard is up for the notes.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   // A widget or shortcut tap while this form is open changes the route params: follow the new
   // intent (type and any account it names) and keep everything else the user entered.
@@ -163,10 +171,12 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     if (nextFrom !== accountId) setAccountId(nextFrom);
     if (initialType && initialType !== type) {
       setType(initialType);
+      if (initialType !== 'transfer') setLastFlowType(initialType);
       setCategoryId(undefined);
       if (initialType === 'income') {
         setFee('');
         setFeeOpen(false);
+        setTarget('amount');
       }
     }
     // The type this form is switching to (the old `type` is still in scope this render).
@@ -198,7 +208,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   }
 
   const typeColor = type === 'expense' ? colors.expense : type === 'income' ? colors.income : colors.transfer;
-  const typeSoft = type === 'expense' ? colors.expenseSoft : colors.transferSoft;
+  const typeSoft = type === 'expense' ? colors.expenseSoft : type === 'income' ? colors.incomeSoft : colors.transferSoft;
   const isTransfer = type === 'transfer';
   const hasFeeField = type !== 'income';
   const feeCategoryName = categories.find((c) => c.id === FEE_CATEGORY_ID)?.name ?? 'Fees';
@@ -209,6 +219,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     return all.filter((a) => !a.archived || keep.has(a.id));
   }, [all, existing]);
   const toOptions = useMemo(() => selectable.filter((a) => a.id !== accountId), [selectable, accountId]);
+  const fromOptions = useMemo(() => (type === 'expense' ? spendableFirst(selectable) : selectable), [type, selectable]);
   const typeCategories = useMemo(
     () =>
       loanEntry
@@ -219,16 +230,26 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     [categories, type, existing?.categoryId, loanEntry],
   );
 
-  // The first categories in the user's own order (Manage categories). The picked one always stays visible.
-  const hasMoreCategories = typeCategories.length > QUICK_CATEGORIES + 1;
-  const quickCategories = useMemo(() => {
-    if (!hasMoreCategories) return typeCategories;
-    const top = typeCategories.slice(0, QUICK_CATEGORIES);
-    const picked = typeCategories.find((c) => c.id === categoryId);
-    if (picked && !top.includes(picked)) top[top.length - 1] = picked;
-    return top;
-  }, [typeCategories, categoryId, hasMoreCategories]);
-  const fromOptions = useMemo(() => (type === 'expense' ? spendableFirst(selectable) : selectable), [type, selectable]);
+  // Back from adding a category or card: select the one just created.
+  if (awaitingCategory) {
+    const added = typeCategories.find((c) => !awaitingCategory.has(c.id));
+    if (added) {
+      setAwaitingCategory(null);
+      setCategoryId(added.id);
+    }
+  }
+  if (awaitingCard) {
+    const added = active.find((a) => !awaitingCard.ids.has(a.id));
+    if (added) {
+      setAwaitingCard(null);
+      if (awaitingCard.field === 'to') {
+        if (added.id !== accountId) setToAccountId(added.id);
+      } else {
+        setAccountId(added.id);
+        if (added.id === toAccountId) setToAccountId(active.find((a) => a.id !== added.id)?.id);
+      }
+    }
+  }
 
   const changeType = (t: TransactionType) => {
     if (t === type) return;
@@ -254,6 +275,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
       return;
     }
     setType(t);
+    if (t !== 'transfer') setLastFlowType(t);
     // Reset incompatible fields.
     setCategoryId(undefined);
     if (t === 'transfer') {
@@ -262,14 +284,16 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
       // Expenses and transfers both take a fee, so it's kept when switching between them.
       setFee('');
       setFeeOpen(false);
+      setTarget('amount');
     }
   };
+
+  const toggleTransfer = () => changeType(isTransfer ? lastFlowType : 'transfer');
 
   const changeFrom = (id: string) => {
     setAccountId(id);
     if (id === toAccountId) setToAccountId(selectable.find((a) => a.id !== id)?.id);
   };
-
 
   const swapAccounts = () => {
     if (!accountId || !toAccountId) return;
@@ -278,25 +302,36 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     haptic.selection();
   };
 
+  const openFee = () => {
+    Keyboard.dismiss();
+    setFeeOpen(true);
+    setTarget('fee');
+  };
+
   const removeFee = () => {
     setFee('');
     setFeeOpen(false);
+    setTarget('amount');
   };
 
-  const dayChoice: DayChoice = isSameDay(date, new Date()) ? 'today' : isSameDay(date, yesterdayAtNow()) ? 'yesterday' : 'other';
-  // Switching days keeps the time of day, so entries still sort within the day.
-  const pickDay = (choice: DayChoice) => {
-    if (choice === 'today') setDate(withTimeOf(new Date(), date));
-    else if (choice === 'yesterday') setDate(withTimeOf(yesterdayAtNow(), date));
-    else openDate();
+  const onKey = (key: CalcKey) => {
+    if (target === 'fee') setFee((v) => pressKey(v, key));
+    else setAmount((v) => pressKey(v, key));
+  };
+
+  const focusTarget = (t: Target) => {
+    Keyboard.dismiss();
+    setTarget(t);
   };
 
   const openDate = () => {
+    Keyboard.dismiss();
     if (Platform.OS === 'android') {
       DateTimePickerAndroid.open({
         value: date,
         mode: 'date',
         firstDayOfWeek: weekStartsOn,
+        // Switching days keeps the time of day, so entries still sort within the day.
         onValueChange: (_e, d) => setDate(withTimeOf(d, date)),
       });
     } else {
@@ -305,9 +340,23 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     }
   };
 
+  const openTime = () => {
+    Keyboard.dismiss();
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value: date,
+        mode: 'time',
+        onValueChange: (_e, d) => setDate(withTimeOf(date, d)),
+      });
+    } else {
+      setIosDate(date);
+      setSheet('time');
+    }
+  };
+
   // ── Validation ──
-  const amountCentavos = parseToCentavos(amount);
-  const feeCentavos = fee === '' ? 0 : parseToCentavos(fee);
+  const amountCentavos = evaluateExpression(amount);
+  const feeCentavos = fee === '' ? 0 : evaluateExpression(fee);
   const errors: string[] = [];
   let amountError: string | null = null;
   let toError: string | null = null;
@@ -315,7 +364,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   let categoryError: string | null = null;
   if (amountCentavos === null || amountCentavos <= 0) {
     errors.push('Enter an amount greater than 0');
-    if (submitted || amount !== '') amountError = amount === '' ? 'Amount is required' : 'Amount must be greater than 0';
+    if (submitted) amountError = amount === '' ? 'Amount is required' : amountCentavos === null ? 'Check the amount' : 'Amount must be greater than 0';
   }
   if (!accountId || !selectable.some((a) => a.id === accountId)) errors.push(isTransfer ? 'Choose a From account' : 'Choose an account');
   if (isTransfer) {
@@ -328,7 +377,7 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     categoryError = 'Pick a category';
     errors.push(categoryError);
   }
-  if (hasFeeField && feeCentavos === null) {
+  if (hasFeeField && (feeCentavos === null || feeCentavos < 0)) {
     feeError = 'Enter a valid fee';
     errors.push(feeError);
   }
@@ -336,7 +385,8 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   const valid = errors.length === 0;
 
   // ── Negative balance warning (non-blocking) ──
-  const totalOut = (amountCentavos ?? 0) + (hasFeeField ? (feeCentavos ?? 0) : 0);
+  const feeValue = hasFeeField && feeCentavos !== null && feeCentavos > 0 ? feeCentavos : 0;
+  const totalOut = Math.max(0, amountCentavos ?? 0) + feeValue;
   let negativeWarning: string | null = null;
   if (accountId && type !== 'income' && totalOut > 0) {
     const current = balances[accountId] ?? 0;
@@ -349,20 +399,18 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
   }
 
   // ── Paying from set-aside money (non-blocking) ──
-  const fromAccount = all.find((a) => a.id === accountId);
-  const setAsideHint = type === 'expense' && fromAccount && !isSpendable(fromAccount)
-    ? `${label(fromAccount)} is set-aside money.`
-    : null;
-
-  const from = fromAccount;
-  const fromName = label(from, 'the source account');
+  const from = all.find((a) => a.id === accountId);
+  const to = all.find((a) => a.id === toAccountId);
+  const setAsideHint = type === 'expense' && from && !isSpendable(from) ? `${label(from)} is set-aside money.` : null;
+  const category = categories.find((c) => c.id === categoryId);
 
   const save = () => {
+    // "=" is implied: a pending sum is saved as its result.
     setSubmitted(true);
     if (!valid || !accountId || amountCentavos === null) {
       haptic.error();
-      // The amount is the only field off-screen-prone enough to jump to; the rest show inline errors.
-      if (amountCentavos === null || amountCentavos <= 0) amountRef.current?.focus();
+      if (amountCentavos === null || amountCentavos <= 0) setTarget('amount');
+      else if (feeError) setTarget('fee');
       return;
     }
     const input = {
@@ -383,13 +431,13 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
     void flushStorage();
     haptic.success();
     useUIStore.getState().showToast({ message: isEdit ? 'Transaction updated' : 'Transaction saved', tone: 'success' });
-    router.back();
+    leave();
   };
 
   const removeExpense = () => {
     if (!existing) return;
     setSheet(null);
-    router.back();
+    leave();
     deleteTransactionWithUndo(existing);
   };
 
@@ -413,206 +461,387 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
       return;
     }
     setSheet(null);
+    leave();
+  };
+
+  const leave = () => {
+    leaving.current = true;
     router.back();
   };
 
+  const dirty =
+    type !== initial.type ||
+    amount !== initial.amount ||
+    fee !== initial.fee ||
+    note !== initial.note ||
+    categoryId !== initial.categoryId ||
+    accountId !== initial.accountId ||
+    toAccountId !== initial.toAccountId ||
+    date.getTime() !== initial.date;
+
+  // Close the picker before leaving, so it isn't left open over the next screen.
+  const addCategory = () => {
+    setSheet(null);
+    setAwaitingCategory(new Set(categories.map((c) => c.id)));
+    router.push({ pathname: '/categories', params: { add: type === 'income' ? 'income' : 'expense' } });
+  };
+  const addCard = (field: 'from' | 'to') => {
+    setSheet(null);
+    setAwaitingCard({ ids: new Set(all.map((a) => a.id)), field });
+    router.push('/card/new');
+  };
+
+  const accountOptions = (list: Account[]): SheetOption<string>[] =>
+    list.map((a) => ({
+      value: a.id,
+      label: label(a),
+      description: [money(balances[a.id] ?? 0, { mask: true }), !isSpendable(a) ? 'Set aside' : a.archived ? 'Archived' : null].filter(Boolean).join(' · '),
+      left: <AccountCard account={a} size="mini" width={56} showBalance={false} />,
+    }));
+
+  const categoryOptions: SheetOption<string>[] = typeCategories.map((c) => ({
+    value: c.id,
+    label: c.name,
+    left: <CategoryIcon icon={c.icon} color={c.color} size={40} />,
+  }));
+
+  // ── Pieces ──
+
+  const accountSwatch = (a: Account | undefined) =>
+    a ? <View style={[styles.swatch, { backgroundColor: resolveLook(a).gradient[0] }]} /> : null;
+
+  const notesBox = (
+    <View style={[styles.box, styles.notesBox, { backgroundColor: colors.inputBackground, borderColor: colors.border }]}>
+      <TextInput
+        value={note}
+        onChangeText={setNote}
+        placeholder="Add notes"
+        placeholderTextColor={colors.textSubtle}
+        maxLength={NOTE_MAX}
+        multiline
+        textAlignVertical="top"
+        onFocus={() => setTarget('amount')}
+        accessibilityLabel="Notes, optional"
+        style={[styles.notesInput, { color: colors.text }]}
+      />
+      {note.length >= NOTE_MAX - 40 ? (
+        <AppText variant="micro" tone="subtle" align="right">
+          {note.length}/{NOTE_MAX}
+        </AppText>
+      ) : null}
+    </View>
+  );
+
+  const amountActive = target === 'amount' && !keyboardUp;
+  const amountBox = (
+    <PressableScale
+      onPress={() => focusTarget('amount')}
+      scaleTo={1}
+      accessibilityRole="button"
+      accessibilityLabel={`Amount, ${amountCentavos !== null ? money(amountCentavos) : 'empty'}`}
+      style={[
+        styles.box,
+        styles.amountBox,
+        {
+          backgroundColor: colors.inputBackground,
+          borderColor: amountError ? colors.danger : amountActive && feeOpen ? typeColor : colors.border,
+        },
+      ]}
+    >
+      <View style={styles.amountLeft}>
+        <AppText variant="caption" tone="muted">
+          Amount
+        </AppText>
+        {hasPendingOperation(amount) && amountCentavos !== null ? (
+          <AppText variant="caption" tone="subtle" tabular numberOfLines={1}>
+            = {money(amountCentavos)}
+          </AppText>
+        ) : null}
+        {amountError ? (
+          <AppText variant="caption" tone="danger" numberOfLines={1}>
+            {amountError}
+          </AppText>
+        ) : null}
+      </View>
+      <View style={styles.amountRight}>
+        <AppText variant="heading" tone="subtle" style={styles.currency}>
+          {currencySymbol(currency)}
+        </AppText>
+        <AppText
+          variant="hero"
+          tabular
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.5}
+          maxFontSizeMultiplier={1.2}
+          color={amount === '' ? colors.textSubtle : typeColor}
+          style={styles.amountText}
+        >
+          {amount === '' ? '0' : formatExpression(amount)}
+        </AppText>
+      </View>
+      <BackspaceKey
+        onPress={() => {
+          setTarget('amount');
+          setAmount((v) => pressKey(v, 'back'));
+        }}
+        onClear={() => setAmount('')}
+        label="Delete last digit of amount"
+      />
+    </PressableScale>
+  );
+
+  const feeActive = target === 'fee' && !keyboardUp;
+  const feeBlock = !hasFeeField ? null : feeOpen ? (
+    <View style={styles.feeBlock}>
+      <PressableScale
+        onPress={() => focusTarget('fee')}
+        scaleTo={1}
+        accessibilityRole="button"
+        accessibilityLabel={`${isTransfer ? 'Transfer fee' : 'Fee'}, ${feeCentavos !== null ? money(feeCentavos) : 'invalid'}`}
+        style={[
+          styles.box,
+          styles.feeBox,
+          { backgroundColor: colors.inputBackground, borderColor: feeError && submitted ? colors.danger : feeActive ? typeColor : colors.border },
+        ]}
+      >
+        <Icon name="receipt-outline" size={18} color={colors.textMuted} />
+        <AppText variant="bodyStrong" tone="muted" style={styles.flex}>
+          {isTransfer ? 'Transfer fee' : 'Fee'}
+        </AppText>
+        <AppText variant="subheading" tabular numberOfLines={1} color={fee === '' ? colors.textSubtle : colors.text}>
+          {currencySymbol(currency)}
+          {fee === '' ? '0' : formatExpression(fee)}
+        </AppText>
+        <BackspaceKey
+          size={22}
+          onPress={() => {
+            setTarget('fee');
+            setFee((v) => pressKey(v, 'back'));
+          }}
+          onClear={() => setFee('')}
+          label="Delete last digit of fee"
+        />
+        <PressableScale onPress={removeFee} hitSlop={10} accessibilityRole="button" accessibilityLabel={isTransfer ? 'Remove transfer fee' : 'Remove fee'} style={styles.feeRemove}>
+          <Icon name="close-circle" size={20} color={colors.textSubtle} />
+        </PressableScale>
+      </PressableScale>
+      {feeValue > 0 ? (
+        <AppText variant="caption" tone="muted" numberOfLines={2} style={styles.feeNote}>
+          {money(totalOut)} total from {label(from, 'the account')} · fee counts under {feeCategoryName}
+        </AppText>
+      ) : null}
+    </View>
+  ) : (
+    <PressableScale onPress={openFee} hapticFeedback="selection" accessibilityRole="button" accessibilityLabel={isTransfer ? 'Add transfer fee' : 'Add fee'} style={styles.addFee}>
+      <Icon name="add-circle-outline" size={18} color={colors.textMuted} />
+      <AppText variant="caption" tone="muted" weight="600">
+        {isTransfer ? 'Add transfer fee' : 'Add fee'}
+      </AppText>
+      <AppText variant="caption" tone="subtle">
+        optional
+      </AppText>
+    </PressableScale>
+  );
+
+  const hints: { icon: IconName; text: string; color: string }[] = [];
+  if (toError) hints.push({ icon: 'alert-circle', text: toError, color: colors.danger });
+  if (submitted && categoryError) hints.push({ icon: 'alert-circle', text: categoryError, color: colors.danger });
+  if (setAsideHint) hints.push({ icon: 'lock-closed-outline', text: setAsideHint, color: colors.income });
+  if (negativeWarning) hints.push({ icon: 'warning', text: negativeWarning, color: colors.warning });
+  if (isFutureDay(date)) hints.push({ icon: 'calendar-outline', text: 'This date is in the future', color: colors.warning });
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <ModalHeader
-        title={isEdit ? 'Edit transaction' : template ? 'Duplicate transaction' : 'New transaction'}
-        right={
-          isEdit ? (
-            <IconButton
-              icon="trash-outline"
-              onPress={remove}
-              // Subscription payments open a sheet: reopen the charge, or delete the expense only.
-              accessibilityLabel="Delete transaction"
-              color={colors.danger}
-              background={colors.dangerSoft}
-            />
-          ) : undefined
-        }
-      />
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets
-      >
-        <SegmentedControl<TransactionType>
-          accessibilityLabel="Transaction type"
-          appearance="solid"
-          value={type}
-          onChange={changeType}
-          segments={[
-            { value: 'expense', label: 'Expense', color: colors.expense },
-            { value: 'income', label: 'Income', color: colors.income },
-            { value: 'transfer', label: 'Transfer', color: colors.transfer },
-          ]}
-        />
+    <RouteSheet
+      accessibilityLabel={isEdit ? 'Edit transaction' : template ? 'Duplicate transaction' : 'New transaction'}
+      confirmDiscard={dirty}
+      isLeaving={() => leaving.current}
+      discardTitle={isEdit ? 'Discard changes?' : 'Discard this transaction?'}
+    >
+      <View style={styles.top}>
+        {/* Date and time */}
+        <View style={styles.whenRow}>
+          <PressableScale onPress={openDate} hapticFeedback="selection" accessibilityRole="button" accessibilityLabel={`Date, ${format(date, 'EEEE, MMMM d, yyyy')}`} style={styles.when}>
+            <Icon name="calendar-outline" size={20} color={typeColor} />
+            <AppText variant="subheading">{format(date, 'MMM d, yyyy')}</AppText>
+          </PressableScale>
+          {isEdit || template ? (
+            <AppText variant="caption" tone="subtle">
+              {isEdit ? 'Editing' : 'Duplicate'}
+            </AppText>
+          ) : null}
+          <PressableScale onPress={openTime} hapticFeedback="selection" accessibilityRole="button" accessibilityLabel={`Time, ${format(date, 'h:mm a')}`} style={styles.when}>
+            <Icon name="time-outline" size={20} color={typeColor} />
+            <AppText variant="subheading">{format(date, 'h:mm a')}</AppText>
+          </PressableScale>
+        </View>
 
-        <AmountInput
-          variant="large"
-          label="Amount"
-          ref={amountRef}
-          value={amount}
-          onChangeText={setAmount}
-          autoFocus={!isEdit}
-          color={typeColor}
-          error={amountError}
-          placeholder="0.00"
-          accessibilityLabel={`${type} amount`}
-        />
-
-        {/* Account(s): mini cards instead of a sheet */}
-        <View style={styles.section}>
-          <FieldLabel text={isTransfer ? 'From' : type === 'income' ? 'Received in' : 'Paid from'} />
-          <View style={styles.bleed}>
-            <AccountPicker label={isTransfer ? 'From' : type === 'income' ? 'Received in' : 'Paid from'} accounts={fromOptions} selectedId={accountId} onSelect={changeFrom} color={typeColor} />
-          </View>
+        {/* Type: Expense | Income, Transfer on the side button */}
+        <View style={styles.typeRow}>
           {isTransfer ? (
-            <>
-              <View style={styles.rowBetween}>
-                <FieldLabel text="To" />
-                <Chip label="Swap" icon="swap-vertical" onPress={swapAccounts} />
-              </View>
-              <View style={styles.bleed}>
-                <AccountPicker label="To" accounts={toOptions} selectedId={toAccountId} onSelect={setToAccountId} color={typeColor} />
-              </View>
-            </>
-          ) : null}
-          {toError ? (
-            <AppText variant="caption" tone="danger" style={styles.inset}>
-              {toError}
-            </AppText>
-          ) : null}
-          {setAsideHint ? (
-            <View style={[styles.helper, { backgroundColor: colors.incomeSoft }]}>
-              <Icon name="lock-closed-outline" size={16} color={colors.income} />
-              <AppText variant="caption" color={colors.income} style={styles.flex}>
-                {setAsideHint}
+            <PressableScale
+              onPress={toggleTransfer}
+              hapticFeedback="selection"
+              scaleTo={0.98}
+              accessibilityRole="button"
+              accessibilityLabel={`Transfer. Tap to switch back to ${lastFlowType}`}
+              style={[styles.transferPill, { backgroundColor: colors.transferSoft, borderColor: colors.transfer }]}
+            >
+              <AppText variant="bodyStrong" color={colors.transfer}>
+                Transfer
               </AppText>
-            </View>
-          ) : null}
-          {negativeWarning ? (
-            <View style={[styles.helper, { backgroundColor: colors.warningSoft }]}>
-              <Icon name="warning" size={16} color={colors.warning} />
-              <AppText variant="caption" tone="warning" style={styles.flex}>
-                {negativeWarning}
-              </AppText>
-            </View>
-          ) : null}
-        </View>
-
-        {/* Category: most-used inline, the full grid behind "More" */}
-        {isTransfer ? null : (
-          <View style={styles.section}>
-            <FieldLabel text="Category" />
-            <CategoryGrid
-              categories={quickCategories}
-              selectedId={categoryId}
-              onSelect={setCategoryId}
-              onMore={hasMoreCategories ? () => setSheet('category') : undefined}
-            />
-            {submitted && categoryError ? (
-              <AppText variant="caption" tone="danger" style={styles.inset}>
-                {categoryError}
-              </AppText>
-            ) : null}
-          </View>
-        )}
-
-        {/* Fee (expenses and transfers): deducted on top of the amount, counted under Fees */}
-        {hasFeeField ? (
-          feeOpen ? (
-            <View style={[styles.feeCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.rowBetween}>
-                <FieldLabel text={isTransfer ? 'Transfer fee' : 'Fee'} />
-                <PressableScale onPress={removeFee} hitSlop={8} accessibilityRole="button" accessibilityLabel={isTransfer ? 'Remove transfer fee' : 'Remove fee'} style={styles.removeFee}>
-                  <Icon name="close" size={14} color={colors.textMuted} />
-                  <AppText variant="caption" tone="muted" weight="600">Remove</AppText>
-                </PressableScale>
-              </View>
-              <View style={styles.feeRow}>
-                <View style={styles.flex}>
-                  <AmountInput value={fee} onChangeText={setFee} error={feeError} placeholder="0.00" accessibilityLabel={isTransfer ? 'Transfer fee' : 'Fee'} />
-                </View>
-                {FEE_PRESETS.map((p) => (
-                  <Chip key={p} squared label={`${currencySymbol(currency)}${p}`} selected={feeCentavos === p * 100} color={typeColor} onPress={() => setFee(String(p))} />
-                ))}
-              </View>
-              <View style={[styles.helper, { backgroundColor: typeSoft }]}>
-                <Icon name="information-circle" size={16} color={typeColor} />
-                <AppText variant="caption" color={typeColor} style={styles.flex}>
-                  {money(totalOut)} will be deducted from {fromName}
-                  {(feeCentavos ?? 0) > 0 ? ` (${money(amountCentavos ?? 0)} + ${money(feeCentavos ?? 0)} fee)` : ''}.
-                  {(feeCentavos ?? 0) > 0 ? ` The fee counts under ${feeCategoryName}.` : ''}
-                </AppText>
-              </View>
-            </View>
+            </PressableScale>
           ) : (
-            <View style={styles.feeCollapsed}>
-              <Chip label="Add fee" icon="add" onPress={() => setFeeOpen(true)} />
-              <View style={styles.noFee}>
-                <Icon name="checkmark" size={14} color={colors.income} />
-                <AppText variant="caption" color={colors.income} weight="600">{money(0)} fee</AppText>
-              </View>
+            <View style={styles.flex}>
+              <SegmentedControl<TransactionType>
+                accessibilityLabel="Transaction type"
+                appearance="solid"
+                value={type}
+                onChange={changeType}
+                segments={[
+                  { value: 'expense', label: 'Expense', color: colors.expense },
+                  { value: 'income', label: 'Income', color: colors.income },
+                ]}
+              />
             </View>
-          )
-        ) : null}
-
-        {/* Date: one tap for today/yesterday; the third segment opens the calendar and shows the picked day. */}
-        <View style={styles.section}>
-          <FieldLabel text="Date" />
-          <SegmentedControl<DayChoice>
-            accessibilityLabel={`Date, ${format(date, 'EEEE, MMMM d, yyyy')}`}
-            value={dayChoice}
-            onChange={pickDay}
-            onReselect={pickDay}
-            segments={[
-              { value: 'today', label: 'Today' },
-              { value: 'yesterday', label: 'Yesterday' },
-              { value: 'other', label: dayChoice === 'other' ? otherDayLabel(date) : 'Pick date' },
+          )}
+          <PressableScale
+            onPress={toggleTransfer}
+            hapticFeedback="selection"
+            scaleTo={0.94}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: isTransfer }}
+            accessibilityLabel="Transfer between accounts"
+            style={[
+              styles.transferButton,
+              isTransfer
+                ? { backgroundColor: colors.transfer, borderColor: colors.transfer }
+                : { backgroundColor: colors.inputBackground, borderColor: colors.border },
             ]}
+          >
+            <Icon name="swap-horizontal" size={22} color={isTransfer ? colors.white : colors.textMuted} />
+          </PressableScale>
+        </View>
+      </View>
+
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {/* Account(s) and category */}
+        <View style={styles.pickers}>
+          <PickerField
+            label={isTransfer ? 'From account' : 'Account'}
+            value={from ? label(from) : undefined}
+            left={accountSwatch(from)}
+            onPress={() => setSheet('from')}
+            error={submitted && !from}
           />
-          {isFutureDay(date) ? (
-            <AppText variant="caption" tone="warning" style={styles.inset}>
-              This date is in the future
-            </AppText>
+          {isTransfer ? (
+            <PickerField label="To account" value={to ? label(to) : undefined} left={accountSwatch(to)} onPress={() => setSheet('to')} error={!!toError || (submitted && !to)} />
+          ) : (
+            <PickerField
+              label="Category"
+              value={category && typeCategories.includes(category) ? category.name : undefined}
+              left={category ? <Icon name={category.icon} size={20} color={category.color} /> : null}
+              onPress={() => setSheet('category')}
+              error={submitted && !!categoryError}
+            />
+          )}
+          {isTransfer && from && to ? (
+            <PressableScale
+              onPress={swapAccounts}
+              scaleTo={0.9}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Swap From and To"
+              style={[styles.swap, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Icon name="swap-horizontal" size={16} color={colors.textMuted} />
+            </PressableScale>
           ) : null}
         </View>
-        <TextField
-          value={note}
-          onChangeText={setNote}
-          placeholder={isTransfer ? 'Add a note, e.g. Savings top-up' : 'Add a note, e.g. Jollibee with friends'}
-          maxLength={NOTE_MAX}
-          // Only worth showing once the note gets long.
-          counter={note.length >= NOTE_MAX - 40}
-          returnKeyType="done"
-          submitBehavior="blurAndSubmit"
-          accessibilityLabel="Note, optional"
-          left={<Icon name="document-text-outline" size={20} color={colors.textSubtle} />}
-        />
+
+        {hints.map((h) => (
+          <View key={h.text} style={styles.hint}>
+            <Icon name={h.icon} size={15} color={h.color} />
+            <AppText variant="caption" color={h.color} style={styles.flex}>
+              {h.text}
+            </AppText>
+          </View>
+        ))}
+
+        {isTransfer ? (
+          <>
+            {amountBox}
+            {feeBlock}
+            {notesBox}
+          </>
+        ) : (
+          <>
+            {notesBox}
+            {feeBlock}
+            {amountBox}
+          </>
+        )}
       </ScrollView>
 
-      <StickyFooter>
+      <View style={styles.bottom}>
+        {keyboardUp ? null : <CalcKeypad onKey={onKey} color={typeColor} soft={typeSoft} contrast={colors.white} />}
         {submitted && !valid ? (
           <AppText variant="caption" tone="danger" align="center">
             {errors[0]}
           </AppText>
         ) : null}
-        <Button
-          label={isEdit ? 'Save changes' : `Save ${type}`}
-          size="lg"
-          color={typeColor}
-          // Stays tappable when incomplete: the tap shows what's missing.
-          style={valid ? undefined : styles.incomplete}
-          onPress={save}
-          accessibilityHint={valid ? undefined : errors.join('. ')}
-        />
-      </StickyFooter>
+        <View style={styles.footer}>
+          <FooterButton icon="close" label="Cancel" color={colors.textMuted} onPress={() => router.back()} />
+          {isEdit ? <FooterButton icon="trash-outline" label="Delete" color={colors.danger} onPress={remove} /> : null}
+          <FooterButton
+            icon="checkmark"
+            label={isEdit ? 'Save changes' : 'Save'}
+            color={typeColor}
+            onPress={save}
+            dim={!valid}
+            hint={valid ? undefined : errors.join('. ')}
+          />
+        </View>
+      </View>
+
+      {/* ── Sheets ── */}
+
+      <OptionSheet
+        visible={sheet === 'from'}
+        title={isTransfer ? 'From account' : type === 'income' ? 'Received in' : 'Paid from'}
+        options={accountOptions(fromOptions)}
+        selected={accountId}
+        onSelect={(id) => {
+          changeFrom(id);
+          setSheet(null);
+        }}
+        onClose={() => setSheet(null)}
+        action={{ label: 'Add card', icon: 'add', onPress: () => addCard('from') }}
+      />
+      <OptionSheet
+        visible={sheet === 'to'}
+        title="To account"
+        options={accountOptions(toOptions)}
+        selected={toAccountId}
+        onSelect={(id) => {
+          setToAccountId(id);
+          setSheet(null);
+        }}
+        onClose={() => setSheet(null)}
+        action={{ label: 'Add card', icon: 'add', onPress: () => addCard('to') }}
+      />
+      <OptionSheet
+        visible={sheet === 'category'}
+        title="Select category"
+        options={categoryOptions}
+        selected={categoryId}
+        onSelect={(id) => {
+          setCategoryId(id);
+          setSheet(null);
+        }}
+        onClose={() => setSheet(null)}
+        action={loanEntry ? undefined : { label: 'Add new', icon: 'add', onPress: addCategory }}
+      />
 
       <BottomSheet
         visible={sheet === 'reopen' && subscription !== undefined}
@@ -642,31 +871,12 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
         <Button label="Delete expense only" variant="secondary" onPress={removeExpense} accessibilityHint="Keeps the subscription schedule as it is" />
       </BottomSheet>
 
-      {/* ── Sheets ── */}
-
-      <BottomSheet visible={sheet === 'category'} title="Category" onClose={() => setSheet(null)}>
-        <SheetScrollView style={styles.categoryList}>
-          <CategoryGrid
-            categories={typeCategories}
-            selectedId={categoryId}
-            onSelect={(id) => {
-              setCategoryId(id);
-              setSheet(null);
-            }}
-            onManage={() => {
-              setSheet(null);
-              router.push('/categories');
-            }}
-          />
-        </SheetScrollView>
-      </BottomSheet>
-
       {Platform.OS === 'ios' ? (
-        <BottomSheet visible={sheet === 'date'} title="Date" onClose={() => setSheet(null)}>
+        <BottomSheet visible={sheet === 'date' || sheet === 'time'} title={sheet === 'time' ? 'Time' : 'Date'} onClose={() => setSheet(null)}>
           <DateTimePicker
             value={iosDate}
-            mode="date"
-            display="inline"
+            mode={sheet === 'time' ? 'time' : 'date'}
+            display={sheet === 'time' ? 'spinner' : 'inline'}
             themeVariant={isDark ? 'dark' : 'light'}
             accentColor={typeColor}
             onValueChange={(_e, d) => setIosDate(d)}
@@ -674,41 +884,100 @@ export function TransactionForm({ existing, template, initialAccountId, initialT
           <Button
             label="Done"
             onPress={() => {
-              setDate(withTimeOf(iosDate, date));
+              setDate(sheet === 'time' ? withTimeOf(date, iosDate) : withTimeOf(iosDate, date));
               setSheet(null);
             }}
           />
         </BottomSheet>
       ) : null}
-    </KeyboardAvoidingView>
+    </RouteSheet>
+  );
+}
+
+function BackspaceKey({ onPress, onClear, label, size = 26 }: { onPress: () => void; onClear: () => void; label: string; size?: number }) {
+  const { colors } = useTheme();
+  return (
+    <PressableScale
+      onPress={onPress}
+      onLongPress={() => {
+        haptic.medium();
+        onClear();
+      }}
+      pressOnTouch
+      hapticFeedback="selection"
+      scaleTo={0.9}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint="Long press to clear"
+      style={styles.backspace}
+    >
+      <Icon name="backspace-outline" size={size} color={colors.textMuted} />
+    </PressableScale>
+  );
+}
+
+function FooterButton({ icon, label, color, onPress, dim, hint }: { icon: IconName; label: string; color: string; onPress: () => void; dim?: boolean; hint?: string }) {
+  return (
+    <PressableScale
+      onPress={onPress}
+      hapticFeedback="selection"
+      scaleTo={0.95}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      style={[styles.footerButton, dim && styles.dim]}
+    >
+      <Icon name={icon} size={20} color={color} />
+      <AppText variant="subheading" color={color}>
+        {label}
+      </AppText>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { paddingTop: spacing.sm, paddingHorizontal: spacing.xl, paddingBottom: spacing.xxxl, gap: spacing.xl },
-  section: { gap: spacing.sm },
-  inset: { marginLeft: spacing.xs },
-  // AccountPicker brings its own side padding, so it runs edge to edge.
-  bleed: { marginHorizontal: -spacing.xl },
-  fieldLabel: { marginLeft: spacing.xs },
-  helper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.md },
-  categoryList: { maxHeight: 420 },
-  incomplete: { opacity: 0.5 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  feeCard: { gap: spacing.md, padding: spacing.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
-  feeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  removeFee: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  feeCollapsed: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  noFee: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  top: { paddingTop: spacing.sm, paddingHorizontal: spacing.lg, gap: spacing.md },
+  whenRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.xs },
+  when: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: HIT_TARGET },
+  typeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  transferPill: { flex: 1, minHeight: 44, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  transferButton: { width: 52, height: 44, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  scroll: { flexShrink: 1 },
+  scrollContent: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.md, gap: spacing.md },
+  pickers: { flexDirection: 'row', gap: spacing.sm },
+  swatch: { width: 22, height: 15, borderRadius: 4 },
+  swap: {
+    position: 'absolute',
+    left: '50%',
+    top: '50%',
+    width: 30,
+    height: 30,
+    marginLeft: -15,
+    marginTop: -15,
+    borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hint: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.xs },
+  box: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
+  notesBox: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 104 },
+  notesInput: { flex: 1, fontSize: 16, padding: 0, minHeight: 72 },
+  amountBox: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.lg, paddingRight: spacing.sm, minHeight: 84 },
+  amountLeft: { gap: 2, maxWidth: '40%' },
+  amountRight: { flex: 1, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'flex-end', gap: spacing.xs },
+  currency: { fontWeight: '600' },
+  amountText: { flexShrink: 1, textAlign: 'right' },
+  backspace: { width: HIT_TARGET, height: HIT_TARGET, alignItems: 'center', justifyContent: 'center' },
+  feeBlock: { gap: spacing.sm },
+  feeBox: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingLeft: spacing.lg, paddingRight: spacing.md, minHeight: 52 },
+  feeRemove: { padding: spacing.xxs },
+  feeNote: { paddingHorizontal: spacing.xs },
+  addFee: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', paddingHorizontal: spacing.xs, minHeight: 32 },
+  bottom: { paddingHorizontal: spacing.lg, gap: spacing.sm },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  footerButton: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: HIT_TARGET + 8, paddingHorizontal: spacing.sm },
+  dim: { opacity: 0.5 },
 });
-
-const FEE_PRESETS = [10, 15, 25];
-
-function FieldLabel({ text }: { text: string }) {
-  return (
-    <AppText variant="caption" tone="muted" weight="600" style={styles.fieldLabel}>
-      {text}
-    </AppText>
-  );
-}

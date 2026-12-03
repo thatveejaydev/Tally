@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { StickyFooter } from '../components/StickyFooter';
 import { AppText } from '../components/ui/AppText';
@@ -28,8 +29,11 @@ type Editing = { mode: 'new'; type: CategoryType } | { mode: 'edit'; category: C
 
 export default function CategoriesScreen() {
   const { colors } = useTheme();
-  const [type, setType] = useState<CategoryType>('expense');
-  const [editing, setEditing] = useState<Editing>(null);
+  // `?add=expense|income` opens straight into a new category (e.g. "Add new" in the transaction form).
+  const { add } = useLocalSearchParams<{ add?: string }>();
+  const addType: CategoryType | undefined = add === 'expense' || add === 'income' ? add : undefined;
+  const [type, setType] = useState<CategoryType>(addType ?? 'expense');
+  const [editing, setEditing] = useState<Editing>(addType ? { mode: 'new', type: addType } : null);
   const [moving, setMoving] = useState<Category | null>(null);
   /** Scrolling is paused while a row is dragged so the two gestures don't fight. */
   const [dragging, setDragging] = useState(false);

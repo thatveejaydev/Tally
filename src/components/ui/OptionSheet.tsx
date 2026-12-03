@@ -6,7 +6,8 @@ import { HIT_TARGET, radius, spacing } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { haptic } from '../../lib/haptics';
 import { AppText } from './AppText';
-import { Icon } from './Icon';
+import { Chip } from './Chip';
+import { Icon, type IconName } from './Icon';
 import { SheetModal } from './SheetModal';
 
 export interface SheetOption<T> {
@@ -24,19 +25,24 @@ interface Props<T> {
   selected?: T;
   onSelect: (value: T) => void;
   onClose: () => void;
+  /** Button beside the title, e.g. "Add new". */
+  action?: { label: string; icon?: IconName; onPress: () => void };
 }
 
 /** Bottom sheet picker for a single choice. */
-export function OptionSheet<T>({ visible, title, message, options, selected, onSelect, onClose }: Props<T>) {
+export function OptionSheet<T>({ visible, title, message, options, selected, onSelect, onClose, action }: Props<T>) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <SheetModal visible={visible} onClose={onClose} maxHeight="75%">
       <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + spacing.lg }]}>
         <View style={[styles.grabber, { backgroundColor: colors.border }]} />
-        <AppText variant="heading" style={styles.title} accessibilityRole="header">
-          {title}
-        </AppText>
+        <View style={styles.titleRow}>
+          <AppText variant="heading" style={[styles.title, styles.flex]} accessibilityRole="header">
+            {title}
+          </AppText>
+          {action ? <Chip label={action.label} icon={action.icon} onPress={action.onPress} /> : null}
+        </View>
         {message ? (
           <AppText variant="body" tone="muted" style={styles.message}>
             {message}
@@ -61,7 +67,7 @@ export function OptionSheet<T>({ visible, title, message, options, selected, onS
                 ]}
               >
                 {o.left}
-                <View style={{ flex: 1 }}>
+                <View style={styles.flex}>
                   <AppText variant="bodyStrong">{o.label}</AppText>
                   {o.description ? (
                     <AppText variant="caption" tone="muted">
@@ -87,6 +93,8 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     paddingHorizontal: spacing.lg,
   },
+  flex: { flex: 1 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginBottom: spacing.md },
   title: { marginBottom: spacing.xs, paddingHorizontal: spacing.xs },
   message: { marginBottom: spacing.sm, paddingHorizontal: spacing.xs },

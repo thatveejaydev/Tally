@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { TransactionForm } from '../../components/transactions/TransactionForm';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { ModalHeader } from '../../components/ui/ModalHeader';
+import { RouteSheet } from '../../components/ui/RouteSheet';
 import { useTransactionsStore } from '../../store/transactionsStore';
 
 export default function EditTransactionScreen() {
@@ -14,10 +14,11 @@ export default function EditTransactionScreen() {
   const tx = snapshot ?? live;
   if (!tx) {
     return (
-      <View style={{ flex: 1 }}>
-        <ModalHeader title="Edit Transaction" />
-        <EmptyState icon="receipt-outline" title="Transaction not found" message="It may have been deleted." />
-      </View>
+      <RouteSheet>
+        <View style={{ paddingVertical: 24 }}>
+          <EmptyState icon="receipt-outline" title="Transaction not found" message="It may have been deleted." actionLabel="Close" onAction={() => router.back()} />
+        </View>
+      </RouteSheet>
     );
   }
   return <TransactionForm key={tx.id} existing={tx} reopenOnMount={action === 'reopen'} />;

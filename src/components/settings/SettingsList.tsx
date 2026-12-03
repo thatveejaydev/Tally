@@ -11,14 +11,26 @@ import { IconButton } from '../ui/IconButton';
 import { Screen } from '../ui/Screen';
 
 /** A Settings sub-page: back button, large left-aligned title, scrolling content. */
-export function SettingsPage({ title, children, overlay }: { title: string; children: ReactNode; /** Sheets etc., rendered outside the scroll view. */ overlay?: ReactNode }) {
+export function SettingsPage({
+  title,
+  children,
+  overlay,
+  backTo = '/settings',
+}: {
+  title: string;
+  children: ReactNode;
+  /** Sheets etc., rendered outside the scroll view. */
+  overlay?: ReactNode;
+  /** Where back goes when there's no history (e.g. opened from a deep link). */
+  backTo?: '/settings' | '/';
+}) {
   const insets = useSafeAreaInsets();
   return (
     <Screen topInset={false}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.xs }]}>
         <IconButton
           icon="chevron-back"
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace(backTo))}
           accessibilityLabel="Go back"
         />
         <AppText variant="title" style={styles.pageTitle} numberOfLines={1} accessibilityRole="header">

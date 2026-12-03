@@ -12,9 +12,9 @@ import { PressableScale } from './ui/PressableScale';
 
 const TAB_META: Record<string, { label: string; icon: IconName; iconActive: IconName }> = {
   index: { label: 'Overview', icon: 'home-outline', iconActive: 'home' },
+  transactions: { label: 'Transactions', icon: 'receipt-outline', iconActive: 'receipt' },
   analytics: { label: 'Analytics', icon: 'pie-chart-outline', iconActive: 'pie-chart' },
   plan: { label: 'Plan', icon: 'calendar-outline', iconActive: 'calendar' },
-  settings: { label: 'Settings', icon: 'settings-outline', iconActive: 'settings' },
 };
 
 const ADD_SIZE = 62;

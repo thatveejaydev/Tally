@@ -85,6 +85,12 @@ export default function RootLayout() {
     animation: Platform.OS === 'android' ? ('fade_from_bottom' as const) : ('default' as const),
     contentStyle: { backgroundColor: colors.background },
   };
+  // Routes drawn as a bottom sheet over the current screen (RouteSheet animates them).
+  const routeSheet = {
+    presentation: 'transparentModal' as const,
+    animation: 'none' as const,
+    contentStyle: { backgroundColor: colors.transparent },
+  };
 
   return (
     <GestureHandlerRootView style={[styles.flex, { backgroundColor: colors.background }]}>
@@ -101,14 +107,15 @@ export default function RootLayout() {
               }}
             >
               <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="transaction/new" options={modal} />
-              <Stack.Screen name="transaction/[id]" options={modal} />
+              <Stack.Screen name="transaction/new" options={routeSheet} />
+              <Stack.Screen name="transaction/[id]" options={routeSheet} />
               <Stack.Screen name="card/new" options={modal} />
               <Stack.Screen name="card/[id]" />
               <Stack.Screen name="card/edit" options={modal} />
               <Stack.Screen name="card/balance" options={modal} />
               <Stack.Screen name="card/pocket" options={modal} />
               <Stack.Screen name="categories" />
+              <Stack.Screen name="settings/index" />
               <Stack.Screen name="settings/preferences" />
               <Stack.Screen name="settings/money" />
               <Stack.Screen name="settings/rates" />
@@ -116,7 +123,6 @@ export default function RootLayout() {
               <Stack.Screen name="settings/privacy" />
               <Stack.Screen name="settings/data" />
               <Stack.Screen name="settings/about" />
-              <Stack.Screen name="transactions" />
               <Stack.Screen name="cards" />
               <Stack.Screen name="subscriptions" />
               <Stack.Screen name="subscription/new" options={modal} />

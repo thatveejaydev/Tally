@@ -25,6 +25,7 @@ import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
 import { FADE_IN, enterUp } from '../../constants/motion';
 import { RemindersButton } from '../../components/RemindersButton';
+import { IconButton } from '../../components/ui/IconButton';
 import { BalanceBreakdownSheet } from '../../components/BalanceBreakdownSheet';
 import { OwedToYouCard } from '../../components/loans/OwedToYouCard';
 import { useToday } from '../../hooks/useSubscriptions';
@@ -107,6 +108,7 @@ export default function OverviewScreen() {
           </View>
           <View style={styles.headerActions}>
             <RemindersButton />
+            <IconButton icon="settings-outline" onPress={() => router.push('/settings')} accessibilityLabel="Settings" />
           </View>
         </View>
 

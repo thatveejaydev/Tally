@@ -1,31 +1,30 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { router, useLocalSearchParams } from 'expo-router';
 import { addMonths, format, startOfMonth, startOfYear } from 'date-fns';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AccountCard } from '../components/cards/AccountCard';
-import { SectionHeader, SectionItem } from '../components/transactions/GroupedTransactions';
-import { closeOpenSwipeRow } from '../components/transactions/SwipeableTransactionRow';
-import { AppText } from '../components/ui/AppText';
-import { Chip } from '../components/ui/Chip';
-import { EmptyState } from '../components/ui/EmptyState';
-import { Icon } from '../components/ui/Icon';
-import { IconButton } from '../components/ui/IconButton';
-import { ModalHeader } from '../components/ui/ModalHeader';
-import { OptionSheet, type SheetOption } from '../components/ui/OptionSheet';
-import { TextField } from '../components/ui/TextField';
-import { spacing } from '../constants/theme';
-import { useAccountLabeler, useSortedAccounts } from '../hooks/useBalances';
-import { useFilteredTransactions } from '../hooks/useFilteredTransactions';
-import { useMoney } from '../hooks/useMoney';
-import { useTheme } from '../hooks/useTheme';
-import { dayLabel } from '../lib/dates';
-import { useToday } from '../hooks/useSubscriptions';
-import { FEE_CATEGORY_ID } from '../constants/categories';
-import { categoryShare, feeOf, groupByDay, inRange, type DateRange } from '../lib/selectors';
-import { useCategoriesStore } from '../store/categoriesStore';
-import type { Transaction, TransactionType } from '../types/models';
+import { AccountCard } from '../../components/cards/AccountCard';
+import { SectionHeader, SectionItem } from '../../components/transactions/GroupedTransactions';
+import { closeOpenSwipeRow } from '../../components/transactions/SwipeableTransactionRow';
+import { AppText } from '../../components/ui/AppText';
+import { Chip } from '../../components/ui/Chip';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Icon } from '../../components/ui/Icon';
+import { IconButton } from '../../components/ui/IconButton';
+import { Screen, ScreenTitle, TAB_BAR_CLEARANCE } from '../../components/ui/Screen';
+import { OptionSheet, type SheetOption } from '../../components/ui/OptionSheet';
+import { TextField } from '../../components/ui/TextField';
+import { spacing } from '../../constants/theme';
+import { useAccountLabeler, useSortedAccounts } from '../../hooks/useBalances';
+import { useFilteredTransactions } from '../../hooks/useFilteredTransactions';
+import { useMoney } from '../../hooks/useMoney';
+import { useTheme } from '../../hooks/useTheme';
+import { dayLabel } from '../../lib/dates';
+import { useToday } from '../../hooks/useSubscriptions';
+import { FEE_CATEGORY_ID } from '../../constants/categories';
+import { categoryShare, feeOf, groupByDay, inRange, type DateRange } from '../../lib/selectors';
+import { useCategoriesStore } from '../../store/categoriesStore';
+import type { Transaction, TransactionType } from '../../types/models';
 
 type TypeFilter = 'all' | TransactionType;
 /** 'all', 'last3', 'year', or one month as 'm:yyyy-MM'. */
@@ -74,26 +73,44 @@ function periodOptions(now = new Date()): SheetOption<Period>[] {
   ];
 }
 
+const parseType = (t?: string): TypeFilter => (t === 'income' || t === 'expense' || t === 'transfer' ? t : 'all');
+
 /**
- * Full, searchable transaction list.
- * Analytics opens it pre-filtered: /transactions?categoryId=…&period=m:yyyy-MM
+ * Transactions tab: full, searchable transaction list.
+ * Overview and Analytics open it pre-filtered: /transactions?categoryId=…&period=m:yyyy-MM&type=…
  */
-export default function AllTransactionsScreen() {
+export default function TransactionsScreen() {
   const params = useLocalSearchParams<{ categoryId?: string; period?: string; type?: string }>();
   const { colors } = useTheme();
   const money = useMoney();
-  const insets = useSafeAreaInsets();
   const { all } = useSortedAccounts();
   const accountLabel = useAccountLabeler();
   const [query, setQuery] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [type, setType] = useState<TypeFilter>(
-    params.type === 'income' || params.type === 'expense' || params.type === 'transfer' ? params.type : 'all',
-  );
+  const [type, setType] = useState<TypeFilter>(parseType(params.type));
   const [period, setPeriod] = useState<Period>(params.period?.startsWith('m:') ? params.period : 'all');
   const [categoryId, setCategoryId] = useState<string | null>(params.categoryId ?? null);
   const category = useCategoriesStore((s) => (categoryId ? s.categories.find((c) => c.id === categoryId) : undefined));
   const [sheet, setSheet] = useState<'card' | 'period' | null>(null);
+
+  // The tab stays mounted, so filters passed by Overview/Analytics are applied when they arrive
+  // (state adjusted during render), then cleared from the route so the same link works again
+  // and a plain tab tap keeps the user's own filters.
+  const incoming = params.categoryId || params.period || params.type ? `${params.categoryId}|${params.period}|${params.type}` : '';
+  const [appliedLink, setAppliedLink] = useState(incoming);
+  if (incoming !== appliedLink) {
+    setAppliedLink(incoming);
+    if (incoming) {
+      setQuery('');
+      setAccountId(null);
+      setType(parseType(params.type));
+      setPeriod(params.period?.startsWith('m:') ? params.period : 'all');
+      setCategoryId(params.categoryId ?? null);
+    }
+  }
+  useEffect(() => {
+    if (incoming) router.setParams({ categoryId: undefined, period: undefined, type: undefined });
+  }, [incoming]);
   // Typing stays responsive: the full-history filter runs on the deferred query.
   const deferredQuery = useDeferredValue(query);
   const list = useFilteredTransactions({ accountId, query: deferredQuery });
@@ -130,12 +147,8 @@ export default function AllTransactionsScreen() {
   };
 
   return (
-    <View style={styles.flex}>
-      <ModalHeader
-        title="All transactions"
-        leading="back"
-        right={<IconButton icon="add" onPress={() => router.push('/transaction/new')} pressOnTouch accessibilityLabel="Add transaction" background={colors.accentSoft} color={colors.accent} />}
-      />
+    <Screen>
+      <ScreenTitle title="Transactions" />
       <View style={styles.filters}>
         <TextField
           value={query}
@@ -168,7 +181,7 @@ export default function AllTransactionsScreen() {
         keyExtractor={(t) => t.id}
         stickySectionHeadersEnabled={false}
         keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 40 }]}
+        contentContainerStyle={[styles.listContent, { paddingBottom: TAB_BAR_CLEARANCE }]}
         renderSectionHeader={({ section }) => <SectionHeader section={section} perspectiveAccountId={accountId ?? undefined} />}
         renderItem={({ item, index, section }) => (
           <SectionItem tx={item} index={index} count={section.data.length} perspectiveAccountId={accountId ?? undefined} />
@@ -213,12 +226,11 @@ export default function AllTransactionsScreen() {
         }}
         onClose={() => setSheet(null)}
       />
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   filters: { paddingHorizontal: spacing.xl, gap: spacing.xs },
   chipRow: { gap: spacing.sm, paddingVertical: spacing.xs, alignItems: 'center' },
   divider: { width: StyleSheet.hairlineWidth, height: 24, marginHorizontal: spacing.xs },
