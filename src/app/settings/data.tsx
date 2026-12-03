@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { format, formatDistanceToNow, isToday, isYesterday } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
 import { useBackupReminder } from '../../components/BackupReminder';
+import { restorePointOptions, useRestorePointCounts } from '../../components/settings/restorePoints';
 import { SettingsDivider, SettingsPage, SettingsRow, SettingsSection } from '../../components/settings/SettingsList';
 import { AppText } from '../../components/ui/AppText';
 import { Icon } from '../../components/ui/Icon';
-import { OptionSheet } from '../../components/ui/OptionSheet';
+import { OptionSheet, type SheetOption } from '../../components/ui/OptionSheet';
 import { spacing } from '../../constants/theme';
 import { useSortedAccounts } from '../../hooks/useBalances';
 import { useTheme } from '../../hooks/useTheme';
-import { backupEntryLabel, listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../../lib/autoBackup';
+import { listAutoBackups, readAutoBackup, type AutoBackupEntry } from '../../lib/autoBackup';
 import { backUpNow } from '../../lib/backupActions';
 import { applyBackup, askExportDestination, exportTransactionsCSV, pickBackup, resetAllData, type BackupSummary } from '../../lib/export';
 import { haptic } from '../../lib/haptics';
@@ -31,6 +32,7 @@ export default function DataSettingsScreen() {
   const [busy, setBusy] = useState<'backup' | 'csv' | 'restore' | 'reset' | null>(null);
   const [snapshots, setSnapshots] = useState<AutoBackupEntry[]>([]);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const countsOf = useRestorePointCounts(snapshots);
   const toast = useUIStore.getState().showToast;
 
   const runReplacement = async (action: 'restore' | 'reset', replace: () => Promise<void>) => {
@@ -135,15 +137,11 @@ export default function DataSettingsScreen() {
     ]);
   };
 
-  const restoreOptions = [
-    ...snapshots.map((e, i) => ({
-      value: i,
-      label: isToday(e.date) ? 'Today' : isYesterday(e.date) ? 'Yesterday' : format(e.date, 'EEEE, MMM d'),
-      description: `${backupEntryLabel(e)} · ${format(e.date, 'h:mm a')}`,
-      left: <Icon name="time-outline" size={22} color={colors.textMuted} />,
-    })),
+  const restoreOptions: SheetOption<number>[] = [
+    ...restorePointOptions(snapshots, countsOf, colors.textMuted),
     {
       value: FROM_FILE,
+      group: 'From a file',
       label: 'Choose a backup file…',
       description: 'A file you saved with Back up now',
       left: <Icon name="folder-open-outline" size={22} color={colors.textMuted} />,

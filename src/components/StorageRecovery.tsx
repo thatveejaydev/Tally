@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { spacing } from '../constants/theme';
 import { recoveryResetKind, resetFailedStores, restoreDuringHydration, retryHydration } from '../hooks/useHydration';
 import { useTheme } from '../hooks/useTheme';
-import { backupEntryLabel, listAutoBackups, readAutoBackup } from '../lib/autoBackup';
+import { listAutoBackups, readAutoBackup } from '../lib/autoBackup';
+import { restorePointOptions, useRestorePointCounts } from './settings/restorePoints';
 import { pickBackup, type BackupSummary } from '../lib/export';
 import { AppText } from './ui/AppText';
 import { Button } from './ui/Button';
@@ -17,6 +18,7 @@ export function StorageRecovery() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState<'retry' | 'file' | 'restore' | 'reset' | null>(null);
   const resetLedger = recoveryResetKind() === 'ledger';
+  const countsOf = useRestorePointCounts(snapshots);
 
   const retry = async () => {
     setBusy('retry');
@@ -108,11 +110,7 @@ export function StorageRecovery() {
       <OptionSheet<number>
         visible={pickerOpen}
         title="Restore a backup"
-        options={snapshots.map((entry, index) => ({
-          value: index,
-          label: format(entry.date, 'MMM d, yyyy · h:mm a'),
-          description: backupEntryLabel(entry),
-        }))}
+        options={restorePointOptions(snapshots, countsOf, colors.textMuted)}
         onClose={() => setPickerOpen(false)}
         onSelect={(index) => {
           setPickerOpen(false);

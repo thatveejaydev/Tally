@@ -27,6 +27,12 @@ const DEBOUNCE_MS = 4000;
 const DATE_FMT = 'yyyy-MM-dd';
 const DAILY_NAME = /^auto-(\d{4}-\d{2}-\d{2})(?:-(\d+)-[\w-]+)?\.json$/;
 const PRE_OPERATION_NAME = /^pre-(restore|reset|delete)-(\d+)-[\w-]+\.json$/;
+/**
+ * Newer snapshots end their name with what they hold, so the restore list can show it without
+ * reading every file: `…-<uuid>-t<transactions>-c<cards>.json`. Still matches the patterns above,
+ * so older app versions keep seeing these files.
+ */
+const COUNTS_SUFFIX = /-t(\d+)-c(\d+)\.json$/;
 type Operation = 'restore' | 'reset' | 'delete';
 let lastStamp: number | undefined;
 
@@ -41,11 +47,20 @@ function backupDir(): Directory {
   return new Directory(Paths.document, 'auto-backups');
 }
 
+export interface SnapshotCounts {
+  transactions: number;
+  cards: number;
+}
+
 export interface AutoBackupEntry {
   kind: 'daily' | Operation;
   date: Date;
   file: File;
+  /** From the file name; missing on snapshots saved by older versions (see readAutoBackupCounts). */
+  counts?: SnapshotCounts;
 }
+
+const countsSuffix = (backup: BackupFile) => `-t${backup.transactions.length}-c${backup.accounts.length}`;
 
 interface ScannedBackupEntry extends AutoBackupEntry {
   name: string;
@@ -86,7 +101,9 @@ function scanBackups(): ScannedBackupEntry[] {
           }
           const date = stamp === undefined ? parse(day ?? '', DATE_FMT, new Date()) : new Date(Number(stamp));
           if (!Number.isFinite(date.getTime())) return [];
-          return [{ file, date, name, day, kind: pre ? (pre[1] as Operation) : 'daily' }];
+          const c = COUNTS_SUFFIX.exec(name);
+          const counts = c ? { transactions: Number(c[1]), cards: Number(c[2]) } : undefined;
+          return [{ file, date, name, day, counts, kind: pre ? (pre[1] as Operation) : 'daily' }];
         } catch {
           return [];
         }
@@ -156,7 +173,7 @@ function pruneBackups(keepName: string): void {
 export async function writePreOperationBackup(operation: Operation): Promise<void> {
   if (!isStorageHydrated()) throw new Error('Tally has not loaded all saved data.');
   const backup = buildBackup();
-  const name = `pre-${operation}-${snapshotStamp(Date.now())}-${newId()}.json`;
+  const name = `pre-${operation}-${snapshotStamp(Date.now())}-${newId()}${countsSuffix(backup)}.json`;
   await publishSnapshot(backup, name);
   pruneBackups(name);
 }
@@ -169,7 +186,7 @@ export async function writeAutoBackup(): Promise<void> {
   if (backup.accounts.length === 0 && backup.transactions.length === 0 && backup.subscriptions.length === 0 && backup.loans.length === 0) return;
   try {
     const now = new Date();
-    const name = `auto-${format(now, DATE_FMT)}-${snapshotStamp(now.getTime())}-${newId()}.json`;
+    const name = `auto-${format(now, DATE_FMT)}-${snapshotStamp(now.getTime())}-${newId()}${countsSuffix(backup)}.json`;
     await publishSnapshot(backup, name);
     pruneBackups(name);
   } catch {
@@ -184,6 +201,29 @@ export async function readAutoBackup(entry: AutoBackupEntry): Promise<BackupSumm
   } catch {
     return { error: 'This auto-backup could not be read.' };
   }
+}
+
+/** Snapshot files never change once published, so counts read from one are kept for the session. */
+const countsCache = new Map<string, SnapshotCounts | null>();
+
+/**
+ * What a snapshot holds: from its name, or (for snapshots saved by older versions) by reading it.
+ * Null when the file can't be read.
+ */
+export async function readAutoBackupCounts(entry: AutoBackupEntry): Promise<SnapshotCounts | null> {
+  if (entry.counts) return entry.counts;
+  const key = entry.file.uri;
+  if (countsCache.has(key)) return countsCache.get(key) ?? null;
+  let counts: SnapshotCounts | null = null;
+  try {
+    const data: unknown = JSON.parse(await entry.file.text());
+    const { transactions, accounts } = (data ?? {}) as { transactions?: unknown; accounts?: unknown };
+    if (Array.isArray(transactions) && Array.isArray(accounts)) counts = { transactions: transactions.length, cards: accounts.length };
+  } catch {
+    // Unreadable: the list just leaves the counts out.
+  }
+  countsCache.set(key, counts);
+  return counts;
 }
 
 /**

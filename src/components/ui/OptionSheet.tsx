@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,8 @@ export interface SheetOption<T> {
   label: string;
   description?: string;
   left?: ReactNode;
+  /** Heading shown above the first option of each run of options sharing a group. */
+  group?: string;
 }
 
 interface Props<T> {
@@ -51,9 +53,15 @@ export function OptionSheet<T>({ visible, title, message, options, selected, onS
         <ScrollView style={styles.list} contentContainerStyle={{ paddingBottom: spacing.sm }}>
           {options.map((o, i) => {
             const isSel = selected !== undefined && o.value === selected;
+            const heading = o.group && o.group !== options[i - 1]?.group ? o.group : null;
             return (
+              <Fragment key={`${String(o.value)}-${i}`}>
+              {heading ? (
+                <AppText variant="micro" tone="muted" accessibilityRole="header" style={[styles.group, i === 0 && styles.firstGroup]}>
+                  {heading.toUpperCase()}
+                </AppText>
+              ) : null}
               <Pressable
-                key={`${String(o.value)}-${i}`}
                 onPress={() => {
                   haptic.selection();
                   onSelect(o.value);
@@ -77,6 +85,7 @@ export function OptionSheet<T>({ visible, title, message, options, selected, onS
                 </View>
                 {isSel ? <Icon name="checkmark-circle" size={22} color={colors.accent} /> : null}
               </Pressable>
+              </Fragment>
             );
           })}
         </ScrollView>
@@ -99,6 +108,8 @@ const styles = StyleSheet.create({
   title: { marginBottom: spacing.xs, paddingHorizontal: spacing.xs },
   message: { marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
   list: { marginTop: spacing.sm, flexShrink: 1 },
+  group: { paddingHorizontal: spacing.md, paddingTop: spacing.lg, paddingBottom: spacing.xs },
+  firstGroup: { paddingTop: spacing.xs },
   option: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -371,7 +371,7 @@ test('failed snapshot publication retains the last daily backup and the pre-oper
     },
   });
   try {
-    const { listAutoBackups, readAutoBackup, startAutoBackup, writeAutoBackup, writePreOperationBackup } = await import('../autoBackup.ts');
+    const { listAutoBackups, readAutoBackup, readAutoBackupCounts, startAutoBackup, writeAutoBackup, writePreOperationBackup } = await import('../autoBackup.ts');
     const legacyName = 'auto-2020-10-01.json';
     const futureStamp = Date.now() + 1_000_000;
     const skewedName = `pre-delete-${futureStamp}-old.json`;
@@ -383,6 +383,9 @@ test('failed snapshot publication retains the last daily backup and the pre-oper
     const summary = await readAutoBackup(legacy);
     assert.ok('backup' in summary);
     assert.deepEqual(summary.backup.transactions, [transaction]);
+    // Older snapshots carry no counts in their name, so they are read from the file.
+    assert.equal(legacy.counts, undefined);
+    assert.deepEqual(await readAutoBackupCounts(legacy), { transactions: 1, cards: 1 });
 
     await writeAutoBackup();
     await writePreOperationBackup('delete');
@@ -390,6 +393,12 @@ test('failed snapshot publication retains the last daily backup and the pre-oper
     const daily = listAutoBackups().find((entry) => entry.kind === 'daily');
     assert.ok(daily && daily.date.getTime() > futureStamp);
     assert.deepEqual(listAutoBackups().map((entry) => entry.kind).sort(), ['daily', 'daily', 'delete', 'delete']);
+    // New snapshots record what they hold in their name (mock backup: 1 card, no transactions).
+    assert.match(daily.file.name, /-t0-c1\.json$/);
+    assert.deepEqual(daily.counts, { transactions: 0, cards: 1 });
+    assert.deepEqual(await readAutoBackupCounts(daily), { transactions: 0, cards: 1 });
+    const preDelete = listAutoBackups().find((entry) => entry.kind === 'delete' && entry.file.name !== skewedName);
+    assert.deepEqual(preDelete?.counts, { transactions: 0, cards: 1 });
 
     nativeFiles.advance(true);
     await writeAutoBackup();
