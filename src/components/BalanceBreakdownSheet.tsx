@@ -7,6 +7,8 @@ import { useTheme } from '../hooks/useTheme';
 import { isSpendable } from '../lib/pockets';
 import { useUIStore } from '../store/uiStore';
 import { AppText } from './ui/AppText';
+import { Icon } from './ui/Icon';
+import { PressableScale } from './ui/PressableScale';
 import { BottomSheet } from './ui/BottomSheet';
 
 interface Props {
@@ -15,11 +17,12 @@ interface Props {
   onClose: () => void;
 }
 
-/** Overview: what the total balance is made of (spendable vs. set aside). */
+/** Overview (tap the greeting): the total balance, the hide-balances toggle, and what the total is made of. */
 export function BalanceBreakdownSheet({ visible, total, onClose }: Props) {
   const { colors } = useTheme();
   const money = useMoney();
   const balancesHidden = useUIStore((s) => s.balancesHidden);
+  const toggleHidden = useUIStore((s) => s.toggleBalancesHidden);
   const split = useSpendableSplit();
   const label = useAccountLabeler();
   const { active, cards } = useSortedAccounts();
@@ -36,12 +39,32 @@ export function BalanceBreakdownSheet({ visible, total, onClose }: Props) {
   const savedText = money(split.saved, { mask: true });
 
   return (
-    <BottomSheet
-      visible={visible}
-      title="Balance breakdown"
-      message={`Total ${totalText} across ${cards.length} card${cards.length === 1 ? '' : 's'}`}
-      onClose={onClose}
-    >
+    <BottomSheet visible={visible} title="Balance breakdown" onClose={onClose}>
+      <View>
+        <View style={styles.totalLabelRow}>
+          <AppText variant="caption" tone="subtle">
+            Total balance
+          </AppText>
+          <PressableScale
+            onPress={toggleHidden}
+            hapticFeedback="selection"
+            scaleTo={0.9}
+            hitSlop={14}
+            accessibilityRole="button"
+            accessibilityLabel={balancesHidden ? 'Show balances' : 'Hide balances'}
+            style={styles.eye}
+          >
+            <Icon name={balancesHidden ? 'eye-off-outline' : 'eye-outline'} size={16} color={colors.textSubtle} />
+          </PressableScale>
+        </View>
+        <AppText variant="hero" tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} accessibilityLabel={`Total balance ${totalText}`}>
+          {totalText}
+        </AppText>
+        <AppText variant="caption" tone="muted">
+          Across {cards.length} card{cards.length === 1 ? '' : 's'}
+        </AppText>
+      </View>
+
       {hasBar ? (
         <View style={[styles.bar, { backgroundColor: colors.surfaceAlt }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {s > 0 ? <View style={{ flex: s, backgroundColor: colors.transfer }} /> : null}
@@ -82,6 +105,8 @@ function Row({ color, title, hint, value }: { color: string; title: string; hint
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  totalLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  eye: { padding: 2 },
   bar: { flexDirection: 'row', height: 10, borderRadius: radius.pill, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
   dot: { width: 10, height: 10, borderRadius: 3 },

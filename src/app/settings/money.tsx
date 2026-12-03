@@ -28,7 +28,7 @@ export default function MoneySettingsScreen() {
 
   return (
     <SettingsPage
-      title="Money & categories"
+      title="Money"
       overlay={
         <>
           <OptionSheet
@@ -80,9 +80,6 @@ export default function MoneySettingsScreen() {
           hint={defaultAccount ? accountLabel(defaultAccount) : 'Last used account'}
           onPress={() => setSheet('defaultAccount')}
         />
-      </SettingsSection>
-      <SettingsSection title="Categories">
-        <SettingsRow icon="pricetags-outline" label="Manage categories" hint="Add, rename and reorder" onPress={() => router.push('/categories')} />
       </SettingsSection>
     </SettingsPage>
   );

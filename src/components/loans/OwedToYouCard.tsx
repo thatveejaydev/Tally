@@ -10,7 +10,7 @@ import { PressableScale } from '../ui/PressableScale';
 
 /**
  * Overview: money people still owe you. Shown apart from the total balance, which only counts
- * what's in your cards. Hidden while nobody owes anything; Loans lives in the Plan tab.
+ * what's in your cards. Hidden while nobody owes anything; Loans lives in the Manage tab.
  */
 export function OwedToYouCard() {
   const { colors } = useTheme();

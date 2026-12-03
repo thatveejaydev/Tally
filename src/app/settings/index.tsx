@@ -15,7 +15,7 @@ export default function SettingsScreen() {
         <SettingsRow icon="options-outline" label="Preferences" hint="Theme, week start and haptics" onPress={() => router.push('/settings/preferences')} />
         <SettingsRow
           icon="card-outline"
-          label="Money & categories"
+          label="Money"
           hint="Currency, exchange rates and default account"
           onPress={() => router.push('/settings/money')}
         />

@@ -45,9 +45,9 @@ export default function CardsScreen() {
   return (
     <Screen topInset={false}>
       <ModalHeader
-        title="Cards"
+        title="Accounts"
         leading="back"
-        right={<IconButton icon="add" onPress={addCard} pressOnTouch accessibilityLabel="Add card" background={colors.accentSoft} color={colors.accent} />}
+        right={<IconButton icon="add" onPress={addCard} pressOnTouch accessibilityLabel="Add account" background={colors.accentSoft} color={colors.accent} />}
       />
 
       {/* Scrolling pauses while a row is dragged so the two gestures don't fight. */}
@@ -59,9 +59,9 @@ export default function CardsScreen() {
         {active.length === 0 && archived.length === 0 ? (
           <EmptyState
             icon="card"
-            title="No cards yet"
+            title="No accounts yet"
             message="Add your bank accounts, e-wallets and cash to start tracking your balances."
-            actionLabel="Add your first card"
+            actionLabel="Add your first account"
             onAction={addCard}
           />
         ) : null}
@@ -101,7 +101,7 @@ export default function CardsScreen() {
               hapticFeedback="selection"
               accessibilityRole="button"
               accessibilityState={{ expanded: showArchived }}
-              accessibilityLabel={`Archived cards, ${archived.length}`}
+              accessibilityLabel={`Archived accounts, ${archived.length}`}
               style={styles.sectionHead}
             >
               <AppText variant="micro" tone="subtle" style={styles.flex}>

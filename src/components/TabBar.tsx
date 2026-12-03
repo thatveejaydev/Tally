@@ -14,7 +14,7 @@ const TAB_META: Record<string, { label: string; icon: IconName; iconActive: Icon
   index: { label: 'Overview', icon: 'home-outline', iconActive: 'home' },
   transactions: { label: 'Transactions', icon: 'receipt-outline', iconActive: 'receipt' },
   analytics: { label: 'Analytics', icon: 'pie-chart-outline', iconActive: 'pie-chart' },
-  plan: { label: 'Plan', icon: 'calendar-outline', iconActive: 'calendar' },
+  plan: { label: 'Manage', icon: 'grid-outline', iconActive: 'grid' },
 };
 
 const ADD_SIZE = 62;
@@ -22,7 +22,7 @@ const ADD_SIZE = 62;
 /** Custom bottom tab bar: 4 tabs with a raised center "+" that opens the Add Transaction modal. */
 export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { colors } = useTheme();
-  /** Plan badge: subscription charges to confirm plus loans due today or overdue. */
+  /** Manage badge: subscription charges to confirm plus loans due today or overdue. */
   const planCount = useDueCount() + useLoansNeedingAttention().length;
 
   const renderTab = (index: number) => {

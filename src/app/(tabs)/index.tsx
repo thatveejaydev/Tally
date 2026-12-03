@@ -23,7 +23,7 @@ import { haptic } from '../../lib/haptics';
 import { monthRange, summarize } from '../../lib/selectors';
 import { useTransactionsStore } from '../../store/transactionsStore';
 import { useUIStore } from '../../store/uiStore';
-import { FADE_IN, enterUp } from '../../constants/motion';
+import { enterUp } from '../../constants/motion';
 import { RemindersButton } from '../../components/RemindersButton';
 import { IconButton } from '../../components/ui/IconButton';
 import { BalanceBreakdownSheet } from '../../components/BalanceBreakdownSheet';
@@ -41,8 +41,6 @@ export default function OverviewScreen() {
   const total = useTotalBalance();
   const owesYou = useOwedTotals().openCount > 0;
   const [breakdown, setBreakdown] = useState(false);
-  const hidden = useUIStore((s) => s.balancesHidden);
-  const toggleHidden = useUIStore((s) => s.toggleBalancesHidden);
   const focusedId = useUIStore((s) => s.focusedAccountId);
   const setFocused = useUIStore((s) => s.setFocusedAccountId);
   // Held while Overview is hidden (another tab, or a form on top), so it re-renders once on return.
@@ -67,45 +65,20 @@ export default function OverviewScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <View style={styles.flex}>
-            <AppText variant="body" tone="muted">
+          {/* Greeting: opens the balance breakdown (total, spendable vs. set aside, hide balances). */}
+          <PressableScale
+            onPress={() => setBreakdown(true)}
+            hapticFeedback="selection"
+            scaleTo={0.97}
+            accessibilityRole="button"
+            accessibilityLabel={`${greeting()}. Balance breakdown`}
+            accessibilityHint="Shows your total balance, spendable and set-aside money"
+            style={[styles.flex, styles.greeting]}
+          >
+            <AppText variant="body" tone="muted" numberOfLines={1}>
               {greeting()} 👋
             </AppText>
-            <View style={styles.totalLabelRow}>
-              <AppText variant="caption" tone="subtle">
-                Total balance
-              </AppText>
-              <PressableScale
-                onPress={toggleHidden}
-                hapticFeedback="selection"
-                scaleTo={0.9}
-                hitSlop={14}
-                accessibilityRole="button"
-                accessibilityLabel={hidden ? 'Show balances' : 'Hide balances'}
-                style={styles.eye}
-              >
-                <Icon name={hidden ? 'eye-off-outline' : 'eye-outline'} size={16} color={colors.textSubtle} />
-              </PressableScale>
-            </View>
-            <Animated.View key={hidden ? 'h' : 'v'} entering={FADE_IN}>
-              <PressableScale
-                onPress={() => setBreakdown(true)}
-                hapticFeedback="selection"
-                scaleTo={0.98}
-                accessibilityRole="button"
-                accessibilityLabel={`Total balance ${money(total, { mask: true })}`}
-                accessibilityHint="Shows spendable and set-aside money"
-                style={styles.totalRow}
-              >
-                <AppText variant="hero" tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={styles.shrink}>
-                  {money(total, { mask: true })}
-                </AppText>
-                <View style={[styles.totalChevron, { backgroundColor: colors.surface }]}>
-                  <Icon name="chevron-forward" size={16} color={colors.textMuted} />
-                </View>
-              </PressableScale>
-            </Animated.View>
-          </View>
+          </PressableScale>
           <View style={styles.headerActions}>
             <RemindersButton />
             <IconButton icon="settings-outline" onPress={() => router.push('/settings')} accessibilityLabel="Settings" />
@@ -135,17 +108,17 @@ export default function OverviewScreen() {
           </Animated.View>
         ) : null}
 
-        {/* Cards */}
+        {/* Accounts */}
         <View style={styles.sectionHeader}>
           <AppText variant="heading" accessibilityRole="header">
-            Cards
+            Accounts
           </AppText>
           <PressableScale
             onPress={() => router.push('/cards')}
             hapticFeedback="selection"
             accessibilityRole="link"
-            accessibilityLabel="Manage cards"
-            accessibilityHint="Reorder, archived cards and adding cards"
+            accessibilityLabel="Manage accounts"
+            accessibilityHint="Reorder, archived accounts and adding accounts"
             style={styles.seeAll}
           >
             <AppText variant="caption" tone="muted">
@@ -242,17 +215,13 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.md,
     gap: spacing.md,
   },
+  greeting: { minHeight: 44, justifyContent: 'center' },
   headerActions: { flexDirection: 'row', gap: spacing.sm },
-  totalLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.md },
-  eye: { padding: 2 },
-  totalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start', maxWidth: '100%' },
-  shrink: { flexShrink: 1 },
-  totalChevron: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   stack: { alignItems: 'center', marginTop: spacing.xs },
   sectionHeader: {
     flexDirection: 'row',
