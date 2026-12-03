@@ -53,8 +53,7 @@ export default function OverviewScreen() {
   const today = useToday();
   const month = useMemo(() => summarize(transactions, monthRange(today)), [transactions, today]);
   const recent = useFocusedValue(useFilteredTransactions({ accountId: null, limit: RECENT_LIMIT }));
-  const openMonth = (type: 'income' | 'expense') =>
-    router.push({ pathname: '/transactions', params: { type, period: `m:${format(new Date(), 'yyyy-MM')}` } });
+  const openMonth = () => router.push({ pathname: '/transactions', params: { period: `m:${format(today, 'yyyy-MM')}` } });
 
   return (
     <Screen>
@@ -89,8 +88,8 @@ export default function OverviewScreen() {
 
         {/* This month */}
         <Animated.View entering={enterUp(40)} style={styles.summaryRow}>
-          <SummaryPill label="Income" icon="arrow-down" value={money(month.income, { mask: true })} color={colors.income} soft={colors.incomeSoft} onPress={() => openMonth('income')} />
-          <SummaryPill label="Expenses" icon="arrow-up" value={money(month.expenses, { mask: true })} color={colors.expense} soft={colors.expenseSoft} onPress={() => openMonth('expense')} />
+          <SummaryPill label="Income" icon="arrow-down" value={money(month.income, { mask: true })} color={colors.income} soft={colors.incomeSoft} onPress={openMonth} />
+          <SummaryPill label="Expenses" icon="arrow-up" value={money(month.expenses, { mask: true })} color={colors.expense} soft={colors.expenseSoft} onPress={openMonth} />
           <SummaryPill
             onPress={() => router.navigate('/analytics')}
             label="Net"

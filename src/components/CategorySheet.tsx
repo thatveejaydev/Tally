@@ -23,11 +23,6 @@ interface Props {
   onClose: () => void;
   /** Button beside the title, e.g. "Add new". */
   action?: { label: string; icon?: IconName; onPress: () => void };
-  /**
-   * Filter mode: every group is open, tapping a parent picks the whole group, and an
-   * "All categories" row (value null) comes first.
-   */
-  filter?: boolean;
 }
 
 const CHILD_INDENT = 54;
@@ -36,7 +31,7 @@ const CHILD_INDENT = 54;
  * Category picker. Parents with sub-categories expand in place to show them plus
  * "Just <Parent>", so tagging the parent itself stays one tap away.
  */
-export function CategorySheet({ visible, title, categories, selected, onSelect, onClose, action, filter }: Props) {
+export function CategorySheet({ visible, title, categories, selected, onSelect, onClose, action }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const ordered = treeOrder(categories);
@@ -91,58 +86,39 @@ export function CategorySheet({ visible, title, categories, selected, onSelect, 
           {action ? <Chip label={action.label} icon={action.icon} onPress={action.onPress} /> : null}
         </View>
         <ScrollView style={styles.list} contentContainerStyle={{ paddingBottom: spacing.sm }}>
-          {filter ? (
-            <Pressable
-              onPress={() => pick(null)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: selected == null }}
-              style={({ pressed }) => [
-                styles.option,
-                { backgroundColor: pressed ? colors.surfacePressed : selected == null ? colors.accentSoft : colors.transparent },
-              ]}
-            >
-              <View style={[styles.allIcon, { backgroundColor: colors.surfaceAlt }]}>
-                <Icon name="layers-outline" size={20} color={colors.text} />
-              </View>
-              <AppText variant="bodyStrong" style={styles.flex}>
-                All categories
-              </AppText>
-              {check(selected == null)}
-            </Pressable>
-          ) : null}
           {parents.map((p) => {
             const kids = kidsOf(p.id);
             const hasKids = kids.length > 0;
-            const open = hasKids && (filter || expanded === p.id);
+            const open = hasKids && expanded === p.id;
             const direct = selected === p.id;
             const selKid = kids.find((k) => k.id === selected);
-            // A group's own row only shows as selected when it can't hide the choice (filter mode or no children).
-            const rowSel = direct && (filter || !hasKids);
+            // A group's own row only shows as selected when it has no children to hide the choice.
+            const rowSel = direct && !hasKids;
             return (
               <View key={p.id}>
                 <Pressable
                   onPress={() => {
-                    if (filter || !hasKids) pick(p.id);
+                    if (!hasKids) pick(p.id);
                     else {
                       haptic.selection();
                       setExpanded(open ? null : p.id);
                     }
                   }}
                   accessibilityRole="button"
-                  accessibilityState={hasKids && !filter ? { expanded: open } : { selected: rowSel }}
+                  accessibilityState={hasKids ? { expanded: open } : { selected: rowSel }}
                   accessibilityLabel={hasKids ? `${p.name}, ${kids.length} sub-categories` : p.name}
                   style={({ pressed }) => [
                     styles.option,
                     { backgroundColor: pressed ? colors.surfacePressed : rowSel ? colors.accentSoft : colors.transparent },
                   ]}
                 >
-                  <CategoryIcon icon={p.icon} color={p.color} size={40} solid={!filter && (direct || !!selKid)} />
+                  <CategoryIcon icon={p.icon} color={p.color} size={40} solid={direct || !!selKid} />
                   <View style={styles.flex}>
                     <View style={styles.nameLine}>
                       <AppText variant="bodyStrong" numberOfLines={1} style={styles.shrink}>
                         {p.name}
                       </AppText>
-                      {hasKids && !filter ? (
+                      {hasKids ? (
                         <View style={[styles.pill, { backgroundColor: colors.surfaceAlt }]}>
                           <AppText variant="micro" tone="muted" weight="700">
                             {kids.length}
@@ -150,11 +126,7 @@ export function CategorySheet({ visible, title, categories, selected, onSelect, 
                         </View>
                       ) : null}
                     </View>
-                    {filter && hasKids ? (
-                      <AppText variant="caption" tone="subtle">
-                        Includes {kids.length} sub-categor{kids.length === 1 ? 'y' : 'ies'}
-                      </AppText>
-                    ) : !open && selKid ? (
+                    {!open && selKid ? (
                       <AppText variant="caption" weight="600" color={p.color} numberOfLines={1}>
                         {selKid.name}
                       </AppText>
@@ -164,7 +136,7 @@ export function CategorySheet({ visible, title, categories, selected, onSelect, 
                       </AppText>
                     ) : null}
                   </View>
-                  {hasKids && !filter ? (
+                  {hasKids ? (
                     <View style={[styles.chevron, open && { backgroundColor: colors.surfaceAlt, transform: [{ rotate: '180deg' }] }]}>
                       <Icon name="chevron-down" size={18} color={open ? colors.text : colors.textMuted} />
                     </View>
@@ -179,13 +151,11 @@ export function CategorySheet({ visible, title, categories, selected, onSelect, 
                         k.id,
                         selected === k.id,
                         () => pick(k.id),
-                        <CategoryIcon icon={k.icon} color={k.color} size={30} solid={!filter && selected === k.id} />,
+                        <CategoryIcon icon={k.icon} color={k.color} size={30} solid={selected === k.id} />,
                         k.name,
                       ),
                     )}
-                    {filter
-                      ? null
-                      : childRow(
+                    {childRow(
                           `${p.id}-just`,
                           direct,
                           () => pick(p.id),
@@ -197,9 +167,9 @@ export function CategorySheet({ visible, title, categories, selected, onSelect, 
                           >
                             <Icon name={p.icon} size={15} color={direct ? colors.white : p.color} />
                           </View>,
-                          `Just ${p.name}`,
-                          true,
-                        )}
+                      `Just ${p.name}`,
+                      true,
+                    )}
                   </View>
                 ) : null}
               </View>
@@ -249,5 +219,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   justIcon: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
-  allIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 });

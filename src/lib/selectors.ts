@@ -90,6 +90,13 @@ export function summarize(transactions: readonly Transaction[], range: DateRange
   return { income, expenses, net: income - expenses };
 }
 
+const ALL_TIME: DateRange = { start: new Date(-8.64e15), end: new Date(8.64e15) };
+
+/** `summarize` over every transaction given, whatever its date (e.g. search results). */
+export function summarizeAll(transactions: readonly Transaction[]): PeriodSummary {
+  return summarize(transactions, ALL_TIME);
+}
+
 /** Sum of `value(tx)` over the transactions in a range. */
 export function sumInRange(transactions: readonly Transaction[], range: DateRange, value: (tx: Transaction) => number): number {
   const start = range.start.getTime();

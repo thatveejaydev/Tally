@@ -90,8 +90,7 @@ export default function AnalyticsScreen() {
       shade: shades[i],
     }));
   }, [drillParent, leafTotals, categories, byId, isDark]);
-  const openTransactions = (categoryId: string) =>
-    router.push({ pathname: '/transactions', params: { categoryId, period: `m:${format(month, 'yyyy-MM')}` } });
+  const openTransactions = () => router.push({ pathname: '/transactions', params: { period: `m:${format(month, 'yyyy-MM')}` } });
   // Subscription payments per trend month, and the selected month's share of spending.
   const subBars: BarDatum[] = useMemo(() => {
     const values = sumByMonth(transactions, TREND_MONTHS, new Date(windowEndMs), subscriptionPaid);
@@ -257,11 +256,11 @@ export default function AnalyticsScreen() {
                   total={drillTotal?.total ?? 0}
                   color={seriesColor}
                   formatValue={(v) => money(v)}
-                  onPressRow={(r) => openTransactions(r.categoryId)}
+                  onPressRow={openTransactions}
                 />
               )}
               <PressableScale
-                onPress={() => openTransactions(drillParent.id)}
+                onPress={openTransactions}
                 hapticFeedback="selection"
                 scaleTo={0.98}
                 accessibilityRole="button"
@@ -293,7 +292,7 @@ export default function AnalyticsScreen() {
                   total={categorizedTotal}
                   color={seriesColor}
                   formatValue={(v) => money(v)}
-                  onPressRow={(r) => ((r.subCount ?? 0) > 0 ? setDrillId(r.categoryId) : openTransactions(r.categoryId))}
+                  onPressRow={(r) => ((r.subCount ?? 0) > 0 ? setDrillId(r.categoryId) : openTransactions())}
                 />
               )}
             </>
